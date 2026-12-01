@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.weightloss.betting.databinding.ActivityPlanDetailBinding
 import com.weightloss.betting.ui.base.BaseActivity
@@ -25,6 +26,22 @@ class PlanDetailActivity : BaseActivity() {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private var planId: String? = null
     private var planStatus: String? = null
+    private var pendingInitialWeight: String? = null
+    private var pendingTargetWeight: String? = null
+
+    private val chargeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val initialWeight = pendingInitialWeight
+        val targetWeight = pendingTargetWeight
+        val id = planId
+        if (id.isNullOrBlank() || initialWeight.isNullOrBlank() || targetWeight.isNullOrBlank()) {
+            Toast.makeText(this, "充值完成，但缺少计划体重信息，请重新提交", Toast.LENGTH_LONG).show()
+            return@registerForActivityResult
+        }
+        viewModel.acceptPlan(id, initialWeight, targetWeight)
+    }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,7 +58,6 @@ class PlanDetailActivity : BaseActivity() {
         
         setupToolbar()
         setupObservers()
-        setupAbandonObservers()
         setupListeners()
         
         // 强制从服务器刷新，获取最新的用户信息
@@ -101,7 +117,7 @@ class PlanDetailActivity : BaseActivity() {
                         val intent = Intent(this, com.weightloss.betting.ui.payment.ChargeActivity::class.java)
                         intent.putExtra("required_amount", state.requiredAmount)
                         intent.putExtra("plan_id", id)
-                        startActivity(intent)
+                        chargeLauncher.launch(intent)
                     }
                 }
                 is AcceptPlanState.Error -> {
@@ -358,6 +374,8 @@ class PlanDetailActivity : BaseActivity() {
                 return@setOnClickListener
             }
             
+            pendingInitialWeight = initialWeight
+            pendingTargetWeight = targetWeight
             viewModel.acceptPlan(planId!!, initialWeight, targetWeight)
         }
         

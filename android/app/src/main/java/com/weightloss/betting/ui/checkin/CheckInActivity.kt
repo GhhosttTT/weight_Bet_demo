@@ -137,12 +137,11 @@ class CheckInActivity : BaseActivity() {
             return
         }
         
-        // 如果没有传入 planId，表示对所有计划打卡
         if (planId == null) {
-            viewModel.createCheckInForAllPlans(weight, note, selectedPhotoPath)
-        } else {
-            viewModel.createCheckIn(planId!!, weight, note, selectedPhotoPath)
+            Toast.makeText(this, "请先选择要打卡的计划", Toast.LENGTH_LONG).show()
+            return
         }
+        viewModel.createCheckIn(planId!!, weight, note, selectedPhotoPath)
     }
     
     override fun onSupportNavigateUp(): Boolean {

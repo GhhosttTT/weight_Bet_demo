@@ -865,6 +865,33 @@ def test_plan_filter_color_state_lists_use_shared_brand_tokens():
     assert 'android:color="@color/brand_text"' in text
 
 
+def test_android_accept_plan_retries_after_successful_charge():
+    activity = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/plan/PlanDetailActivity.kt").read_text(encoding="utf-8")
+    charge = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/payment/ChargeActivity.kt").read_text(encoding="utf-8")
+    assert "registerForActivityResult" in activity
+    assert "ActivityResultContracts.StartActivityForResult" in activity
+    assert "chargeLauncher.launch(intent)" in activity
+    assert "pendingInitialWeight" in activity
+    assert "pendingTargetWeight" in activity
+    assert "viewModel.acceptPlan(id, initialWeight, targetWeight)" in activity
+    assert "setResult(RESULT_OK)" in charge
+    assert activity.count("setupAbandonObservers()") == 2
+
+
+def test_android_home_checkin_filters_date_and_duplicate_plans_before_opening_form():
+    home = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/main/HomeFragment.kt").read_text(encoding="utf-8")
+    checkin = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/checkin/CheckInActivity.kt").read_text(encoding="utf-8")
+    assert 'getUserPlans(userId, "active", forceRefresh = true)' in home
+    assert "!today.before(plan.startDate)" in home
+    assert "!today.after(plan.endDate)" in home
+    assert "getCheckInHistory(plan.id, userId, forceRefresh = true)" in home
+    assert "checkedInToday" in home
+    assert "showPlanSelection(availablePlans)" in home
+    assert 'putExtra("PLAN_ID", planId)' in home
+    assert '请先选择要打卡的计划' in checkin
+    assert "createCheckInForAllPlans" not in checkin
+
+
 def test_progress_coach_and_recommendation_items_use_shared_semantic_colors():
     paths = (
         "android/app/src/main/res/layout/activity_progress.xml",

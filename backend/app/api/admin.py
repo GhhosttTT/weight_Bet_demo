@@ -284,6 +284,55 @@ def list_transactions(
     ]
 
 
+@router.get("/orders")
+def list_orders(
+    order_type: Optional[TransactionType] = Query(None, alias="type"),
+    order_status: Optional[TransactionStatus] = Query(None, alias="status"),
+    user_id: Optional[str] = Query(None, min_length=1, max_length=36),
+    external_id: Optional[str] = Query(None, max_length=255),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """统一订单视图；每条资金交易都必须能在后台被检索和审计。"""
+    query = db.query(Transaction, User).join(User, User.id == Transaction.user_id)
+    if order_type:
+        query = query.filter(Transaction.type == order_type)
+    if order_status:
+        query = query.filter(Transaction.status == order_status)
+    if user_id:
+        query = query.filter(Transaction.user_id == user_id)
+    if external_id:
+        query = query.filter(
+            or_(
+                Transaction.external_payment_id == external_id,
+                Transaction.external_transfer_id == external_id,
+                Transaction.id == external_id,
+            )
+        )
+    rows = query.order_by(Transaction.created_at.desc()).offset(offset).limit(limit).all()
+    return [
+        {
+            "order_id": item.id,
+            "user_id": item.user_id,
+            "user_email": user.email,
+            "user_nickname": user.nickname,
+            "type": item.type.value,
+            "status": item.status.value,
+            "amount": item.amount,
+            "related_plan_id": item.related_plan_id,
+            "related_settlement_id": item.related_settlement_id,
+            "external_payment_id": item.external_payment_id,
+            "external_transfer_id": item.external_transfer_id,
+            "idempotency_key": item.idempotency_key,
+            "created_at": item.created_at,
+            "completed_at": item.completed_at,
+        }
+        for item, user in rows
+    ]
+
+
 @router.get("/payouts/pending")
 def list_pending_payouts(
     limit: int = Query(100, ge=1, le=200),

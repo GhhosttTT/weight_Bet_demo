@@ -200,6 +200,7 @@ def test_admin_can_read_all_business_queues(admin_context):
     assert client.get("/api/admin/disputes?status=pending", headers=headers).status_code == 200
     assert client.get("/api/admin/settlements?limit=1", headers=headers).status_code == 200
     assert client.get("/api/admin/transactions?limit=1", headers=headers).status_code == 200
+    assert client.get("/api/admin/orders?limit=1", headers=headers).status_code == 200
     assert client.get("/api/admin/payouts/pending?limit=1", headers=headers).status_code == 200
     assert client.get("/api/admin/balances?limit=1", headers=headers).status_code == 200
     assert client.get("/api/admin/audit-logs?limit=1", headers=headers).status_code == 200
@@ -229,6 +230,13 @@ def test_admin_sees_retryable_payout_queue(admin_context):
     transactions = client.get("/api/admin/transactions", headers=headers).json()
     row = next(item for item in transactions if item["id"] == "pending-payout-admin-test")
     assert row["retryable_payout"] is True
+    orders = client.get(
+        "/api/admin/orders?type=withdraw&status=pending&external_id=tr_admin_test",
+        headers=headers,
+    )
+    assert orders.status_code == 200
+    assert orders.json()[0]["order_id"] == "pending-payout-admin-test"
+    assert orders.json()[0]["user_email"] == "member@example.com"
 
 
 def test_admin_query_validation_and_missing_resources(admin_context):

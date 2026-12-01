@@ -25,10 +25,13 @@ python scripts/create_admin.py user@example.com
 | 计划 | 按状态查看对赌计划、赌金和期限 | 不直接改计划状态和冻结资金 |
 | 打卡审核 | 通过或驳回异常打卡，记录管理员 ID | 审核结果仍影响排行榜和进度统计 |
 | 争议处理 | 查看争议、标记处理中/解决/驳回、写处理备注 | 不在页面直接改余额，结算需走资金服务 |
+| 订单中心 | 按类型、状态和外部支付号检索所有资金订单，展示用户、金额、支付渠道标识和关联计划/结算 | 只读，不能从后台直接改订单或余额 |
 | 资金结算 | 查看结算分配、交易流水、用户可用/冻结余额 | 只读，不能从后台直接改余额 |
 | 审计日志 | 查看后台审核和争议处理动作 | 日志只能由服务端写入 |
 
 后台还提供提现异常恢复入口：当 Stripe Transfer 已成功但 Payout 创建中断时，交易会进入“待重试出款”队列，管理员可以在资金页面直接重试或对账；操作会写入审计日志，重复操作具有幂等保护。
+
+订单中心使用 `/api/admin/orders`，每条记录对应一条不可删除的 `transactions` 流水。支持 `type`、`status`、`user_id`、`external_id`、`limit` 和 `offset` 筛选；充值、提现等外部支付订单会同时保留 Stripe PaymentIntent/Transfer 标识和幂等键，便于对账与追溯。
 
 移动端也提供交易所有者级别的恢复接口：充值页面中断后调用 `GET /api/payments/transactions/{transaction_id}/resume`；提现异常时调用 `POST /api/payments/withdraw/{transaction_id}/retry` 或 `POST /api/payments/withdraw/{transaction_id}/reconcile`。这些接口会校验交易归属，只能处理当前用户自己的待恢复提现，不能替代 Webhook 的最终入账/出款状态确认。
 

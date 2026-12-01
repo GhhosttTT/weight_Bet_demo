@@ -250,8 +250,8 @@ class PlanDetailActivity : BaseActivity() {
         }
         
         // Show invite button for pending plans without participant (creator's view)
-        val showInvite = intent.getBooleanExtra("SHOW_INVITE", false)
-        if (plan.status == "pending" && plan.participantId == null && showInvite) {
+        val isCreator = plan.creatorId == viewModel.getCurrentUserId()
+        if (plan.status == "pending" && plan.participantId == null && isCreator) {
             binding.btnInviteFriend.visibility = View.VISIBLE
         } else {
             binding.btnInviteFriend.visibility = View.GONE
@@ -284,7 +284,6 @@ class PlanDetailActivity : BaseActivity() {
         // Show accept/reject buttons for pending plans when current user is the participant (not creator)
         // participantId is null means the invitee hasn't accepted yet
         // Only show if current user is NOT the creator
-        val isCreator = plan.creatorId == viewModel.getCurrentUserId()
         if (plan.status == "pending" && plan.participantId == null && !isCreator) {
             binding.layoutAcceptPlan.visibility = View.VISIBLE
         } else {

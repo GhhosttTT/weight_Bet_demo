@@ -391,3 +391,23 @@ def test_admin_review_and_dispute_state_boundaries(admin_context, monkeypatch):
         json={"status": "pending"},
         headers=headers,
     ).status_code == 409
+
+
+def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
+    client = admin_context["client"]
+    response = client.post(
+        "/api/growth/public-events",
+        json={
+            "event_name": "share_clicked",
+            "source": "wechat",
+            "campaign": "winter-challenge",
+            "anonymous_id": "anon-1",
+        },
+    )
+    assert response.status_code == 200
+    summary = client.get(
+        "/api/admin/growth/summary?days=30",
+        headers=admin_context["admin"],
+    )
+    assert summary.status_code == 200
+    assert {"event_name": "share_clicked", "source": "wechat", "count": 1} in summary.json()["events"]

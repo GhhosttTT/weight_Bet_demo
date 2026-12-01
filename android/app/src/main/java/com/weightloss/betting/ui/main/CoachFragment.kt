@@ -98,7 +98,7 @@ class CoachFragment : Fragment() {
             val emptyView = TextView(requireContext()).apply {
                 text = "暂无运动推荐"
                 textSize = 16f
-                setTextColor(resources.getColor(R.color.xui_config_color_text_gray))
+                setTextColor(resources.getColor(R.color.brand_text_tertiary))
             }
             binding.llExerciseRecommendations.addView(emptyView)
             return
@@ -124,7 +124,7 @@ class CoachFragment : Fragment() {
             val emptyView = TextView(requireContext()).apply {
                 text = "暂无饮食推荐"
                 textSize = 16f
-                setTextColor(resources.getColor(R.color.xui_config_color_text_gray))
+                setTextColor(resources.getColor(R.color.brand_text_tertiary))
             }
             binding.llDietRecommendations.addView(emptyView)
             return

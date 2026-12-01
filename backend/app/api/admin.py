@@ -1,5 +1,5 @@
 """平台后台管理 API。所有路由都要求数据库中的 admin 角色。"""
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -17,6 +17,7 @@ from app.models.transaction import Transaction, TransactionStatus, TransactionTy
 from app.models.balance import Balance
 from app.models.audit_log import AuditLog
 from app.models.platform_ledger import PlatformLedgerEntry
+from app.models.growth_event import GrowthEvent
 from app.schemas.admin import AdminCheckInReview, AdminDisputeUpdate, AdminUserRow
 from app.services.stripe_payout_service import StripePayoutService
 from app.services.notification_service import NotificationService
@@ -45,8 +46,22 @@ def dashboard(_: User = Depends(get_current_admin), db: Session = Depends(get_db
             Transaction.type == TransactionType.WITHDRAW,
             Transaction.status == TransactionStatus.PENDING,
         ).scalar() or 0,
+        "growth_events": db.query(func.count(GrowthEvent.id)).scalar() or 0,
         "updated_at": datetime.utcnow(),
     }
+
+
+@router.get("/growth/summary")
+def growth_summary(
+    days: int = Query(30, ge=1, le=365),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    since = datetime.utcnow() - timedelta(days=days)
+    rows = db.query(GrowthEvent.event_name, GrowthEvent.source, func.count(GrowthEvent.id)).filter(
+        GrowthEvent.created_at >= since
+    ).group_by(GrowthEvent.event_name, GrowthEvent.source).order_by(func.count(GrowthEvent.id).desc()).all()
+    return {"days": days, "events": [{"event_name": name, "source": source or "unknown", "count": count} for name, source, count in rows]}
 
 
 @router.get("/users", response_model=List[AdminUserRow])

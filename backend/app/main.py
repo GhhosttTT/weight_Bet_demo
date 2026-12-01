@@ -19,6 +19,7 @@ from app.middleware.error_handler import (
     general_exception_handler
 )
 from pathlib import Path
+from app.api import growth
 
 logger = get_logger()
 
@@ -203,4 +204,5 @@ app.include_router(notifications.router, prefix="/api", tags=["通知"])
 app.include_router(social.router, prefix="/api/social", tags=["社交"])
 app.include_router(pending_actions.router, prefix="/api", tags=["邀请"])
 app.include_router(recommendations.router, prefix="/api/recommendations", tags=["推荐"])
+app.include_router(growth.router, prefix="/api/growth", tags=["增长"])
 app.include_router(admin.router, prefix="/api/admin", tags=["后台管理"])

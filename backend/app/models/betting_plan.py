@@ -63,6 +63,9 @@ class BettingPlan(Base):
     abandoned_at = Column(DateTime(timezone=True), nullable=True)
     expiry_checked_at = Column(DateTime(timezone=True), nullable=True)
 
+    # 分享页使用的开关。默认关闭，避免任何计划在未明确同意时被公开展示。
+    share_enabled = Column(Boolean, default=False, server_default="0", nullable=False)
+
     # 结算选择当前轮次，必须持久化，避免“不匹配后进入下一轮”只停留在响应中。
     settlement_round = Column(Integer, default=1, server_default="1", nullable=False)
 

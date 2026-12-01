@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from app.database import get_db
-from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse, AbandonPlanRequest, AbandonPlanResponse
+from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse, AbandonPlanRequest, AbandonPlanResponse, SharePlanRequest
 from app.services.betting_plan_service import BettingPlanService
 from app.middleware.auth import get_current_user_id
 from app.models.betting_plan import PlanStatus, BettingPlan
@@ -13,6 +13,23 @@ from app.models.invitation import Invitation, InvitationStatus
 from pydantic import BaseModel
 
 router = APIRouter()
+
+
+@router.patch("/{plan_id}/sharing")
+def update_plan_sharing(
+    plan_id: str,
+    request: SharePlanRequest,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).first()
+    if not plan:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
+    if plan.creator_id != current_user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有创建者可以设置分享")
+    plan.share_enabled = request.enabled
+    db.commit()
+    return {"plan_id": plan.id, "share_enabled": plan.share_enabled}
 
 
 @router.post("", response_model=PlanResponse, status_code=201)

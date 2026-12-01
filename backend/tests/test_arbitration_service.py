@@ -25,6 +25,8 @@ TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engin
 @pytest.fixture(scope="function")
 def db_session():
     """创建测试数据库会话"""
+    # 处理上一次测试被中断后留下的 SQLite 文件，保证每个用例从干净 schema 开始。
+    Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     db = TestingSessionLocal()
     try:

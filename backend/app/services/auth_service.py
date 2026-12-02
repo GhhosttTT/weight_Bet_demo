@@ -16,6 +16,7 @@ from app.models.auth_handoff import AuthHandoff
 from app.models.device_token import DeviceToken
 from app.models.growth_event import GrowthEvent, add_growth_event_once
 from app.models.achievement_share import AchievementShare
+from app.models.invitation import Invitation, InvitationStatus
 from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult
 from app.utils.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 from app.logger import get_logger
@@ -38,6 +39,26 @@ class AuthService:
             AchievementShare.revoked_at.is_(None),
         ).first()
         return share.share_token if share else None
+
+    @staticmethod
+    def _claim_invitation_referral(db: Session, user: User, referral_code: str = None) -> None:
+        """Bind a pre-registration invitation without auto-accepting the plan."""
+        if not referral_code or not referral_code.startswith("invite:"):
+            return
+        token = referral_code[len("invite:"):]
+        invitation = db.query(Invitation).filter(Invitation.invite_token == token).first()
+        now = datetime.utcnow()
+        expires_at = invitation.expires_at if invitation else None
+        expired = not expires_at or (
+            expires_at.replace(tzinfo=None) if getattr(expires_at, "tzinfo", None) else expires_at
+        ) <= now
+        if not invitation or expired or invitation.status != InvitationStatus.PENDING:
+            raise HTTPException(status_code=404, detail="邀请不存在或已过期")
+        if invitation.invitee_id and invitation.invitee_id != user.id:
+            raise HTTPException(status_code=409, detail="邀请已绑定其他账号")
+        if invitation.invitee_email.lower() != user.email.lower():
+            raise HTTPException(status_code=403, detail="请使用邀请邮箱注册或登录")
+        invitation.invitee_id = user.id
 
     @staticmethod
     def _issue_token_pair(db: Session, user: User):
@@ -133,6 +154,7 @@ class AuthService:
         )
         
         db.add(new_user)
+        AuthService._claim_invitation_referral(db, new_user, request.referral_code)
         
         # 初始化用户余额账户
         new_balance = Balance(
@@ -350,6 +372,7 @@ class AuthService:
 
             name = idinfo.get("name") or email.split("@")[0]
             
+            invitation_referral = referral_code
             referral_code = AuthService._active_referral_code(db, referral_code)
 
             # 查找或创建用户
@@ -366,6 +389,7 @@ class AuthService:
             
             if not user:
                 # 创建新用户
+                is_new_google_user = True
                 user_id = str(uuid.uuid4())
                 user = User(
                     id=user_id,
@@ -398,12 +422,16 @@ class AuthService:
                     source=growth_source, campaign=growth_campaign,
                     event_metadata={"channel": "google"},
                 )
+
+                # 在首次提交账号前绑定邀请，避免无效邀请导致“账号已创建、邀请未绑定”的半成功状态。
+                AuthService._claim_invitation_referral(db, user, invitation_referral)
                 
                 db.commit()
                 db.refresh(user)
                 
                 logger.info("New user created via Google login: {}", user_id)
             else:
+                is_new_google_user = False
                 if user.google_subject and user.google_subject != subject:
                     raise HTTPException(
                         status_code=status.HTTP_409_CONFLICT,
@@ -414,6 +442,10 @@ class AuthService:
                     db.commit()
                     db.refresh(user)
                 logger.info("Existing user logged in via Google: {}", user.id)
+
+            if not is_new_google_user:
+                # 新用户已在首次提交前完成绑定；已有用户在这里完成幂等绑定。
+                AuthService._claim_invitation_referral(db, user, invitation_referral)
             
             # 生成令牌
             access_token, refresh_token, _ = AuthService._issue_token_pair(db, user)

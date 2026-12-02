@@ -2,8 +2,9 @@
 邀请服务
 """
 import uuid
+import secrets
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
@@ -102,15 +103,8 @@ class InvitationService:
         # 步骤 4: 搜索被邀请用户
         invitee = db.query(User).filter(User.email == invitee_email).first()
         
-        if not invitee:
-            logger.warning("User not found for email: {}", invitee_email)
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="用户不存在"
-            )
-        
         # 验证不能邀请自己
-        if invitee.id == inviter_id:
+        if invitee and invitee.id == inviter_id:
             logger.warning("User {} tried to invite themselves", inviter_id)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -123,7 +117,9 @@ class InvitationService:
             plan_id=plan_id,
             inviter_id=inviter_id,
             invitee_email=invitee_email,
-            invitee_id=invitee.id,
+            invitee_id=invitee.id if invitee else None,
+            invite_token=secrets.token_urlsafe(32),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             status=InvitationStatus.PENDING,
             sent_at=datetime.utcnow()
         )
@@ -143,11 +139,13 @@ class InvitationService:
         
         logger.info(
             "Invitation created: id={}, plan_id={}, inviter_id={}, invitee_id={}",
-            invitation.id, plan_id, inviter_id, invitee.id
+            invitation.id, plan_id, inviter_id, invitee.id if invitee else None
         )
         
         # 步骤 6: 发送通知
         try:
+            if not invitee:
+                return invitation
             # 计算计划时长（天数）
             duration_days = (plan.end_date - plan.start_date).days
             

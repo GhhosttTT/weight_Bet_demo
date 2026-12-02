@@ -3,14 +3,17 @@
 """
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, EmailStr
 from app.database import get_db
 from app.middleware.auth import get_current_user_id
 from app.services.invitation_service import InvitationService
-from app.models.invitation import InvitationStatus
+from app.models.invitation import Invitation, InvitationStatus
 from app.models.user import User
 from app.models.growth_event import add_growth_event_once
+from app.config import settings
+from datetime import datetime, timezone
 import uuid
 
 router = APIRouter()
@@ -32,6 +35,8 @@ class InvitationResponse(BaseModel):
     sent_at: str
     viewed_at: Optional[str]
     responded_at: Optional[str]
+    invite_url: Optional[str] = None
+    requires_registration: bool = False
 
 
 @router.post("/betting-plans/{plan_id}/invite")
@@ -78,8 +83,45 @@ def invite_friend_to_plan(
         "status": invitation.status.value,
         "sent_at": invitation.sent_at.isoformat() if invitation.sent_at else None,
         "viewed_at": invitation.viewed_at.isoformat() if invitation.viewed_at else None,
-        "responded_at": invitation.responded_at.isoformat() if invitation.responded_at else None
+        "responded_at": invitation.responded_at.isoformat() if invitation.responded_at else None,
+        "invite_url": f"{settings.PUBLIC_APP_URL.rstrip('/')}/api/invite/{invitation.invite_token}",
+        "requires_registration": invitation.invitee_id is None,
     }
+
+
+@router.get("/invite/{invite_token}", response_class=HTMLResponse, include_in_schema=False)
+def public_invitation(invite_token: str, db: Session = Depends(get_db)):
+    invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
+    if not invitation or invitation.expires_at <= datetime.now(timezone.utc) or invitation.status in {
+        InvitationStatus.ACCEPTED, InvitationStatus.REJECTED, InvitationStatus.EXPIRED
+    }:
+        raise HTTPException(status_code=404, detail="邀请不存在或已过期")
+    register_url = f"/register?ref=invite%3A{invite_token}"
+    return HTMLResponse(
+        content=f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'><title>加入 Weight Bet 邀请</title></head><body style='margin:0;background:#f7f4ef;color:#24302b;font-family:system-ui,sans-serif'><main style='max-width:520px;margin:12vh auto;padding:28px'><section style='background:#fff;border-radius:24px;padding:32px;box-shadow:0 18px 50px #24302b18'><p style='color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700'>WEIGHT BET / INVITATION</p><h1>有人邀请你一起完成一个目标</h1><p style='line-height:1.7;color:#66736d'>注册或登录后，邀请会绑定到你的账号。是否接受计划，由你在查看详情后自行决定。</p><a href='{register_url}' style='display:block;text-align:center;padding:14px;border-radius:14px;background:#24302b;color:#fff;text-decoration:none;font-weight:700'>注册并查看邀请</a></section></main></body></html>""",
+        headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"},
+    )
+
+
+@router.post("/invite/{invite_token}/claim")
+def claim_invitation(
+    invite_token: str,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
+    user = db.query(User).filter(User.id == current_user_id).first()
+    if not invitation or not user or invitation.expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=404, detail="邀请不存在或已过期")
+    if invitation.status != InvitationStatus.PENDING:
+        raise HTTPException(status_code=409, detail="邀请已处理")
+    if invitation.invitee_id and invitation.invitee_id != current_user_id:
+        raise HTTPException(status_code=409, detail="邀请已绑定其他账号")
+    if user.email.lower() != invitation.invitee_email.lower():
+        raise HTTPException(status_code=403, detail="请使用邀请邮箱注册或登录")
+    invitation.invitee_id = current_user_id
+    db.commit()
+    return {"invitation_id": invitation.id, "plan_id": invitation.plan_id, "status": invitation.status.value}
 
 
 @router.get("/invitations")

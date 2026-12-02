@@ -6,6 +6,8 @@ from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
+import secrets
+from datetime import timedelta, timezone
 from app.database import Base
 
 
@@ -30,6 +32,13 @@ class Invitation(Base):
     inviter_id = Column(String(36), ForeignKey("users.id"), nullable=False, index=True)
     invitee_email = Column(String(255), nullable=False, index=True)
     invitee_id = Column(String(36), ForeignKey("users.id"), nullable=True, index=True)
+    invite_token = Column(String(64), unique=True, default=lambda: secrets.token_urlsafe(32), nullable=False, index=True)
+    expires_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc) + timedelta(days=7),
+        nullable=False,
+        index=True,
+    )
     
     # 状态
     status = Column(

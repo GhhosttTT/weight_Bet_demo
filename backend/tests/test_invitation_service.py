@@ -192,23 +192,21 @@ class TestInvitationServiceCreate:
         assert exc_info.value.status_code == 409
         assert "该计划已有其他邀请" in exc_info.value.detail
     
-    def test_create_invitation_user_not_found(self, db_session: Session, test_users, test_plan):
-        """测试被邀请用户不存在"""
+    def test_create_invitation_unregistered_email(self, db_session: Session, test_users, test_plan):
+        """未注册邮箱可以生成待注册邀请，注册后再绑定账号"""
         creator = test_users["creator"]
         plan = test_plan
-        
-        with pytest.raises(HTTPException) as exc_info:
-            InvitationService.create_invitation(
-                db=db_session,
-                plan_id=plan.id,
-                inviter_id=creator.id,
-                invitee_email="nonexistent@example.com"
-            )
-        
-        assert exc_info.value.status_code == 404
-        assert "用户不存在" in exc_info.value.detail
-        
-        print("✓ 用户不存在测试通过")
+
+        invitation = InvitationService.create_invitation(
+            db=db_session,
+            plan_id=plan.id,
+            inviter_id=creator.id,
+            invitee_email="nonexistent@example.com"
+        )
+
+        assert invitation.invitee_id is None
+        assert invitation.invite_token
+        assert invitation.expires_at > datetime.utcnow()
     
     def test_create_invitation_invite_self(self, db_session: Session, test_users, test_plan):
         """测试邀请自己"""

@@ -47,6 +47,15 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str
 
 
+class HandoffRedeemRequest(BaseModel):
+    code: str = Field(..., min_length=32, max_length=128)
+
+
+class HandoffResponse(BaseModel):
+    handoff_url: str
+    expires_in: int
+
+
 class GoogleLoginRequest(BaseModel):
     """Google 登录请求"""
     id_token: str

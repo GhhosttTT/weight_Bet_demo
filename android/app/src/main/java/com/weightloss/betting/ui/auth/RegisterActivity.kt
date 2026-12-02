@@ -32,11 +32,15 @@ class RegisterActivity : BaseActivity() {
     private val growthCampaign: String?
         get() = (intent?.data?.getQueryParameter("utm_campaign")
             ?: intent?.getStringExtra("growth_campaign"))?.takeIf { it.isNotBlank() }
+    private val handoffCode: String?
+        get() = intent?.data?.getQueryParameter("handoff")?.takeIf { it.isNotBlank() }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityRegisterBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        handoffCode?.let(viewModel::redeemHandoff)
 
         referralCode?.let { code ->
             val anonymousId = getPreferences(MODE_PRIVATE).getString("growth_anonymous_id", null)

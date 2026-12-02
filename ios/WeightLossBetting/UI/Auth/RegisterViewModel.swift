@@ -2,6 +2,15 @@ import Foundation
 
 class RegisterViewModel {
     private let authRepository = AuthRepository.shared
+
+    func redeemHandoff(code: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        authRepository.redeemHandoff(code: code) { result in
+            switch result {
+            case .success: completion(.success(()))
+            case .failure(let error): completion(.failure(error))
+            }
+        }
+    }
     
     // MARK: - Register
     

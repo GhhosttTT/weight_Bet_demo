@@ -51,6 +51,14 @@ class AuthRepository @Inject constructor(
                 
         return result
     }
+
+    suspend fun redeemHandoff(code: String): NetworkResult<AuthResult> {
+        val result = safeApiCall { apiService.redeemHandoff(HandoffRedeemRequest(code)) }
+        if (result is NetworkResult.Success) {
+            tokenManager.saveTokens(result.data.accessToken, result.data.refreshToken, result.data.userId)
+        }
+        return result
+    }
         
     /**
      * 获取待处理操作（邀请/Double Check）

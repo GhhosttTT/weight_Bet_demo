@@ -31,6 +31,18 @@ class AuthRepository {
             }
         }
     }
+
+    func redeemHandoff(code: String, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+        apiService.redeemHandoff(code: code) { [weak self] result in
+            if case .success(let authResponse) = result {
+                self?.keychainManager.saveAccessToken(authResponse.accessToken)
+                self?.keychainManager.saveRefreshToken(authResponse.refreshToken)
+                self?.saveUserId(authResponse.userId)
+                UserDefaults.standard.removeObject(forKey: "growth_handoff_code")
+            }
+            completion(result)
+        }
+    }
     
     func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, growthSource: String? = nil, growthCampaign: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         apiService.register(

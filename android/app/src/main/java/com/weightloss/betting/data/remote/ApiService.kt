@@ -26,6 +26,9 @@ interface ApiService {
 
     @POST("api/auth/logout")
     suspend fun logout(@Body request: RefreshTokenRequest): Response<Map<String, String>>
+
+    @POST("api/auth/handoff/redeem")
+    suspend fun redeemHandoff(@Body request: HandoffRedeemRequest): Response<AuthResult>
     
     @POST("api/auth/google")
     suspend fun googleLogin(@Body request: GoogleLoginRequest): Response<AuthResult>

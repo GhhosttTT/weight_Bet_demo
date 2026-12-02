@@ -24,8 +24,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         print("🎯 Access Token present: \(authRepository.getAccessToken() != nil)")
         
         let rootViewController: UIViewController
+
+        if let activity = connectionOptions.userActivities.first,
+           let url = activity.webpageURL {
+            handleIncomingURL(url)
+        }
         
-        if authRepository.isLoggedIn() {
+        if UserDefaults.standard.string(forKey: "growth_handoff_code") != nil {
+            rootViewController = UINavigationController(rootViewController: RegisterViewController())
+        } else if authRepository.isLoggedIn() {
             // User is logged in, show main screen
             print("🎯 Showing MainTabBarController")
             rootViewController = MainTabBarController()
@@ -145,14 +152,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func handleIncomingURL(_ url: URL) {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              components.path == "/register",
-              let referral = components.queryItems?.first(where: { $0.name == "ref" })?.value,
-              !referral.isEmpty else { return }
-        UserDefaults.standard.set(referral, forKey: "growth_referral_code")
+              components.path == "/register" else { return }
+        if let referral = components.queryItems?.first(where: { $0.name == "ref" })?.value,
+           !referral.isEmpty {
+            UserDefaults.standard.set(referral, forKey: "growth_referral_code")
+        }
         let items = components.queryItems ?? []
         UserDefaults.standard.set(items.first(where: { $0.name == "utm_source" })?.value ?? "ios_register", forKey: "growth_source")
         if let campaign = items.first(where: { $0.name == "utm_campaign" })?.value {
             UserDefaults.standard.set(campaign, forKey: "growth_campaign")
+        }
+        if let handoff = items.first(where: { $0.name == "handoff" })?.value, !handoff.isEmpty {
+            UserDefaults.standard.set(handoff, forKey: "growth_handoff_code")
         }
     }
 }

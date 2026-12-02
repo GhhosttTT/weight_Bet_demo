@@ -111,6 +111,19 @@ class RegisterViewController: UIViewController {
         super.viewDidLoad()
         setupUI()
         setupActions()
+        if let handoff = UserDefaults.standard.string(forKey: "growth_handoff_code"), !handoff.isEmpty {
+            viewModel.redeemHandoff(code: handoff) { [weak self] result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success:
+                        self?.navigateToMainScreen()
+                    case .failure(let error):
+                        self?.showAlert(message: error.localizedDescription)
+                    }
+                }
+            }
+            return
+        }
         if let referralCode = UserDefaults.standard.string(forKey: "growth_referral_code"), !referralCode.isEmpty {
             let key = "growth_anonymous_id"
             let anonymousId = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString

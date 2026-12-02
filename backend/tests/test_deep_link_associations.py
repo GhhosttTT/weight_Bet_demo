@@ -46,5 +46,7 @@ def test_web_register_fallback_preserves_referral_code():
     assert 'const attributionCampaign="winter"' in response.text
     assert "data.growth_source=attributionSource" in response.text
     assert "data.growth_campaign=attributionCampaign||undefined" in response.text
-    assert "登录后会直接进入创建计划" in response.text
+    assert "安全交接并直接进入创建计划" in response.text
+    assert "id='continue-app'" in response.text
+    assert "/api/auth/handoff" in response.text
     assert "/api/auth/register" in response.text

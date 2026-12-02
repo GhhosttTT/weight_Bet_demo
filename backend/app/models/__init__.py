@@ -14,6 +14,7 @@ from app.models.dispute import Dispute, DisputeStatus
 from app.models.platform_ledger import PlatformLedgerEntry
 from app.models.growth_event import GrowthEvent
 from app.models.achievement_share import AchievementShare
+from app.models.auth_handoff import AuthHandoff
 
 __all__ = [
     "User",
@@ -36,4 +37,5 @@ __all__ = [
     "DisputeStatus",
     "GrowthEvent",
     "AchievementShare",
+    "AuthHandoff",
 ]

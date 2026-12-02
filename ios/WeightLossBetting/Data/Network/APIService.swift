@@ -156,6 +156,17 @@ class APIService {
                 }
             }
     }
+
+    func redeemHandoff(code: String, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+        session.request("\(baseURL)/auth/handoff/redeem",
+                       method: .post,
+                       parameters: ["code": code],
+                       encoding: JSONEncoding.default)
+            .validate()
+            .responseDecodable(of: AuthResponse.self) { response in
+                self.handleDirectResponse(response, completion: completion)
+            }
+    }
     
     func googleLogin(idToken: String, nonce: String, referralCode: String? = nil, growthSource: String? = nil, growthCampaign: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         var parameters: [String: String] = ["id_token": idToken, "nonce": nonce]

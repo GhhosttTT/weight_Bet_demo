@@ -84,3 +84,33 @@ def test_legacy_access_token_can_be_disabled_after_migration(auth_db, monkeypatc
 
     assert error.value.status_code == 401
     assert "版本已过期" in error.value.detail
+
+
+def test_auth_handoff_is_single_use_and_returns_a_new_session(auth_db):
+    user = auth_db.query(User).filter(User.id == "refresh-user-001").one()
+    code = AuthService.create_handoff(auth_db, user)
+    result = AuthService.redeem_handoff(auth_db, code)
+
+    assert result.user_id == user.id
+    assert result.access_token
+    assert result.refresh_token
+    with pytest.raises(HTTPException) as error:
+        AuthService.redeem_handoff(auth_db, code)
+    assert error.value.status_code == 400
+
+
+def test_expired_auth_handoff_cannot_be_redeemed(auth_db):
+    from app.models.auth_handoff import AuthHandoff
+    import hashlib
+    from datetime import datetime, timedelta
+
+    code = "expired-handoff-code-12345678901234567890"
+    auth_db.add(AuthHandoff(
+        id="expired-handoff-001", user_id="refresh-user-001",
+        code_hash=hashlib.sha256(code.encode("utf-8")).hexdigest(),
+        expires_at=datetime.utcnow() - timedelta(minutes=1),
+    ))
+    auth_db.commit()
+    with pytest.raises(HTTPException) as error:
+        AuthService.redeem_handoff(auth_db, code)
+    assert error.value.status_code == 400

@@ -5,13 +5,30 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from typing import Optional
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult, RefreshTokenRequest, GoogleLoginRequest
+from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult, RefreshTokenRequest, GoogleLoginRequest, HandoffRedeemRequest, HandoffResponse
 from app.services.auth_service import AuthService
+from app.middleware.auth import get_current_user
+from app.models.user import User
+from app.config import settings
 from app.logger import get_logger
 
 logger = get_logger()
 
 router = APIRouter()
+
+
+@router.post("/handoff", response_model=HandoffResponse)
+def create_handoff(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    code = AuthService.create_handoff(db, current_user)
+    return HandoffResponse(
+        handoff_url=f"{settings.PUBLIC_APP_URL.rstrip('/')}/register?handoff={code}",
+        expires_in=300,
+    )
+
+
+@router.post("/handoff/redeem", response_model=AuthResult)
+def redeem_handoff(request: HandoffRedeemRequest, db: Session = Depends(get_db)):
+    return AuthService.redeem_handoff(db, request.code)
 
 
 @router.post("/register", response_model=AuthResult, status_code=status.HTTP_201_CREATED)

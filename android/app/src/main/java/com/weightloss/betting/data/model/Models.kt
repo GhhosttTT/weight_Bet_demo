@@ -32,6 +32,10 @@ data class RefreshTokenRequest(
     val refreshToken: String
 )
 
+data class HandoffRedeemRequest(
+    val code: String
+)
+
 data class GoogleLoginRequest(
     @SerializedName("id_token")
     val idToken: String,

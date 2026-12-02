@@ -12,6 +12,7 @@ from google.auth.transport import requests
 from app.models.user import User, Gender
 from app.models.balance import Balance
 from app.models.refresh_token import RefreshToken
+from app.models.auth_handoff import AuthHandoff
 from app.models.device_token import DeviceToken
 from app.models.growth_event import GrowthEvent, add_growth_event_once
 from app.models.achievement_share import AchievementShare
@@ -52,6 +53,39 @@ class AuthService:
         db.add(record)
         access_token = create_access_token({"sub": user.id, "jti": token_id})
         return access_token, refresh_token, record
+
+    @staticmethod
+    def create_handoff(db: Session, user: User) -> str:
+        code = secrets.token_urlsafe(32)
+        db.add(AuthHandoff(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            code_hash=hashlib.sha256(code.encode("utf-8")).hexdigest(),
+            expires_at=datetime.utcnow() + timedelta(minutes=5),
+        ))
+        db.commit()
+        return code
+
+    @staticmethod
+    def redeem_handoff(db: Session, code: str) -> AuthResult:
+        code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        handoff = db.query(AuthHandoff).filter(
+            AuthHandoff.code_hash == code_hash,
+            AuthHandoff.consumed_at.is_(None),
+            AuthHandoff.expires_at > datetime.utcnow(),
+        ).with_for_update().first()
+        if not handoff:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="登录交接链接已失效，请重新注册")
+        user = db.query(User).filter(User.id == handoff.user_id).first()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="用户不存在")
+        handoff.consumed_at = datetime.utcnow()
+        access_token, refresh_token, _ = AuthService._issue_token_pair(db, user)
+        db.commit()
+        return AuthResult(
+            user_id=user.id, email=user.email, nickname=user.nickname,
+            access_token=access_token, refresh_token=refresh_token,
+        )
     
     @staticmethod
     def register(db: Session, request: RegisterRequest) -> AuthResult:

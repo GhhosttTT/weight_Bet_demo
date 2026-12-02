@@ -30,6 +30,17 @@ class RegisterViewModel @Inject constructor(
     fun recordRegisterStarted(referralCode: String, anonymousId: String, growthSource: String = "android_register", growthCampaign: String? = null) {
         viewModelScope.launch { authRepository.recordRegisterStarted(referralCode, anonymousId, growthSource, growthCampaign) }
     }
+
+    fun redeemHandoff(code: String) {
+        _registerState.value = RegisterState.Loading
+        viewModelScope.launch {
+            when (val result = authRepository.redeemHandoff(code)) {
+                is NetworkResult.Success -> _registerState.value = RegisterState.Success
+                is NetworkResult.Error -> _registerState.value = RegisterState.Error(result.exception.message ?: "登录交接失败")
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
     
     /**
      * 用户注册

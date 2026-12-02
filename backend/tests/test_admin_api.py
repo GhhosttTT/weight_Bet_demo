@@ -423,6 +423,34 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     db.close()
 
 
+def test_register_started_accepts_active_result_share_referral(admin_context):
+    client = admin_context["client"]
+    db = Session()
+    db.add(AchievementShare(
+        id=str(uuid.uuid4()), plan_id="register-start-plan", user_id="member-user",
+        share_token="active-register-token",
+    ))
+    db.commit()
+    db.close()
+    response = client.post(
+        "/api/growth/public-events",
+        json={
+            "event_name": "register_started",
+            "referral_code": "active-register-token",
+            "anonymous_id": "mobile-visitor-1",
+            "source": "android_register",
+        },
+    )
+    assert response.status_code == 200
+    db = Session()
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "register_started",
+        GrowthEvent.anonymous_id == "mobile-visitor-1",
+    ).one()
+    assert event.referral_code == "active-register-token"
+    db.close()
+
+
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
     plan_id = str(uuid.uuid4())
     db = Session()

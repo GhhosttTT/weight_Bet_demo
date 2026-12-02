@@ -29,6 +29,9 @@ interface ApiService {
     
     @POST("api/auth/google")
     suspend fun googleLogin(@Body request: GoogleLoginRequest): Response<AuthResult>
+
+    @POST("api/growth/public-events")
+    suspend fun recordPublicGrowthEvent(@Body request: Map<String, String>): Response<Map<String, String>>
     
     // ==================== 用户 API ====================
     

@@ -77,6 +77,19 @@ class AuthRepository @Inject constructor(
         
         return result
     }
+
+    suspend fun recordRegisterStarted(referralCode: String, anonymousId: String): NetworkResult<Map<String, String>> {
+        return safeApiCall {
+            apiService.recordPublicGrowthEvent(
+                mapOf(
+                    "event_name" to "register_started",
+                    "referral_code" to referralCode,
+                    "anonymous_id" to anonymousId,
+                    "source" to "android_register",
+                )
+            )
+        }
+    }
     
     /**
      * 刷新令牌

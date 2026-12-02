@@ -12,6 +12,7 @@ import com.weightloss.betting.ui.MainActivity
 import com.weightloss.betting.ui.base.BaseActivity
 import com.weightloss.betting.util.GenderMapper
 import dagger.hilt.android.AndroidEntryPoint
+import java.util.UUID
 
 /**
  * 注册界面
@@ -29,6 +30,12 @@ class RegisterActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityRegisterBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        referralCode?.let { code ->
+            val anonymousId = getPreferences(MODE_PRIVATE).getString("growth_anonymous_id", null)
+                ?: UUID.randomUUID().toString().also { getPreferences(MODE_PRIVATE).edit().putString("growth_anonymous_id", it).apply() }
+            viewModel.recordRegisterStarted(code, anonymousId)
+        }
         
         setupViews()
         observeViewModel()

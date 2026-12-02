@@ -26,6 +26,10 @@ class RegisterViewModel @Inject constructor(
     
     private val _user = MutableLiveData<User>()
     val user: LiveData<User> = _user
+
+    fun recordRegisterStarted(referralCode: String, anonymousId: String) {
+        viewModelScope.launch { authRepository.recordRegisterStarted(referralCode, anonymousId) }
+    }
     
     /**
      * 用户注册

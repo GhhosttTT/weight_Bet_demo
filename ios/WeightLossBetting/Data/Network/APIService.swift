@@ -536,6 +536,20 @@ class APIService {
             .validate()
             .response { _ in }
     }
+
+    func recordRegisterStarted(referralCode: String, anonymousId: String) {
+        session.request("\(baseURL)/growth/public-events",
+                       method: .post,
+                       parameters: [
+                        "event_name": "register_started",
+                        "referral_code": referralCode,
+                        "anonymous_id": anonymousId,
+                        "source": "ios_register",
+                       ],
+                       encoding: JSONEncoding.default)
+            .validate()
+            .response { _ in }
+    }
     
     func reviewCheckIn(checkInId: String, approved: Bool, comment: String?, completion: @escaping (Result<Void, Error>) -> Void) {
         var parameters: [String: Any] = [

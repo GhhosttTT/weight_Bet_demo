@@ -111,6 +111,12 @@ class RegisterViewController: UIViewController {
         super.viewDidLoad()
         setupUI()
         setupActions()
+        if let referralCode = UserDefaults.standard.string(forKey: "growth_referral_code"), !referralCode.isEmpty {
+            let key = "growth_anonymous_id"
+            let anonymousId = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
+            UserDefaults.standard.set(anonymousId, forKey: key)
+            APIService.shared.recordRegisterStarted(referralCode: referralCode, anonymousId: anonymousId)
+        }
     }
     
     // MARK: - Setup

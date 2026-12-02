@@ -21,6 +21,7 @@ from app.models import (
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 from app.services.notification_service import NotificationService
 from app.services.betting_plan_service import BettingPlanService
+from app.redis_client import get_redis
 
 
 engine = create_engine(
@@ -41,6 +42,9 @@ def override_db():
 
 @pytest.fixture()
 def admin_context():
+    redis = get_redis()
+    for key in redis.scan_iter(match="rate_limit:*"):
+        redis.delete(key)
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_db
@@ -539,6 +543,11 @@ def test_public_landing_and_register_events_are_idempotent_per_visitor(admin_con
         GrowthEvent.anonymous_id == "same-visitor",
     ).count() == 1
     db.close()
+
+    cta_payload = {**payload, "event_name": "cta_clicked"}
+    assert client.post("/api/growth/public-events", json=cta_payload).status_code == 200
+    duplicate_cta = client.post("/api/growth/public-events", json=cta_payload)
+    assert duplicate_cta.json()["already_recorded"] is True
 
 
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):

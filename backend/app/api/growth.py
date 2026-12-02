@@ -5,7 +5,8 @@ from uuid import uuid4
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -186,7 +187,7 @@ def _support_count(token: str, db: Session) -> int:
 def get_result_share(token: str, db: Session = Depends(get_db)):
     share, plan, settlement = _get_result_share(token, db)
     creator = share.user_id == plan.creator_id
-    return {
+    payload = {
         "status": "completed",
         "achieved": True,
         "weight_loss": settlement.creator_weight_loss if creator else settlement.participant_weight_loss,
@@ -194,6 +195,10 @@ def get_result_share(token: str, db: Session = Depends(get_db)):
         "duration_days": max(1, (plan.end_date - plan.start_date).days),
         "support_count": _support_count(token, db),
     }
+    return JSONResponse(
+        content=jsonable_encoder(payload),
+        headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"},
+    )
 
 
 @router.get("/result-shares/{token}/landing", response_class=HTMLResponse)

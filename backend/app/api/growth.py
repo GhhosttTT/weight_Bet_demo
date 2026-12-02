@@ -70,6 +70,14 @@ def record_event(
 def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_db)):
     """记录未登录用户的分享页访问；只允许匿名归因字段，不接受用户身份。"""
     payload = request.model_dump()
+    if payload.get("referral_code"):
+        active_share = db.query(AchievementShare).filter(
+            AchievementShare.share_token == payload["referral_code"],
+            AchievementShare.enabled.is_(True),
+            AchievementShare.revoked_at.is_(None),
+        ).first()
+        if not active_share:
+            payload["referral_code"] = None
     event = GrowthEvent(id=str(uuid4()), user_id=None, event_metadata=payload.pop("metadata"), **payload)
     db.add(event)
     db.commit()

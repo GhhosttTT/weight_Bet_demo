@@ -16,6 +16,7 @@ from app.models import (
     Transaction, TransactionType, TransactionStatus,
     PlatformLedgerEntry,
     GrowthEvent,
+    AchievementShare,
 )
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 from app.services.notification_service import NotificationService
@@ -403,6 +404,7 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
             "source": "wechat",
             "campaign": "winter-challenge",
             "anonymous_id": "anon-1",
+            "referral_code": "forged-token",
         },
     )
     assert response.status_code == 200
@@ -412,6 +414,13 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     )
     assert summary.status_code == 200
     assert {"event_name": "share_clicked", "source": "wechat", "count": 1} in summary.json()["events"]
+    db = Session()
+    public_event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "share_clicked",
+        GrowthEvent.anonymous_id == "anon-1",
+    ).one()
+    assert public_event.referral_code is None
+    db.close()
 
 
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
@@ -485,6 +494,13 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
 
 def test_registration_keeps_result_share_attribution_for_funnel(admin_context):
     client = admin_context["client"]
+    db = Session()
+    db.add(AchievementShare(
+        id=str(uuid.uuid4()), plan_id="attribution-plan", user_id="member-user",
+        share_token="share-token-1",
+    ))
+    db.commit()
+    db.close()
     response = client.post("/api/auth/register", json={
         "email": "attributed@example.com",
         "password": "secret123",

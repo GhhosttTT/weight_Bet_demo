@@ -14,6 +14,7 @@ from app.models.balance import Balance
 from app.models.refresh_token import RefreshToken
 from app.models.device_token import DeviceToken
 from app.models.growth_event import GrowthEvent
+from app.models.achievement_share import AchievementShare
 from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult
 from app.utils.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 from app.logger import get_logger
@@ -24,6 +25,18 @@ logger = get_logger()
 
 class AuthService:
     """认证服务类"""
+
+    @staticmethod
+    def _active_referral_code(db: Session, referral_code: str = None):
+        """Only accept currently enabled achievement-share tokens as referrals."""
+        if not referral_code:
+            return None
+        share = db.query(AchievementShare).filter(
+            AchievementShare.share_token == referral_code,
+            AchievementShare.enabled.is_(True),
+            AchievementShare.revoked_at.is_(None),
+        ).first()
+        return share.share_token if share else None
 
     @staticmethod
     def _issue_token_pair(db: Session, user: User):
@@ -64,6 +77,8 @@ class AuthService:
                 detail="邮箱已被注册"
             )
         
+        referral_code = AuthService._active_referral_code(db, request.referral_code)
+
         # 创建新用户
         user_id = str(uuid.uuid4())
         hashed_password = hash_password(request.password)
@@ -78,7 +93,7 @@ class AuthService:
             height=request.height,
             current_weight=request.current_weight,
             target_weight=None,
-            growth_referral_code=request.referral_code,
+            growth_referral_code=referral_code,
         )
         
         db.add(new_user)
@@ -92,7 +107,7 @@ class AuthService:
         db.add(new_balance)
         db.add(GrowthEvent(
             id=str(uuid.uuid4()), user_id=user_id, event_name="register_completed",
-            referral_code=request.referral_code,
+            referral_code=referral_code,
             event_metadata={"channel": "email"},
         ))
         
@@ -294,6 +309,8 @@ class AuthService:
 
             name = idinfo.get("name") or email.split("@")[0]
             
+            referral_code = AuthService._active_referral_code(db, referral_code)
+
             # 查找或创建用户
             user = db.query(User).filter(User.google_subject == subject).first()
             email_user = db.query(User).filter(User.email == email).first()

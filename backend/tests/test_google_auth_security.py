@@ -12,6 +12,7 @@ from app.config import settings
 from app.database import Base
 from app.models.balance import Balance
 from app.models.growth_event import GrowthEvent
+from app.models.achievement_share import AchievementShare
 from app.models.user import Gender, User
 from app.services.auth_service import AuthService
 
@@ -64,6 +65,11 @@ def test_google_login_passes_all_configured_audiences_and_creates_user(
     db_session, google_config
 ):
     nonce = "server-issued-nonce"
+    db_session.add(AchievementShare(
+        id="achievement-share-001", plan_id="plan-001", user_id="referrer-001",
+        share_token="share-token-1",
+    ))
+    db_session.commit()
     with patch(
         "app.services.auth_service.id_token.verify_oauth2_token",
         return_value=google_claims(nonce=nonce),

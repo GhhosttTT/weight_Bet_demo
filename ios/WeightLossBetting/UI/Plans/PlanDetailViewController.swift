@@ -559,7 +559,8 @@ class PlanDetailViewController: UIViewController {
     private func displayPlanDetail(_ plan: BettingPlan) {
         let currentUserId = AuthRepository.shared.getCurrentUserId() ?? ""
         let isCreator = plan.creatorId == currentUserId
-        shareBarButtonItem?.isEnabled = isCreator && plan.status != .cancelled && plan.status != .rejected && plan.status != .expired
+        let isParticipant = plan.participantId == currentUserId
+        shareBarButtonItem?.isEnabled = (isCreator || isParticipant) && plan.status == .completed
         
         // Status display and button visibility
         switch plan.status {
@@ -689,20 +690,20 @@ class PlanDetailViewController: UIViewController {
 
     @objc private func shareTapped() {
         guard let planId = planId else { return }
-        APIService.shared.enablePlanSharing(planId: planId) { [weak self] result in
+        APIService.shared.createResultShare(planId: planId) { [weak self] result in
             DispatchQueue.main.async {
                 switch result {
-                case .success:
-                    let link = "https://api.example.com/api/growth/public-plans/\(planId)/landing"
-                    let controller = UIActivityViewController(activityItems: ["加入我的减肥挑战：\(link)"], applicationActivities: nil)
+                case .success(let path):
+                    let link = "https://api.example.com\(path)"
+                    let controller = UIActivityViewController(activityItems: ["我完成了这场减重目标：\(link)"], applicationActivities: nil)
                     self?.present(controller, animated: true)
                 case .failure(let error):
-                    self?.view.makeToast("开启分享失败：\(error.localizedDescription)")
+                    self?.view.makeToast("生成成果卡失败：\(error.localizedDescription)")
                 }
             }
         }
     }
-    
+
     // MARK: - Button Display Methods
     
     private func showCancelOnly(showInvite: Bool) {

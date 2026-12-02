@@ -13,6 +13,7 @@ from app.models.settlement_choice import SettlementChoice
 from app.models.dispute import Dispute, DisputeStatus
 from app.models.platform_ledger import PlatformLedgerEntry
 from app.models.growth_event import GrowthEvent
+from app.models.achievement_share import AchievementShare
 
 __all__ = [
     "User",
@@ -34,4 +35,5 @@ __all__ = [
     "Dispute",
     "DisputeStatus",
     "GrowthEvent",
+    "AchievementShare",
 ]

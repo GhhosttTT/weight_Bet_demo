@@ -169,7 +169,7 @@ class PlanDetailActivity : BaseActivity() {
         }
         viewModel.sharePlanState.observe(this) { state ->
             when (state) {
-                is SharePlanState.Success -> sharePlanLink()
+                is SharePlanState.Success -> sharePlanLink(state.shareUrl)
                 is SharePlanState.Error -> Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
                 else -> Unit
             }
@@ -263,7 +263,8 @@ class PlanDetailActivity : BaseActivity() {
         } else {
             binding.btnInviteFriend.visibility = View.GONE
         }
-        binding.btnSharePlan.visibility = if (isCreator && plan.status != "cancelled" && plan.status != "rejected" && plan.status != "expired") View.VISIBLE else View.GONE
+        val isParticipant = plan.participantId == viewModel.getCurrentUserId()
+        binding.btnSharePlan.visibility = if ((isCreator || isParticipant) && plan.status == "completed") View.VISIBLE else View.GONE
         
         // Show abandon button ONLY for active plans (not for pending plans)
         if (plan.status == "active") {
@@ -390,17 +391,16 @@ class PlanDetailActivity : BaseActivity() {
             viewModel.rejectPlan(planId!!)
         }
         binding.btnSharePlan.setOnClickListener {
-            planId?.let { viewModel.enablePlanSharing(it) }
+            planId?.let { viewModel.createResultShare(it) }
         }
     }
 
-    private fun sharePlanLink() {
-        val id = planId ?: return
-        val link = "https://api.example.com/api/growth/public-plans/$id/landing"
+    private fun sharePlanLink(path: String) {
+        val link = "https://api.example.com$path"
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, "加入我的减肥挑战：$link")
-        }, "分享挑战"))
+            putExtra(Intent.EXTRA_TEXT, "我完成了这场减重目标：$link")
+        }, "分享我的成果"))
     }
     
     override fun onSupportNavigateUp(): Boolean {

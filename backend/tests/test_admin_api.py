@@ -413,13 +413,14 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     assert {"event_name": "share_clicked", "source": "wechat", "count": 1} in summary.json()["events"]
 
 
-def test_creator_can_enable_share_and_public_landing_is_sanitized(admin_context):
+def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
     plan_id = str(uuid.uuid4())
     db = Session()
     db.add(BettingPlan(
         id=plan_id,
         creator_id="member-user",
-        status=PlanStatus.ACTIVE,
+        participant_id="admin-user",
+        status=PlanStatus.COMPLETED,
         bet_amount=20,
         start_date=datetime.utcnow() - timedelta(days=1),
         end_date=datetime.utcnow() + timedelta(days=29),
@@ -427,19 +428,37 @@ def test_creator_can_enable_share_and_public_landing_is_sanitized(admin_context)
         creator_initial_weight=80,
         creator_target_weight=75,
         creator_target_weight_loss=5,
+        participant_initial_weight=70,
+        participant_target_weight=68,
+        participant_target_weight_loss=2,
+    ))
+    db.add(Settlement(
+        id=str(uuid.uuid4()), plan_id=plan_id,
+        creator_achieved=True, participant_achieved=False,
+        creator_final_weight=74, participant_final_weight=70,
+        creator_weight_loss=6, participant_weight_loss=0,
+        creator_amount=30, participant_amount=0, platform_fee=0,
     ))
     db.commit()
     db.close()
     client = admin_context["client"]
-    assert client.get(f"/api/growth/public-plans/{plan_id}").status_code == 404
-    response = client.patch(
-        f"/api/betting-plans/{plan_id}/sharing",
-        json={"enabled": True},
+    response = client.post(
+        f"/api/growth/plans/{plan_id}/result-share",
         headers=admin_context["member"],
     )
     assert response.status_code == 200
-    assert response.json()["share_enabled"] is True
-    landing = client.get(f"/api/growth/public-plans/{plan_id}/landing")
+    share_url = response.json()["share_url"]
+    landing = client.get(share_url)
     assert landing.status_code == 200
-    assert "我的公开挑战" in landing.text
+    assert "减重 6.0 kg" in landing.text
     assert "80" not in landing.text
+    assert "74.0" not in landing.text
+    cta = client.get(share_url.replace("/landing", "/cta"), follow_redirects=False)
+    assert cta.status_code == 307
+    assert "ref=" in cta.headers["location"]
+    revoked = client.post(
+        share_url.replace("/api/growth/result-shares/", "/api/growth/result-shares/").replace("/landing", "/revoke"),
+        headers=admin_context["member"],
+    )
+    assert revoked.status_code == 200
+    assert client.get(share_url).status_code == 404

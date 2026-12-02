@@ -141,12 +141,10 @@ data class BettingPlan(
     val createdAt: Date,
     @SerializedName("activated_at")
     val activatedAt: Date?,
-    @SerializedName("share_enabled")
-    val shareEnabled: Boolean = false
 )
 
-data class SharePlanRequest(
-    val enabled: Boolean
+data class ResultShareResponse(
+    @SerializedName("share_url") val shareUrl: String
 )
 
 data class CreatePlanRequest(

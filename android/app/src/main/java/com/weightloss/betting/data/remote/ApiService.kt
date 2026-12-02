@@ -105,11 +105,8 @@ interface ApiService {
     @POST("api/betting-plans/{planId}/confirm")
     suspend fun confirmPlan(@Path("planId") planId: String): Response<BettingPlan>
 
-    @PATCH("api/betting-plans/{planId}/sharing")
-    suspend fun updatePlanSharing(
-        @Path("planId") planId: String,
-        @Body request: SharePlanRequest
-    ): Response<Map<String, Any>>
+    @POST("api/growth/plans/{planId}/result-share")
+    suspend fun createResultShare(@Path("planId") planId: String): Response<ResultShareResponse>
     
     // ==================== 打卡 API ====================
     

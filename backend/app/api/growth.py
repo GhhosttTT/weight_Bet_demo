@@ -2,22 +2,24 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from uuid import uuid4
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import HTMLResponse
-from html import escape
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.middleware.auth import get_current_user_id
-from app.models.betting_plan import BettingPlan
+from app.models.betting_plan import BettingPlan, PlanStatus
+from app.models.settlement import Settlement
+from app.models.achievement_share import AchievementShare
 from app.models.growth_event import GrowthEvent
 
 router = APIRouter()
 ALLOWED_EVENTS = {
-    "share_created", "share_clicked", "landing_viewed", "register_started",
-    "register_completed", "plan_created", "first_check_in", "first_charge",
+    "achievement_shared", "share_clicked", "landing_viewed", "cta_clicked", "register_started",
+    "register_completed", "plan_created", "first_plan_created", "first_check_in", "first_charge",
     "invite_sent", "invite_accepted",
 }
 
@@ -61,37 +63,104 @@ def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_d
     return {"id": event.id, "event_name": event.event_name}
 
 
-@router.get("/public-plans/{plan_id}")
-def get_public_plan(plan_id: str, db: Session = Depends(get_db)):
-    plan = db.query(BettingPlan).filter(
-        BettingPlan.id == plan_id,
-        BettingPlan.share_enabled.is_(True),
+@router.post("/plans/{plan_id}/result-share")
+def create_result_share(
+    plan_id: str,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+):
+    plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).first()
+    settlement = db.query(Settlement).filter(Settlement.plan_id == plan_id).first()
+    if not plan or not settlement or plan.status != PlanStatus.COMPLETED:
+        raise HTTPException(status_code=409, detail="只有已完成并结算的计划才能分享成果")
+    if user_id not in (plan.creator_id, plan.participant_id):
+        raise HTTPException(status_code=403, detail="您不是该计划的参与者")
+    achieved = settlement.creator_achieved if user_id == plan.creator_id else settlement.participant_achieved
+    if not achieved:
+        raise HTTPException(status_code=409, detail="完成目标后才能分享成果")
+    share = db.query(AchievementShare).filter(
+        AchievementShare.plan_id == plan_id,
+        AchievementShare.user_id == user_id,
     ).first()
-    if not plan:
-        raise HTTPException(status_code=404, detail="分享内容不存在或已关闭")
+    if not share:
+        share = AchievementShare(
+            id=str(uuid4()), plan_id=plan_id, user_id=user_id,
+            share_token=secrets.token_urlsafe(32),
+        )
+        db.add(share)
+        db.add(GrowthEvent(
+            id=str(uuid4()), user_id=user_id, event_name="achievement_shared",
+            event_metadata={"plan_id": plan_id}, referral_code=share.share_token,
+        ))
+        db.commit()
+    return {"share_token": share.share_token, "share_url": f"/api/growth/result-shares/{share.share_token}/landing"}
+
+
+def _get_result_share(token: str, db: Session):
+    share = db.query(AchievementShare).filter(
+        AchievementShare.share_token == token,
+        AchievementShare.enabled.is_(True),
+        AchievementShare.revoked_at.is_(None),
+    ).first()
+    if not share:
+        raise HTTPException(status_code=404, detail="成果分享不存在或已关闭")
+    plan = db.query(BettingPlan).filter(BettingPlan.id == share.plan_id).first()
+    settlement = db.query(Settlement).filter(Settlement.plan_id == share.plan_id).first()
+    if not plan or not settlement:
+        raise HTTPException(status_code=404, detail="成果分享不存在")
+    return share, plan, settlement
+
+
+@router.get("/result-shares/{token}")
+def get_result_share(token: str, db: Session = Depends(get_db)):
+    share, plan, settlement = _get_result_share(token, db)
+    creator = share.user_id == plan.creator_id
     return {
-        "id": plan.id,
-        "status": plan.status.value,
-        "start_date": plan.start_date,
-        "end_date": plan.end_date,
-        "description": plan.description,
-        "target_weight_loss": plan.creator_target_weight_loss,
-        "bet_amount": plan.bet_amount,
+        "status": "completed",
+        "achieved": True,
+        "weight_loss": settlement.creator_weight_loss if creator else settlement.participant_weight_loss,
+        "completed_at": settlement.settlement_date,
+        "duration_days": max(1, (plan.end_date - plan.start_date).days),
     }
 
 
-@router.get("/public-plans/{plan_id}/landing", response_class=HTMLResponse)
-def get_public_plan_landing(plan_id: str, db: Session = Depends(get_db)):
-    plan = db.query(BettingPlan).filter(
-        BettingPlan.id == plan_id,
-        BettingPlan.share_enabled.is_(True),
-    ).first()
-    if not plan:
-        raise HTTPException(status_code=404, detail="分享内容不存在或已关闭")
-    description = escape(plan.description or "发起一场对自己负责的减重挑战")
-    status_text = escape(plan.status.value)
-    target = escape(f"{plan.creator_target_weight_loss:.1f} kg")
+@router.get("/result-shares/{token}/landing", response_class=HTMLResponse)
+def get_result_share_landing(token: str, db: Session = Depends(get_db)):
+    share, plan, settlement = _get_result_share(token, db)
+    creator = share.user_id == plan.creator_id
+    loss = settlement.creator_weight_loss if creator else settlement.participant_weight_loss
+    db.add(GrowthEvent(
+        id=str(uuid4()), event_name="landing_viewed", referral_code=token,
+        event_metadata={"plan_id": plan.id},
+    ))
+    db.commit()
     return f"""<!doctype html><html lang='zh-CN'><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><title>Weight Bet 减重挑战</title>
-<style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:10vh auto;padding:32px 24px}}.card{{background:#fff;border-radius:24px;padding:30px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;margin:12px 0}}p{{line-height:1.7;color:#66736d}}.goal{{font-size:28px;font-weight:700;color:#c96f4a;margin:24px 0}}a{{display:block;text-align:center;background:#24302b;color:#fff;text-decoration:none;padding:14px;border-radius:14px;margin-top:24px}}</style>
-<main><section class='card'><div class='eyebrow'>WEIGHT BET / CHALLENGE</div><h1>一起完成这场减重挑战</h1><p>{description}</p><div class='goal'>目标减重 {target}</div><p>当前状态：{status_text}</p><a href='https://weightbet.app'>打开 Weight Bet，创建你的挑战</a></section></main></html>"""
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>Weight Bet 成果</title>
+<style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:10vh auto;padding:32px 24px}}.card{{background:#fff;border-radius:24px;padding:30px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;margin:12px 0}}p{{line-height:1.7;color:#66736d}}.result{{font-size:42px;font-weight:750;color:#c96f4a;margin:24px 0 4px}}.sub{{font-size:14px;color:#66736d}}a{{display:block;text-align:center;background:#24302b;color:#fff;text-decoration:none;padding:14px;border-radius:14px;margin-top:24px}}</style>
+<main><section class='card'><div class='eyebrow'>WEIGHT BET / RESULT</div><h1>我完成了这场减重目标</h1><div class='result'>减重 {loss:.1f} kg</div><div class='sub'>已完成 · 挑战周期 {(plan.end_date - plan.start_date).days} 天</div><p>这张成果卡基于 Weight Bet 结算记录生成，记录的是一次真实完成的承诺。你也可以从一个适合自己的小目标开始。</p><a href='/api/growth/result-shares/{token}/cta'>创建我的第一个目标</a></section></main></html>"""
+
+
+@router.get("/result-shares/{token}/cta")
+def result_share_cta(token: str, db: Session = Depends(get_db)):
+    share, plan, _ = _get_result_share(token, db)
+    db.add(GrowthEvent(
+        id=str(uuid4()), event_name="cta_clicked", referral_code=token,
+        event_metadata={"plan_id": plan.id},
+    ))
+    db.commit()
+    return RedirectResponse(url=f"https://weightbet.app/register?ref={token}", status_code=307)
+
+
+@router.post("/result-shares/{token}/revoke")
+def revoke_result_share(
+    token: str,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+):
+    share, _, _ = _get_result_share(token, db)
+    if share.user_id != user_id:
+        raise HTTPException(status_code=403, detail="只有分享者可以撤销成果分享")
+    share.enabled = False
+    share.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True}

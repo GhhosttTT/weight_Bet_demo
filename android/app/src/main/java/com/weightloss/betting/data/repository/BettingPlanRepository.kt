@@ -151,12 +151,8 @@ class BettingPlanRepository @Inject constructor(
         return safeApiCall { apiService.confirmPlan(planId) }
     }
 
-    suspend fun updatePlanSharing(planId: String, enabled: Boolean): NetworkResult<Unit> {
-        return when (val result = safeApiCall { apiService.updatePlanSharing(planId, SharePlanRequest(enabled)) }) {
-            is NetworkResult.Success -> NetworkResult.Success(Unit)
-            is NetworkResult.Error -> result
-            is NetworkResult.Loading -> NetworkResult.Loading
-        }
+    suspend fun createResultShare(planId: String): NetworkResult<ResultShareResponse> {
+        return safeApiCall { apiService.createResultShare(planId) }
     }
     
     /**

@@ -253,7 +253,7 @@
                 android:id="@+id/btnSharePlan"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="分享挑战"
+                android:text="分享我的成果"
                 android:textSize="16sp"
                 android:paddingTop="14dp"
                 android:paddingBottom="14dp"

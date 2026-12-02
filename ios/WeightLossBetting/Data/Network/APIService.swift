@@ -371,17 +371,15 @@ class APIService {
             }
     }
 
-    func enablePlanSharing(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        session.request("\(baseURL)/betting-plans/\(planId)/sharing",
-                       method: .patch,
-                       parameters: ["enabled": true],
-                       encoding: JSONEncoding.default)
+    func createResultShare(planId: String, completion: @escaping (Result<String, Error>) -> Void) {
+        session.request("\(baseURL)/growth/plans/\(planId)/result-share",
+                       method: .post)
             .validate()
-            .response { response in
+            .responseDecodable(of: [String: String].self) { response in
                 if let error = response.error {
                     completion(.failure(error))
                 } else {
-                    completion(.success(()))
+                    completion(.success(response.value?["share_url"] ?? ""))
                 }
             }
     }

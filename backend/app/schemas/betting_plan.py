@@ -86,10 +86,6 @@ class AcceptPlanRequest(BaseModel):
         return v
 
 
-class SharePlanRequest(BaseModel):
-    enabled: bool
-
-
 class PlanResponse(BaseModel):
     """计划响应"""
     id: str
@@ -112,6 +108,5 @@ class PlanResponse(BaseModel):
     participant_target_weight_loss: Optional[float] = None
     created_at: datetime
     activated_at: Optional[datetime]
-    share_enabled: bool = False
     
     model_config = ConfigDict(from_attributes=True)

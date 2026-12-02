@@ -43,7 +43,7 @@ sealed class ConfirmPlanState {
 sealed class SharePlanState {
     object Idle : SharePlanState()
     object Loading : SharePlanState()
-    object Success : SharePlanState()
+    data class Success(val shareUrl: String) : SharePlanState()
     data class Error(val message: String) : SharePlanState()
 }
 
@@ -213,12 +213,12 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
 
-    fun enablePlanSharing(planId: String) {
+    fun createResultShare(planId: String) {
         viewModelScope.launch {
             _sharePlanState.value = SharePlanState.Loading
-            when (val result = bettingPlanRepository.updatePlanSharing(planId, true)) {
-                is NetworkResult.Success -> _sharePlanState.value = SharePlanState.Success
-                is NetworkResult.Error -> _sharePlanState.value = SharePlanState.Error(result.exception.message ?: "开启分享失败")
+            when (val result = bettingPlanRepository.createResultShare(planId)) {
+                is NetworkResult.Success -> _sharePlanState.value = SharePlanState.Success(result.data.shareUrl)
+                is NetworkResult.Error -> _sharePlanState.value = SharePlanState.Error(result.exception.message ?: "生成成果卡失败")
                 is NetworkResult.Loading -> Unit
             }
         }

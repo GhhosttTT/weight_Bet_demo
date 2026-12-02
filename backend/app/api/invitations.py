@@ -19,6 +19,15 @@ import uuid
 router = APIRouter()
 
 
+def _invitation_expired(expires_at: Optional[datetime]) -> bool:
+    """统一处理 SQLite 返回 naive datetime、PostgreSQL 返回 aware datetime 的差异。"""
+    if expires_at is None:
+        return True
+    if expires_at.tzinfo is not None:
+        return expires_at <= datetime.now(timezone.utc)
+    return expires_at <= datetime.utcnow()
+
+
 class InviteFriendRequest(BaseModel):
     """邀请好友请求"""
     invitee_email: EmailStr
@@ -92,7 +101,7 @@ def invite_friend_to_plan(
 @router.get("/invite/{invite_token}", response_class=HTMLResponse, include_in_schema=False)
 def public_invitation(invite_token: str, db: Session = Depends(get_db)):
     invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
-    if not invitation or invitation.expires_at <= datetime.now(timezone.utc) or invitation.status in {
+    if not invitation or _invitation_expired(invitation.expires_at) or invitation.status in {
         InvitationStatus.ACCEPTED, InvitationStatus.REJECTED, InvitationStatus.EXPIRED
     }:
         raise HTTPException(status_code=404, detail="邀请不存在或已过期")
@@ -111,7 +120,7 @@ def claim_invitation(
 ):
     invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
     user = db.query(User).filter(User.id == current_user_id).first()
-    if not invitation or not user or invitation.expires_at <= datetime.now(timezone.utc):
+    if not invitation or not user or _invitation_expired(invitation.expires_at):
         raise HTTPException(status_code=404, detail="邀请不存在或已过期")
     if invitation.status != InvitationStatus.PENDING:
         raise HTTPException(status_code=409, detail="邀请已处理")

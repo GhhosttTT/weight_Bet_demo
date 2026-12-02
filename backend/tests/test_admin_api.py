@@ -17,6 +17,8 @@ from app.models import (
     PlatformLedgerEntry,
     GrowthEvent,
     AchievementShare,
+    Invitation,
+    InvitationStatus,
 )
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 from app.services.notification_service import NotificationService
@@ -683,6 +685,32 @@ def test_growth_funnel_can_be_broken_down_by_result_share(admin_context):
     )
     assert paged.status_code == 200
     assert paged.json()["offset"] == 1
+
+
+def test_public_invitation_landing_is_private_and_works_with_sqlite_datetime(admin_context):
+    db = Session()
+    plan_id = str(uuid.uuid4())
+    db.add(BettingPlan(
+        id=plan_id, creator_id="member-user", status=PlanStatus.PENDING,
+        bet_amount=10, start_date=datetime.utcnow(), end_date=datetime.utcnow() + timedelta(days=30),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+    ))
+    db.add(Invitation(
+        id=str(uuid.uuid4()), plan_id=plan_id, inviter_id="member-user",
+        invitee_email="new-invitee@example.com", invitee_id=None,
+        invite_token="public-invitation-token", expires_at=datetime.utcnow() + timedelta(days=7),
+        status=InvitationStatus.PENDING,
+    ))
+    db.commit()
+    db.close()
+
+    response = admin_context["client"].get("/api/invite/public-invitation-token")
+
+    assert response.status_code == 200
+    assert "noindex,nofollow,noarchive" in response.text
+    assert "private, no-store" in response.headers["cache-control"]
+    assert "/register?ref=invite%3Apublic-invitation-token" in response.text
+    assert "10" not in response.text
 
 
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):

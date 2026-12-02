@@ -487,6 +487,7 @@ def test_first_plan_growth_event_ignores_participation_and_request_referral(admi
     db.commit()
     db.close()
 
+
     def fake_create(db, creator_id, request):
         plan = BettingPlan(
             id=str(uuid.uuid4()), creator_id=creator_id, status=PlanStatus.PENDING, bet_amount=request.bet_amount,
@@ -513,6 +514,48 @@ def test_first_plan_growth_event_ignores_participation_and_request_referral(admi
         GrowthEvent.event_name == "first_plan_created", GrowthEvent.user_id == "member-user"
     ).one()
     assert event.referral_code is None
+    db.close()
+
+
+def test_native_create_plan_invitation_records_sent_event(admin_context, monkeypatch):
+    client = admin_context["client"]
+
+    def fake_create(db, creator_id, request):
+        plan = BettingPlan(
+            id=str(uuid.uuid4()), creator_id=creator_id, status=PlanStatus.PENDING,
+            bet_amount=request.bet_amount, start_date=request.start_date, end_date=request.end_date,
+            description=request.description, creator_initial_weight=request.initial_weight,
+            creator_target_weight=request.target_weight,
+            creator_target_weight_loss=request.initial_weight - request.target_weight,
+        )
+        db.add(plan)
+        db.flush()
+        db.add(Invitation(
+            id=str(uuid.uuid4()), plan_id=plan.id, inviter_id=creator_id,
+            invitee_email="admin@example.com", invitee_id="admin-user",
+            invite_token="native-invite-token", expires_at=datetime.utcnow() + timedelta(days=7),
+            status=InvitationStatus.PENDING,
+        ))
+        db.flush()
+        return plan
+
+    monkeypatch.setattr(BettingPlanService, "create_plan", staticmethod(fake_create))
+    response = client.post(
+        "/api/betting-plans",
+        headers=admin_context["member"],
+        json={
+            "bet_amount": 20, "start_date": "2026-12-03T00:00:00", "end_date": "2026-12-20T00:00:00",
+            "initial_weight": 80, "target_weight": 75, "invitee_id": "admin-user",
+        },
+    )
+
+    assert response.status_code == 201
+    db = Session()
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "invite_sent",
+        GrowthEvent.user_id == "member-user",
+    ).one()
+    assert event.event_metadata["invitation_id"]
     db.close()
 
 

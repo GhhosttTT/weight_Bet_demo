@@ -40,8 +40,8 @@ def create_plan(
         BettingPlan.creator_id == current_user_id
     ).first() is not None
     plan = BettingPlanService.create_plan(db, current_user_id, request)
+    user = db.query(User).filter(User.id == current_user_id).first()
     if not had_plan:
-        user = db.query(User).filter(User.id == current_user_id).first()
         add_growth_event_once(
             db, idempotency_key=f"first_plan_created:{current_user_id}",
             id=str(uuid.uuid4()), user_id=current_user_id,
@@ -52,7 +52,24 @@ def create_plan(
             campaign=getattr(user, "growth_campaign", None),
             event_metadata={"plan_id": plan.id},
         )
-        db.commit()
+    # Android/iOS 可在创建请求中直接携带 invitee_id；统一在 API 层记录发出邀请，
+    # 避免原生端自动创建邀请后漏掉增长事件。
+    if request.invitee_id:
+        invitation = db.query(Invitation).filter(
+            Invitation.plan_id == plan.id,
+            Invitation.inviter_id == current_user_id,
+        ).first()
+        if invitation:
+            add_growth_event_once(
+                db, idempotency_key=f"invite_sent:{invitation.id}",
+                id=str(uuid.uuid4()), user_id=current_user_id,
+                event_name="invite_sent",
+                referral_code=getattr(user, "growth_referral_code", None),
+                source=getattr(user, "growth_source", None),
+                campaign=getattr(user, "growth_campaign", None),
+                event_metadata={"plan_id": plan.id, "invitation_id": invitation.id},
+            )
+    db.commit()
     return plan
 
 

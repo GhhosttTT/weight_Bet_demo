@@ -62,6 +62,8 @@ class Settings(BaseSettings):
 
     # Google Identity Services。多个客户端 ID 用逗号分隔，生产环境必须配置。
     GOOGLE_CLIENT_IDS: str = ""
+    # 浏览器 Google Identity Services 使用的 Web Client ID；不复用移动端 Client ID。
+    GOOGLE_WEB_CLIENT_ID: str = ""
     
     # 推荐模型配置
     RECOMMENDATION_MODEL_URL: str = "http://localhost:8001"
@@ -154,6 +156,8 @@ def validate_runtime_configuration(current: Settings = None) -> None:
         for client_id in runtime.google_client_ids_list
     ):
         errors.append("生产环境 GOOGLE_CLIENT_IDS 必须使用真实 Google OAuth Client ID，不能使用占位值")
+    if runtime.GOOGLE_WEB_CLIENT_ID and not GOOGLE_CLIENT_ID_PATTERN.fullmatch(runtime.GOOGLE_WEB_CLIENT_ID.strip()):
+        errors.append("GOOGLE_WEB_CLIENT_ID 必须使用真实 Google OAuth Client ID")
     redis_url = (runtime.REDIS_URL or "").strip().lower()
     if is_production and (not redis_url or redis_url == "redis://localhost:6379/0"):
         errors.append("生产环境必须配置独立的 Redis 地址，不能使用默认本地 Redis")

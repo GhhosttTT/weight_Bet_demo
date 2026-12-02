@@ -140,3 +140,9 @@ def test_production_rejects_google_client_id_placeholder():
     )
     with pytest.raises(RuntimeError, match="真实 Google OAuth Client ID"):
         validate_runtime_configuration(runtime)
+
+
+def test_runtime_rejects_invalid_web_google_client_id():
+    runtime = _secure_stripe_runtime(GOOGLE_WEB_CLIENT_ID="web-client-id")
+    with pytest.raises(RuntimeError, match="GOOGLE_WEB_CLIENT_ID"):
+        validate_runtime_configuration(runtime)

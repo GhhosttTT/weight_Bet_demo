@@ -130,6 +130,11 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                 "font-src 'self' https://fonts.gstatic.com"
             )
+        elif request.url.path == "/register" and settings.GOOGLE_WEB_CLIENT_ID.strip():
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
+                "frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline'"
+            )
         else:
             response.headers["Content-Security-Policy"] = "default-src 'self'"
         

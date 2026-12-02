@@ -46,10 +46,22 @@ def test_web_register_fallback_preserves_referral_code():
     assert 'const attributionCampaign="winter"' in response.text
     assert "data.growth_source=attributionSource" in response.text
     assert "data.growth_campaign=attributionCampaign||undefined" in response.text
-    assert "安全交接并直接进入创建计划" in response.text
+    assert "账号已准备好，点击下方按钮继续创建目标" in response.text
     assert "id='continue-app'" in response.text
     assert "/api/auth/handoff" in response.text
     assert "/api/auth/register" in response.text
+
+
+def test_web_register_shows_google_only_when_web_client_is_configured(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "GOOGLE_WEB_CLIENT_ID", "1234567890-web.apps.googleusercontent.com")
+    response = TestClient(app).get("/register?ref=share-token-1")
+
+    assert "accounts.google.com/gsi/client" in response.text
+    assert "handleGoogleCredential" in response.text
+    assert "data-client_id='1234567890-web.apps.googleusercontent.com'" in response.text
+    assert "api/auth/google" in response.text
 
 
 def test_web_handoff_fallback_continues_into_first_plan_creation():

@@ -76,6 +76,13 @@ class Settings(BaseSettings):
     # Public URLs used by achievement pages and mobile share sheets.
     PUBLIC_API_URL: str = "https://api.example.com"
     PUBLIC_APP_URL: str = "https://weightbet.app"
+    # Mobile deep-link association values. Certificate/team values must be
+    # supplied by the release environment; they are intentionally not secrets
+    # but must match the signed binaries exactly.
+    ANDROID_APPLICATION_ID: str = "com.weightloss.betting"
+    ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT: str = ""
+    IOS_APPLE_TEAM_ID: str = ""
+    IOS_BUNDLE_ID: str = "com.weightlossbetting.WeightLossBetting"
     
     # 日志配置
     LOG_LEVEL: str = "INFO"
@@ -133,6 +140,13 @@ def validate_runtime_configuration(current: Settings = None) -> None:
         or "weightbet.app" in runtime.PUBLIC_APP_URL.lower()
     ):
         errors.append("生产环境必须配置真实的 PUBLIC_API_URL 和 PUBLIC_APP_URL")
+    if is_production and not re.fullmatch(
+        r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){31}",
+        runtime.ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT or "",
+    ):
+        errors.append("生产环境必须配置 32 字节 Android signing certificate SHA-256 指纹")
+    if is_production and not re.fullmatch(r"[A-Za-z0-9]{10}", runtime.IOS_APPLE_TEAM_ID or ""):
+        errors.append("生产环境必须配置 10 位 Apple Team ID")
     if not runtime.google_client_ids_list:
         errors.append("GOOGLE_CLIENT_IDS 必须配置，避免生产环境出现不可用的 Google 登录按钮")
     elif is_production and any(

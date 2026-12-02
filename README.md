@@ -556,7 +556,16 @@ ALLOWED_ORIGINS=https://yourdomain.com
 ALLOWED_HOSTS=api.yourdomain.com
 PUBLIC_API_URL=https://api.yourdomain.com
 PUBLIC_APP_URL=https://yourdomain.com
+# App Links / Universal Links（发布前替换为真实签名信息）
+ANDROID_APPLICATION_ID=com.weightloss.betting
+ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT=发布签名证书的SHA-256指纹
+IOS_APPLE_TEAM_ID=Apple开发团队ID
+IOS_BUNDLE_ID=com.weightlossbetting.WeightLossBetting
 ```
+
+`PUBLIC_APP_URL` 对应的域名需要把 `/.well-known/assetlinks.json` 和
+`/.well-known/apple-app-site-association` 转发到后端同名路由。两个文件用于系统校验移动端成果分享链接；
+生产配置校验会拒绝缺失的 Android 发布证书指纹和 Apple Team ID。
 
 ## 安全措施
 

@@ -960,7 +960,7 @@
 			baseConfigurationReference = 95E3FBCBA462404F7C5F4D76 /* Pods-WeightLossBetting.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_ENTITLEMENTS = WeightLossBetting/WeightLossBetting.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = WeightLossBetting/Info.plist;
@@ -1002,7 +1002,7 @@
 			baseConfigurationReference = E91D950CD29E4DC2D8966CD1 /* Pods-WeightLossBetting.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_ENTITLEMENTS = WeightLossBetting/WeightLossBetting.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = WeightLossBetting/Info.plist;

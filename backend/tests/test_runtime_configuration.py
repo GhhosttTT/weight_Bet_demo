@@ -30,6 +30,8 @@ def test_postgres_accepts_complete_secure_configuration():
         STRIPE_CONNECT_RETURN_URL="https://app.example.com/payment/connect/complete",
         STRIPE_CONNECT_REFRESH_URL="https://app.example.com/payment/connect/retry",
         REDIS_URL="redis://redis.internal:6379/0",
+        ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT="AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+        IOS_APPLE_TEAM_ID="A1B2C3D4E5",
     )
     validate_runtime_configuration(runtime)
 

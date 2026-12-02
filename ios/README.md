@@ -23,6 +23,10 @@ AppDelegate 会用它初始化 Stripe SDK。真实环境同时配置后端 `PAYM
 `PUBLIC_API_URL` 和 `PUBLIC_APP_URL`，并将 `API_BASE_URL` 指向同一套正式服务。
 `GOOGLE_REVERSED_CLIENT_ID` 会写入登录完成后的回调 URL Scheme。两个 Google 构建变量都替换默认占位符后，登录按钮才会启用。
 
+成果页注册归因使用 Universal Links。工程已声明 `applinks:weightbet.app`，正式发布前需要将
+entitlements 和后端 `/.well-known/apple-app-site-association` 的域名、Apple Team ID 配置为正式值；
+后端的 `IOS_APPLE_TEAM_ID` 与 `IOS_BUNDLE_ID` 必须和签名构建完全一致。
+
 ## 项目结构
 
 ```

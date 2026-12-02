@@ -2,6 +2,7 @@
 FastAPI 应用主入口
 """
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -188,6 +189,47 @@ async def root():
 async def health_check():
     """健康检查"""
     return {"status": "healthy"}
+
+
+@app.get("/.well-known/assetlinks.json", include_in_schema=False)
+async def android_asset_links():
+    """Android App Links association for the public app domain.
+
+    The reverse proxy must expose this API route from PUBLIC_APP_URL. The
+    fingerprint comes from the release signing certificate, never a debug key.
+    """
+    return JSONResponse([
+        {
+            "relation": ["delegate_permission/common.handle_all_urls"],
+            "target": {
+                "namespace": "android_app",
+                "package_name": settings.ANDROID_APPLICATION_ID,
+                "sha256_cert_fingerprints": [
+                    settings.ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT
+                ],
+            },
+        }
+    ])
+
+
+@app.get("/apple-app-site-association", include_in_schema=False)
+@app.get("/.well-known/apple-app-site-association", include_in_schema=False)
+async def apple_app_site_association():
+    """Universal Links association for the public app domain."""
+    return JSONResponse({
+        "applinks": {
+            "details": [
+                {
+                    "appIDs": [
+                        f"{settings.IOS_APPLE_TEAM_ID}.{settings.IOS_BUNDLE_ID}"
+                    ],
+                    "components": [
+                        {"/": "/register*"}
+                    ],
+                }
+            ]
+        }
+    })
 
 
 # 导入路由

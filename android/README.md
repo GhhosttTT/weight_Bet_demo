@@ -22,6 +22,9 @@ Android 还需要配置 `stripe_publishable_key`（建议通过未提交的 `app
 并将 `api.example.com` 换成实际 HTTPS API 地址。
 成果页注册归因使用 `https://weightbet.app/register?ref=...` App Link；正式发布前需要将
 Manifest 中的域名替换为真实域名，并在该域名部署 Android `assetlinks.json`，否则链接会回落到浏览器。
+后端提供 `/.well-known/assetlinks.json` 路由，可由 `PUBLIC_APP_URL` 对应域名的反向代理转发；
+生产环境必须注入发布签名证书 SHA-256 指纹 `ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT`，
+不能使用 debug keystore 指纹。
 
 ## 技术栈
 

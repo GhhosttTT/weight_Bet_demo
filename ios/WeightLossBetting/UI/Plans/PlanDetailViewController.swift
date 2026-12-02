@@ -703,21 +703,18 @@ class PlanDetailViewController: UIViewController {
         )
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "展示具体数值", style: .default) { [weak self] _ in
-            APIService.shared.createResultShare(planId: planId, displayMode: "metric") { result in
-                self?.presentResultShare(result)
-            }
+            self?.createAndPresentResultShare(planId: planId, displayMode: "metric")
         })
         alert.addAction(UIAlertAction(title: "仅展示完成状态", style: .default) { [weak self] _ in
-            APIService.shared.createResultShare(planId: planId, displayMode: "completion") { result in
-                self?.presentResultShare(result)
-            }
+            self?.createAndPresentResultShare(planId: planId, displayMode: "completion")
         })
         present(alert, animated: true)
     }
 
-    private func presentResultShare(_ result: Result<String, Error>) {
-                DispatchQueue.main.async {
-                    switch result {
+    private func createAndPresentResultShare(planId: String, displayMode: String) {
+        APIService.shared.createResultShare(planId: planId, displayMode: displayMode) { [weak self] result in
+            DispatchQueue.main.async {
+                switch result {
                     case .success(let path):
                         var link = path
                         if var components = URLComponents(string: path) {
@@ -734,11 +731,12 @@ class PlanDetailViewController: UIViewController {
                         UserDefaults.standard.set(anonymousId, forKey: key)
                         APIService.shared.recordResultShareClick(token: String(token), anonymousId: anonymousId, source: "ios_share")
                         }
-                        self?.present(controller, animated: true)
-                    case .failure(let error):
-                        self?.view.makeToast("生成成果卡失败：\(error.localizedDescription)")
-                    }
+                    self?.present(controller, animated: true)
+                case .failure(let error):
+                    self?.view.makeToast("生成成果卡失败：\(error.localizedDescription)")
                 }
+            }
+        }
     }
 
     @objc private func revokeShareTapped() {

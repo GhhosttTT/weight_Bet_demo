@@ -96,6 +96,7 @@ def test_all_admin_reads_require_admin_role(admin_context):
         "/api/admin/dashboard",
         "/api/admin/users",
         "/api/admin/plans",
+        "/api/admin/invitations",
         "/api/admin/check-ins/pending",
         "/api/admin/disputes",
         "/api/admin/settlements",
@@ -107,6 +108,32 @@ def test_all_admin_reads_require_admin_role(admin_context):
     ):
         response = client.get(path, headers=headers)
         assert response.status_code == 403, path
+
+
+def test_admin_can_filter_invitation_delivery_status(admin_context):
+    db = Session()
+    plan = BettingPlan(
+        id="admin-invite-plan", creator_id="member-user", status=PlanStatus.PENDING,
+        bet_amount=20, start_date=datetime.utcnow(), end_date=datetime.utcnow() + timedelta(days=7),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+    )
+    db.add(plan)
+    db.flush()
+    db.add(Invitation(
+        id="admin-invite-record", plan_id=plan.id, inviter_id="member-user",
+        invitee_email="new@example.com", invite_token="admin-invite-token",
+        expires_at=datetime.utcnow() + timedelta(days=7), status=InvitationStatus.PENDING,
+        delivery_status="pending_delivery",
+    ))
+    db.commit()
+    db.close()
+
+    response = admin_context["client"].get(
+        "/api/admin/invitations?delivery_status=pending_delivery",
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 200
+    assert response.json()[0]["delivery_status"] == "pending_delivery"
 
 
 def test_admin_user_queue_returns_second_page(admin_context):

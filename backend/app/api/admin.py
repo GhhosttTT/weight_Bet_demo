@@ -10,6 +10,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_admin
 from app.models.user import User
 from app.models.betting_plan import BettingPlan, PlanStatus
+from app.models.invitation import Invitation, InvitationStatus
 from app.models.check_in import CheckIn, ReviewStatus
 from app.models.dispute import Dispute, DisputeStatus
 from app.models.settlement import Settlement
@@ -427,6 +428,43 @@ def list_plans(
             "created_at": plan.created_at,
         }
         for plan in plans
+    ]
+
+
+@router.get("/invitations")
+def list_invitations(
+    invitation_status: Optional[InvitationStatus] = Query(None, alias="status"),
+    delivery_status: Optional[str] = Query(None, max_length=30),
+    invitee_email: Optional[str] = Query(None, max_length=255),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """查看邀请生命周期和真实投递状态，不暴露完整邀请令牌。"""
+    query = db.query(Invitation).order_by(Invitation.sent_at.desc())
+    if invitation_status:
+        query = query.filter(Invitation.status == invitation_status)
+    if delivery_status:
+        query = query.filter(Invitation.delivery_status == delivery_status)
+    if invitee_email:
+        query = query.filter(Invitation.invitee_email.ilike(f"%{invitee_email.strip()}%"))
+    rows = query.offset(offset).limit(limit).all()
+    return [
+        {
+            "invitation_id": item.id,
+            "plan_id": item.plan_id,
+            "inviter_id": item.inviter_id,
+            "invitee_email": item.invitee_email,
+            "invitee_id": item.invitee_id,
+            "status": item.status.value,
+            "delivery_status": item.delivery_status,
+            "delivery_attempted_at": item.delivery_attempted_at,
+            "delivery_error": item.delivery_error,
+            "sent_at": item.sent_at,
+            "responded_at": item.responded_at,
+        }
+        for item in rows
     ]
 
 

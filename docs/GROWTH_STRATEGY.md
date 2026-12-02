@@ -96,7 +96,7 @@ achievement_shared
   → register_started
   → register_completed
   → first_charge
-  → plan_created
+  → first_plan_created 或 first_plan_joined
   → first_check_in
 ```
 
@@ -115,7 +115,7 @@ achievement_shared
 
 后台口径：增长漏斗接口返回 `retention`，只把首次打卡时间已经超过 7 天的被推荐用户纳入分母，再统计其 7 天后是否有新的打卡记录。
 
-数据口径：成果页访问和创建目标 CTA 由浏览器端在真实页面加载、真实点击后上报，社交平台抓取 OG 图片、HTML 或预加载重定向不计入漏斗；同一匿名访客对同一成果的 `landing_viewed`、`cta_clicked`、`register_started` 只计一次。匿名 ID 只用于短期漏斗去重，不作为用户身份。
+数据口径：成果页访问和创建目标 CTA 由浏览器端在真实页面加载、真实点击后上报，社交平台抓取 OG 图片、HTML 或预加载重定向不计入漏斗；同一匿名访客对同一成果的 `landing_viewed`、`cta_clicked`、`register_started` 只计一次。匿名 ID 只用于短期漏斗去重，不作为用户身份。注册、首充、首次创建/参与计划和首次打卡使用数据库幂等键，避免并发请求重复计数。成果页和 OG 图片默认禁止搜索索引和长期缓存。
 
 ## 风险边界
 

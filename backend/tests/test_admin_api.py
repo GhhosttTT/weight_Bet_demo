@@ -550,6 +550,47 @@ def test_public_landing_and_register_events_are_idempotent_per_visitor(admin_con
     assert duplicate_cta.json()["already_recorded"] is True
 
 
+def test_growth_funnel_counts_referred_seven_day_return(admin_context):
+    db = Session()
+    db.add(BettingPlan(
+        id="retention-plan", creator_id="member-user", status=PlanStatus.ACTIVE,
+        bet_amount=20, start_date=datetime.utcnow() - timedelta(days=20),
+        end_date=datetime.utcnow() + timedelta(days=10), creator_initial_weight=80,
+        creator_target_weight=75, creator_target_weight_loss=5,
+    ))
+    first_at = datetime.utcnow() - timedelta(days=10)
+    second_at = datetime.utcnow() - timedelta(days=2)
+    db.add(GrowthEvent(
+        id=str(uuid.uuid4()), user_id="member-user", event_name="first_check_in",
+        referral_code="retention-token", created_at=first_at,
+        event_metadata={"plan_id": "retention-plan"},
+    ))
+    db.add_all([
+        CheckIn(
+            id=str(uuid.uuid4()), user_id="member-user", plan_id="retention-plan",
+            weight=79, check_in_date=(first_at - timedelta(days=1)).date(),
+            created_at=first_at,
+        ),
+        CheckIn(
+            id=str(uuid.uuid4()), user_id="member-user", plan_id="retention-plan",
+            weight=78, check_in_date=(second_at - timedelta(days=1)).date(),
+            created_at=second_at,
+        ),
+    ])
+    db.commit()
+    db.close()
+
+    funnel = admin_context["client"].get(
+        "/api/admin/growth/funnel?days=30", headers=admin_context["admin"]
+    )
+    assert funnel.status_code == 200
+    assert funnel.json()["retention"] == {
+        "eligible_7d_users": 1,
+        "returned_7d_users": 1,
+        "rate": 100.0,
+    }
+
+
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
     plan_id = str(uuid.uuid4())
     db = Session()

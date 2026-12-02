@@ -454,6 +454,22 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     assert "减重 6.0 kg" in landing.text
     assert "80" not in landing.text
     assert "74.0" not in landing.text
+    assert "og:title" in landing.text
+    assert "og:image" in landing.text
+    assert "为他加油" in landing.text
+    preview = client.get(share_url.replace("/landing", "/og-image.svg"))
+    assert preview.status_code == 200
+    assert preview.headers["content-type"].startswith("image/svg+xml")
+    assert "减重 6.0 kg" in preview.text
+    support = client.post(
+        share_url.replace("/landing", "/support"),
+        json={"anonymous_id": "viewer-1", "reaction": "clap"},
+    )
+    assert support.status_code == 200
+    assert support.json() == {"supported": True, "reaction": "clap"}
+    funnel = client.get("/api/admin/growth/funnel?days=30", headers=admin_context["admin"])
+    assert funnel.status_code == 200
+    assert funnel.json()["stages"]["support_clicked"] == 1
     cta = client.get(share_url.replace("/landing", "/cta"), follow_redirects=False)
     assert cta.status_code == 307
     assert "ref=" in cta.headers["location"]
@@ -485,6 +501,16 @@ def test_registration_keeps_result_share_attribution_for_funnel(admin_context):
     ).one()
     assert event.referral_code == "share-token-1"
     db.close()
+    organic = client.post("/api/auth/register", json={
+        "email": "organic@example.com",
+        "password": "secret123",
+        "nickname": "自然用户",
+        "gender": "other",
+        "age": 29,
+        "height": 170,
+        "current_weight": 70,
+    })
+    assert organic.status_code == 201
     funnel = client.get("/api/admin/growth/funnel?days=30", headers=admin_context["admin"])
     assert funnel.status_code == 200
     assert funnel.json()["stages"]["register_completed"] == 1

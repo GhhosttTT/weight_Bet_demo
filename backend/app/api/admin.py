@@ -71,27 +71,45 @@ def growth_funnel(
     db: Session = Depends(get_db),
 ):
     since = datetime.utcnow() - timedelta(days=days)
+    def distinct_referral_count(event_name: str) -> int:
+        return db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
+            GrowthEvent.event_name == event_name,
+            GrowthEvent.created_at >= since,
+            GrowthEvent.referral_code.isnot(None),
+        ).scalar() or 0
+
+    def distinct_referred_user_count(event_name: str) -> int:
+        return db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
+            GrowthEvent.event_name == event_name,
+            GrowthEvent.created_at >= since,
+            GrowthEvent.referral_code.isnot(None),
+        ).scalar() or 0
+
     stages = {
-        "achievement_shared": db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
-            GrowthEvent.event_name == "achievement_shared", GrowthEvent.created_at >= since,
-        ).scalar() or 0,
-        "landing_viewed": db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
-            GrowthEvent.event_name == "landing_viewed", GrowthEvent.created_at >= since,
-        ).scalar() or 0,
-        "cta_clicked": db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
-            GrowthEvent.event_name == "cta_clicked", GrowthEvent.created_at >= since,
-        ).scalar() or 0,
-        "register_completed": db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
-            GrowthEvent.event_name == "register_completed", GrowthEvent.created_at >= since,
-        ).scalar() or 0,
-        "first_plan_created": db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
-            GrowthEvent.event_name == "first_plan_created", GrowthEvent.created_at >= since,
-        ).scalar() or 0,
-        "first_check_in": db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
-            GrowthEvent.event_name == "first_check_in", GrowthEvent.created_at >= since,
-        ).scalar() or 0,
+        "achievement_shared": distinct_referral_count("achievement_shared"),
+        "landing_viewed": distinct_referral_count("landing_viewed"),
+        "support_clicked": distinct_referral_count("support_clicked"),
+        "cta_clicked": distinct_referral_count("cta_clicked"),
+        "register_completed": distinct_referred_user_count("register_completed"),
+        "first_plan_created": distinct_referred_user_count("first_plan_created"),
+        "first_check_in": distinct_referred_user_count("first_check_in"),
     }
-    return {"days": days, "stages": stages}
+    core_funnel = [
+        "achievement_shared", "landing_viewed", "cta_clicked",
+        "register_completed", "first_plan_created", "first_check_in",
+    ]
+    conversion_rates = {}
+    for index, stage in enumerate(core_funnel):
+        if index == 0:
+            conversion_rates[stage] = 100.0 if stages[stage] else 0.0
+            continue
+        previous = stages[core_funnel[index - 1]]
+        conversion_rates[stage] = round(stages[stage] * 100 / previous, 1) if previous else 0.0
+    conversion_rates["support_clicked"] = (
+        round(stages["support_clicked"] * 100 / stages["landing_viewed"], 1)
+        if stages["landing_viewed"] else 0.0
+    )
+    return {"days": days, "stages": stages, "conversion_rates": conversion_rates}
 
 
 @router.get("/users", response_model=List[AdminUserRow])

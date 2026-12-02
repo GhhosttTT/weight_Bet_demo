@@ -15,6 +15,7 @@ from app.models.platform_ledger import PlatformLedgerEntry
 from app.models.growth_event import GrowthEvent
 from app.models.achievement_share import AchievementShare
 from app.models.auth_handoff import AuthHandoff
+from app.models.notification_delivery import NotificationDelivery
 
 __all__ = [
     "User",
@@ -38,4 +39,5 @@ __all__ = [
     "GrowthEvent",
     "AchievementShare",
     "AuthHandoff",
+    "NotificationDelivery",
 ]

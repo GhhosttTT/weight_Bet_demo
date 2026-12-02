@@ -509,7 +509,9 @@ class NotificationService:
         """
         from app.models.betting_plan import BettingPlan, PlanStatus
         from app.models.check_in import CheckIn
-        from datetime import date
+        from app.models.notification_delivery import NotificationDelivery
+        from datetime import datetime
+        from uuid import uuid4
         
         # Get all active plans
         active_plans = db.query(BettingPlan).filter(
@@ -519,20 +521,79 @@ class NotificationService:
         sent_count = 0
         failed_count = 0
         
+        delivery_date = datetime.utcnow().date()
+
+        def deliver(user_id: str, plan_id: str) -> bool:
+            existing = db.query(NotificationDelivery).filter(
+                NotificationDelivery.user_id == user_id,
+                NotificationDelivery.plan_id == plan_id,
+                NotificationDelivery.notification_type == NotificationType.CHECK_IN_REMINDER.value,
+                NotificationDelivery.delivery_date == delivery_date,
+            ).first()
+            if existing and existing.status in {"pending", "sent"}:
+                return False
+            if existing:
+                existing.status = "pending"
+                existing.failed_at = None
+                existing.last_error = None
+            else:
+                existing = NotificationDelivery(
+                    id=str(uuid4()), user_id=user_id, plan_id=plan_id,
+                    notification_type=NotificationType.CHECK_IN_REMINDER.value,
+                    delivery_date=delivery_date, status="pending",
+                )
+                db.add(existing)
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+                # A concurrent scheduler may have claimed this unique slot.
+                claimed = db.query(NotificationDelivery).filter(
+                    NotificationDelivery.user_id == user_id,
+                    NotificationDelivery.plan_id == plan_id,
+                    NotificationDelivery.notification_type == NotificationType.CHECK_IN_REMINDER.value,
+                    NotificationDelivery.delivery_date == delivery_date,
+                ).first()
+                if claimed and claimed.status in {"pending", "sent"}:
+                    return False
+                raise
+
+            try:
+                result = NotificationService.send_check_in_reminder(db, user_id, plan_id)
+                if hasattr(result, "success") and not result.success:
+                    raise RuntimeError(result.message)
+                existing.status = "sent"
+                existing.sent_at = datetime.utcnow()
+                existing.last_error = None
+                db.commit()
+                return True
+            except Exception as error:
+                db.rollback()
+                failed = db.query(NotificationDelivery).filter(
+                    NotificationDelivery.user_id == user_id,
+                    NotificationDelivery.plan_id == plan_id,
+                    NotificationDelivery.notification_type == NotificationType.CHECK_IN_REMINDER.value,
+                    NotificationDelivery.delivery_date == delivery_date,
+                ).first()
+                if failed:
+                    failed.status = "failed"
+                    failed.failed_at = datetime.utcnow()
+                    failed.last_error = str(error)[:500]
+                    db.commit()
+                raise
+
         for plan in active_plans:
             # Check if creator has checked in today
             creator_check_in = db.query(CheckIn).filter(
                 CheckIn.user_id == plan.creator_id,
                 CheckIn.plan_id == plan.id,
-                CheckIn.check_in_date == date.today()
+                CheckIn.check_in_date == delivery_date
             ).first()
             
             if not creator_check_in:
                 try:
-                    NotificationService.send_check_in_reminder(
-                        db, plan.creator_id, plan.id
-                    )
-                    sent_count += 1
+                    if deliver(plan.creator_id, plan.id):
+                        sent_count += 1
                 except Exception as e:
                     logger.error("Failed to send reminder to creator {}: {}", plan.creator_id, e)
                     failed_count += 1
@@ -542,15 +603,13 @@ class NotificationService:
                 participant_check_in = db.query(CheckIn).filter(
                     CheckIn.user_id == plan.participant_id,
                     CheckIn.plan_id == plan.id,
-                    CheckIn.check_in_date == date.today()
+                    CheckIn.check_in_date == delivery_date
                 ).first()
                 
                 if not participant_check_in:
                     try:
-                        NotificationService.send_check_in_reminder(
-                            db, plan.participant_id, plan.id
-                        )
-                        sent_count += 1
+                        if deliver(plan.participant_id, plan.id):
+                            sent_count += 1
                     except Exception as e:
                         logger.error("Failed to send reminder to participant {}: {}", plan.participant_id, e)
                         failed_count += 1

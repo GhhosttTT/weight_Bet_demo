@@ -1,12 +1,43 @@
 """推送供应商适配器测试，不访问真实 FCM/APNs。"""
 
 from types import SimpleNamespace
+from datetime import datetime
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
+from app.database import Base
 from app.config import settings
+from app.models.betting_plan import BettingPlan, PlanStatus
+from app.models.notification_delivery import NotificationDelivery
+from app.models.user import Gender, User
 from app.schemas.notification import NotificationType, SendNotificationRequest
 from app.services.notification_service import NotificationService
+
+
+@pytest.fixture()
+def reminder_db():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    db = sessionmaker(bind=engine)()
+    db.add(User(
+        id="reminder-user-001", email="reminder@example.com", password_hash="hash",
+        nickname="Reminder User", gender=Gender.OTHER, age=30, height=170, current_weight=70,
+    ))
+    db.add(BettingPlan(
+        id="reminder-plan-001", creator_id="reminder-user-001", status=PlanStatus.ACTIVE,
+        bet_amount=10, start_date=datetime(2026, 12, 1), end_date=datetime(2026, 12, 31),
+        creator_initial_weight=70, creator_target_weight=68, creator_target_weight_loss=2,
+    ))
+    db.commit()
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
 
 
 def _request():
@@ -131,3 +162,49 @@ def test_dispute_status_notification_targets_user_with_status_and_notes(monkeypa
     normalized = NotificationService._normalized_data(captured[0])
     assert normalized["type"] == "dispute_updated"
     assert normalized["relatedId"] == "plan-1"
+
+
+def test_daily_reminders_are_idempotent_per_user_plan_day(reminder_db, monkeypatch):
+    calls = []
+
+    def send(db, user_id, plan_id):
+        calls.append((user_id, plan_id))
+        return SimpleNamespace(success=True)
+
+    monkeypatch.setattr(NotificationService, "send_check_in_reminder", send)
+
+    first = NotificationService.send_daily_check_in_reminders(reminder_db)
+    second = NotificationService.send_daily_check_in_reminders(reminder_db)
+
+    assert first["sent"] == 1
+    assert second["sent"] == 0
+    assert second["failed"] == 0
+    assert calls == [("reminder-user-001", "reminder-plan-001")]
+    delivery = reminder_db.query(NotificationDelivery).one()
+    assert delivery.status == "sent"
+
+
+def test_failed_daily_reminder_can_retry(reminder_db, monkeypatch):
+    outcomes = [RuntimeError("provider unavailable"), SimpleNamespace(success=True)]
+    calls = []
+
+    def send(db, user_id, plan_id):
+        calls.append((user_id, plan_id))
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(NotificationService, "send_check_in_reminder", send)
+
+    first = NotificationService.send_daily_check_in_reminders(reminder_db)
+    second = NotificationService.send_daily_check_in_reminders(reminder_db)
+
+    assert first["sent"] == 0
+    assert first["failed"] == 1
+    assert second["sent"] == 1
+    assert calls == [
+        ("reminder-user-001", "reminder-plan-001"),
+        ("reminder-user-001", "reminder-plan-001"),
+    ]
+    assert reminder_db.query(NotificationDelivery).one().status == "sent"

@@ -136,7 +136,9 @@ def accept_plan(
             campaign=getattr(user, "growth_campaign", None),
             event_metadata={"plan_id": plan_id},
         )
-        db.commit()
+    # 无论用户是否已有 first_plan_joined，都必须提交本次 invite_accepted。
+    # 否则老用户接受新邀请时，增长事件会随请求结束回滚。
+    db.commit()
     return plan
 
 

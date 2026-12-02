@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from datetime import datetime
 
 from app.models.betting_plan import BettingPlan, PlanStatus
+from app.models.settlement import Settlement
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse
 from app.services.payment_service import PaymentService
 from app.services.notification_service import NotificationService
@@ -176,6 +177,7 @@ class BettingPlanService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
         
         # 构建包含用户信息的响应
+        settlement = db.query(Settlement).filter(Settlement.plan_id == plan_id).first()
         response_data = {
             "id": plan.id,
             "creator_id": plan.creator_id,
@@ -195,6 +197,8 @@ class BettingPlanService:
             "participant_initial_weight": plan.participant_initial_weight,
             "participant_target_weight": plan.participant_target_weight,
             "participant_target_weight_loss": plan.participant_target_weight_loss,
+            "creator_achieved": settlement.creator_achieved if settlement else None,
+            "participant_achieved": settlement.participant_achieved if settlement else None,
             "created_at": plan.created_at,
             "activated_at": plan.activated_at
         }

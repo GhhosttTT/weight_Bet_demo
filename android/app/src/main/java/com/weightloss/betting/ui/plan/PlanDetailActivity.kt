@@ -287,8 +287,11 @@ class PlanDetailActivity : BaseActivity() {
             binding.btnInviteFriend.visibility = View.GONE
         }
         val isParticipant = plan.participantId == viewModel.getCurrentUserId()
-        binding.btnSharePlan.visibility = if ((isCreator || isParticipant) && plan.status == "completed") View.VISIBLE else View.GONE
-        binding.btnRevokeAchievementShare.visibility = if ((isCreator || isParticipant) && plan.status == "completed") View.VISIBLE else View.GONE
+        val currentUserAchieved = (isCreator && plan.creatorAchieved == true) ||
+            (isParticipant && plan.participantAchieved == true)
+        val canShareAchievement = (isCreator || isParticipant) && plan.status == "completed" && currentUserAchieved
+        binding.btnSharePlan.visibility = if (canShareAchievement) View.VISIBLE else View.GONE
+        binding.btnRevokeAchievementShare.visibility = if (canShareAchievement) View.VISIBLE else View.GONE
         
         // Show abandon button ONLY for active plans (not for pending plans)
         if (plan.status == "active") {

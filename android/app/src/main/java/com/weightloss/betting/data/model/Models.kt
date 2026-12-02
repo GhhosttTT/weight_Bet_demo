@@ -141,6 +141,10 @@ data class BettingPlan(
     val participantTargetWeight: Double?,
     @SerializedName("participant_target_weight_loss")
     val participantTargetWeightLoss: Double?,
+    @SerializedName("creator_achieved")
+    val creatorAchieved: Boolean? = null,
+    @SerializedName("participant_achieved")
+    val participantAchieved: Boolean? = null,
     @SerializedName("created_at")
     val createdAt: Date,
     @SerializedName("activated_at")

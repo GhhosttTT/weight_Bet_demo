@@ -107,6 +107,9 @@ class PlanResponse(BaseModel):
     participant_initial_weight: Optional[float] = None
     participant_target_weight: Optional[float] = None
     participant_target_weight_loss: Optional[float] = None
+    # 结算完成后用于跨平台控制“成果分享”入口；未结算时为 None。
+    creator_achieved: Optional[bool] = None
+    participant_achieved: Optional[bool] = None
     created_at: datetime
     activated_at: Optional[datetime]
     

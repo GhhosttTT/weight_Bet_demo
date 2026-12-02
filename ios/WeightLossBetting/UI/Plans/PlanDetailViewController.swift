@@ -562,8 +562,11 @@ class PlanDetailViewController: UIViewController {
         let currentUserId = AuthRepository.shared.getCurrentUserId() ?? ""
         let isCreator = plan.creatorId == currentUserId
         let isParticipant = plan.participantId == currentUserId
-        shareBarButtonItem?.isEnabled = (isCreator || isParticipant) && plan.status == .completed
-        revokeShareBarButtonItem?.isEnabled = (isCreator || isParticipant) && plan.status == .completed
+        let currentUserAchieved = (isCreator && plan.creatorAchieved == true) ||
+            (isParticipant && plan.participantAchieved == true)
+        let canShareAchievement = (isCreator || isParticipant) && plan.status == .completed && currentUserAchieved
+        shareBarButtonItem?.isEnabled = canShareAchievement
+        revokeShareBarButtonItem?.isEnabled = canShareAchievement
         
         // Status display and button visibility
         switch plan.status {

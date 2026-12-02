@@ -10,7 +10,7 @@ from app.services.auth_service import AuthService
 from app.middleware.auth import get_current_user
 from app.models.user import User
 from app.models.invitation import Invitation, InvitationStatus
-from datetime import datetime
+from datetime import datetime, timezone
 from app.config import settings
 from app.logger import get_logger
 
@@ -25,7 +25,7 @@ def create_handoff(current_user: User = Depends(get_current_user), db: Session =
     pending_invitation = db.query(Invitation).filter(
         Invitation.invitee_id == current_user.id,
         Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED]),
-        Invitation.expires_at > datetime.utcnow(),
+        Invitation.expires_at > datetime.now(timezone.utc),
     ).first()
     destination = "accept-invite" if pending_invitation else "register"
     return HandoffResponse(

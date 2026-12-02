@@ -621,6 +621,30 @@ def test_confirm_plan_records_plan_activation_event(admin_context, monkeypatch):
     db.close()
 
 
+def test_doublecheck_confirm_records_plan_activation_event(admin_context, monkeypatch):
+    monkeypatch.setattr(
+        BettingPlanService,
+        "confirm_plan",
+        staticmethod(lambda db, plan_id, user_id: {"id": plan_id, "status": "active"}),
+    )
+    db = Session()
+    from app.api.betting_plans import doublecheck_plan, DoubleCheckRequest
+    result = doublecheck_plan(
+        "doublecheck-activated-plan",
+        DoubleCheckRequest(action="confirm"),
+        "member-user",
+        db,
+    )
+    assert result == {"id": "doublecheck-activated-plan", "status": "active"}
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "plan_activated",
+        GrowthEvent.user_id == "member-user",
+        GrowthEvent.idempotency_key == "plan_activated:doublecheck-activated-plan",
+    ).one()
+    assert event.event_metadata == {"plan_id": "doublecheck-activated-plan"}
+    db.close()
+
+
 def test_register_started_accepts_active_result_share_referral(admin_context):
     client = admin_context["client"]
     db = Session()

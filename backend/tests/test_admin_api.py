@@ -619,6 +619,13 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     )
     assert revoked.status_code == 200
     assert client.get(share_url).status_code == 404
+    re_shared = client.post(
+        f"/api/growth/plans/{plan_id}/result-share",
+        headers=admin_context["member"],
+    )
+    assert re_shared.status_code == 200
+    assert re_shared.json()["share_token"] != response.json()["share_token"]
+    assert client.get(re_shared.json()["share_url"]).status_code == 200
 
 
 def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(admin_context):

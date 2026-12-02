@@ -132,6 +132,16 @@ def create_result_share(
             event_metadata={"plan_id": plan_id}, referral_code=share.share_token,
         ))
         db.commit()
+    elif not share.enabled or share.revoked_at is not None:
+        # 撤销后重新分享必须轮换令牌，避免旧链接重新获得访问权，也不能把失效链接发给用户。
+        share.share_token = secrets.token_urlsafe(32)
+        share.enabled = True
+        share.revoked_at = None
+        db.add(GrowthEvent(
+            id=str(uuid4()), user_id=user_id, event_name="achievement_shared",
+            event_metadata={"plan_id": plan_id, "re_shared": True}, referral_code=share.share_token,
+        ))
+        db.commit()
     share_path = f"/api/growth/result-shares/{share.share_token}/landing"
     return {"share_token": share.share_token, "share_url": f"{settings.PUBLIC_API_URL.rstrip('/')}{share_path}"}
 

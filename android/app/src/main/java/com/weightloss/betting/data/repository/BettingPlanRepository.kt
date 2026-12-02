@@ -150,6 +150,14 @@ class BettingPlanRepository @Inject constructor(
     suspend fun confirmPlan(planId: String): NetworkResult<BettingPlan> {
         return safeApiCall { apiService.confirmPlan(planId) }
     }
+
+    suspend fun updatePlanSharing(planId: String, enabled: Boolean): NetworkResult<Unit> {
+        return when (val result = safeApiCall { apiService.updatePlanSharing(planId, SharePlanRequest(enabled)) }) {
+            is NetworkResult.Success -> NetworkResult.Success(Unit)
+            is NetworkResult.Error -> result
+            is NetworkResult.Loading -> NetworkResult.Loading
+        }
+    }
     
     /**
      * 搜索好友 (通过邮箱)

@@ -411,3 +411,35 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     )
     assert summary.status_code == 200
     assert {"event_name": "share_clicked", "source": "wechat", "count": 1} in summary.json()["events"]
+
+
+def test_creator_can_enable_share_and_public_landing_is_sanitized(admin_context):
+    plan_id = str(uuid.uuid4())
+    db = Session()
+    db.add(BettingPlan(
+        id=plan_id,
+        creator_id="member-user",
+        status=PlanStatus.ACTIVE,
+        bet_amount=20,
+        start_date=datetime.utcnow() - timedelta(days=1),
+        end_date=datetime.utcnow() + timedelta(days=29),
+        description="我的公开挑战",
+        creator_initial_weight=80,
+        creator_target_weight=75,
+        creator_target_weight_loss=5,
+    ))
+    db.commit()
+    db.close()
+    client = admin_context["client"]
+    assert client.get(f"/api/growth/public-plans/{plan_id}").status_code == 404
+    response = client.patch(
+        f"/api/betting-plans/{plan_id}/sharing",
+        json={"enabled": True},
+        headers=admin_context["member"],
+    )
+    assert response.status_code == 200
+    assert response.json()["share_enabled"] is True
+    landing = client.get(f"/api/growth/public-plans/{plan_id}/landing")
+    assert landing.status_code == 200
+    assert "我的公开挑战" in landing.text
+    assert "80" not in landing.text

@@ -1,7 +1,7 @@
 package com.weightloss.betting.ui.plan
 
-import android.content.Intent
 import android.os.Bundle
+import android.content.Intent
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -167,6 +167,13 @@ class PlanDetailActivity : BaseActivity() {
                 }
             }
         }
+        viewModel.sharePlanState.observe(this) { state ->
+            when (state) {
+                is SharePlanState.Success -> sharePlanLink()
+                is SharePlanState.Error -> Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
+                else -> Unit
+            }
+        }
         
         setupAbandonObservers()
     }
@@ -256,6 +263,7 @@ class PlanDetailActivity : BaseActivity() {
         } else {
             binding.btnInviteFriend.visibility = View.GONE
         }
+        binding.btnSharePlan.visibility = if (isCreator && plan.status != "cancelled" && plan.status != "rejected" && plan.status != "expired") View.VISIBLE else View.GONE
         
         // Show abandon button ONLY for active plans (not for pending plans)
         if (plan.status == "active") {
@@ -381,6 +389,18 @@ class PlanDetailActivity : BaseActivity() {
         binding.btnReject.setOnClickListener {
             viewModel.rejectPlan(planId!!)
         }
+        binding.btnSharePlan.setOnClickListener {
+            planId?.let { viewModel.enablePlanSharing(it) }
+        }
+    }
+
+    private fun sharePlanLink() {
+        val id = planId ?: return
+        val link = "https://api.example.com/api/growth/public-plans/$id/landing"
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "加入我的减肥挑战：$link")
+        }, "分享挑战"))
     }
     
     override fun onSupportNavigateUp(): Boolean {

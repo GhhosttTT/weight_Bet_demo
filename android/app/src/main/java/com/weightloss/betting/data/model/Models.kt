@@ -140,7 +140,13 @@ data class BettingPlan(
     @SerializedName("created_at")
     val createdAt: Date,
     @SerializedName("activated_at")
-    val activatedAt: Date?
+    val activatedAt: Date?,
+    @SerializedName("share_enabled")
+    val shareEnabled: Boolean = false
+)
+
+data class SharePlanRequest(
+    val enabled: Boolean
 )
 
 data class CreatePlanRequest(

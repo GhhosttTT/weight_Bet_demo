@@ -249,6 +249,19 @@
                 android:textColor="@color/white"
                 android:visibility="gone" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSharePlan"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="分享挑战"
+                android:textSize="16sp"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp"
+                android:layout_marginBottom="16dp"
+                app:cornerRadius="20dp"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:visibility="gone" />
+
             <!-- Check-in Button (for active plans) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCheckIn"

@@ -40,6 +40,13 @@ sealed class ConfirmPlanState {
     data class Error(val message: String) : ConfirmPlanState()
 }
 
+sealed class SharePlanState {
+    object Idle : SharePlanState()
+    object Loading : SharePlanState()
+    object Success : SharePlanState()
+    data class Error(val message: String) : SharePlanState()
+}
+
 @HiltViewModel
 class PlanDetailViewModel @Inject constructor(
     private val bettingPlanRepository: BettingPlanRepository,
@@ -57,6 +64,8 @@ class PlanDetailViewModel @Inject constructor(
     
     private val _confirmPlanState = MutableLiveData<ConfirmPlanState>(ConfirmPlanState.Idle)
     val confirmPlanState: LiveData<ConfirmPlanState> = _confirmPlanState
+    private val _sharePlanState = MutableLiveData<SharePlanState>(SharePlanState.Idle)
+    val sharePlanState: LiveData<SharePlanState> = _sharePlanState
     
     fun getCurrentUserId(): String {
         return kotlinx.coroutines.runBlocking {
@@ -200,6 +209,17 @@ class PlanDetailViewModel @Inject constructor(
                 is NetworkResult.Loading -> {
                     // Already handled
                 }
+            }
+        }
+    }
+
+    fun enablePlanSharing(planId: String) {
+        viewModelScope.launch {
+            _sharePlanState.value = SharePlanState.Loading
+            when (val result = bettingPlanRepository.updatePlanSharing(planId, true)) {
+                is NetworkResult.Success -> _sharePlanState.value = SharePlanState.Success
+                is NetworkResult.Error -> _sharePlanState.value = SharePlanState.Error(result.exception.message ?: "开启分享失败")
+                is NetworkResult.Loading -> Unit
             }
         }
     }

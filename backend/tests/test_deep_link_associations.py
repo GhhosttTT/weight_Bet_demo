@@ -62,6 +62,7 @@ def test_web_register_shows_google_only_when_web_client_is_configured(monkeypatc
     assert "handleGoogleCredential" in response.text
     assert "data-client_id='1234567890-web.apps.googleusercontent.com'" in response.text
     assert "api/auth/google" in response.text
+    assert "connect-src 'self' https://accounts.google.com" in response.headers["content-security-policy"]
 
 
 def test_web_handoff_fallback_continues_into_first_plan_creation():

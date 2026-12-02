@@ -775,6 +775,10 @@ def test_plan_detail_uses_matching_surface_and_action_semantics():
     assert 'betAmountLabel.textColor = AppTheme.Colors.primaryDark' in ios
     assert 'checkInButton.backgroundColor = AppTheme.Colors.accent' in ios
     assert 'giveUpButton.backgroundColor = AppTheme.Colors.error' in ios
+    assert 'android:id="@+id/btnRevokeAchievementShare"' in android
+    assert 'android:text="关闭成果分享"' in android
+    assert 'revokeShareBarButtonItem' in ios
+    assert 'revokeShareTapped' in ios
 
 
 def test_check_in_history_uses_matching_card_and_empty_state_language():

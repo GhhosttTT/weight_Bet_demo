@@ -277,7 +277,10 @@ class BettingPlanService:
         if not freeze_result.success:
             logger.warning("Failed to freeze funds for user %s: %s", participant_id, freeze_result.error)
             if "余额不足" in (freeze_result.error or ""):
-                raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=f"余额不足，需要充值 {plan.bet_amount} 元")
+                raise HTTPException(
+                    status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                    detail=f"余额不足，需要充值 {plan.bet_amount} 元；请先在移动端完成充值，到账后返回重试",
+                )
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"资金冻结失败：{freeze_result.error}")
     
         # Update plan

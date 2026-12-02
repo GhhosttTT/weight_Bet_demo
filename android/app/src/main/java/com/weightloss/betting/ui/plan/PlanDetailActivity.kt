@@ -418,7 +418,13 @@ class PlanDetailActivity : BaseActivity() {
             viewModel.rejectPlan(planId!!)
         }
         binding.btnSharePlan.setOnClickListener {
-            planId?.let { viewModel.createResultShare(it) }
+            val id = planId ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle("分享我的成果？")
+                .setMessage("成果链接会展示已完成的减重成果和挑战周期。任何拿到链接的人都能查看；你可以随时关闭链接。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("继续分享") { _, _ -> viewModel.createResultShare(id) }
+                .show()
         }
         binding.btnRevokeAchievementShare.setOnClickListener {
             val id = planId ?: return@setOnClickListener

@@ -766,6 +766,7 @@ def test_check_in_page_uses_matching_brand_background_and_primary_action():
 
 def test_plan_detail_uses_matching_surface_and_action_semantics():
     android = (ROOT / "android/app/src/main/res/layout/activity_plan_detail.xml").read_text(encoding="utf-8")
+    android_controller = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/plan/PlanDetailActivity.kt").read_text(encoding="utf-8")
     ios = (ROOT / "ios/WeightLossBetting/UI/Plans/PlanDetailViewController.swift").read_text(encoding="utf-8")
 
     assert 'android:background="@color/brand_background"' in android
@@ -779,6 +780,10 @@ def test_plan_detail_uses_matching_surface_and_action_semantics():
     assert 'android:text="关闭成果分享"' in android
     assert 'revokeShareBarButtonItem' in ios
     assert 'revokeShareTapped' in ios
+    assert '任何拿到链接的人都能查看' in android_controller
+    assert '任何拿到链接的人都能查看' in ios
+    assert 'currentUserAchieved' in android_controller
+    assert 'currentUserAchieved' in ios
 
 
 def test_check_in_history_uses_matching_card_and_empty_state_language():

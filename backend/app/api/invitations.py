@@ -9,6 +9,9 @@ from app.database import get_db
 from app.middleware.auth import get_current_user_id
 from app.services.invitation_service import InvitationService
 from app.models.invitation import InvitationStatus
+from app.models.user import User
+from app.models.growth_event import add_growth_event_once
+import uuid
 
 router = APIRouter()
 
@@ -52,6 +55,19 @@ def invite_friend_to_plan(
         inviter_id=current_user_id,
         invitee_email=request.invitee_email
     )
+    inviter = db.query(User).filter(User.id == current_user_id).first()
+    add_growth_event_once(
+        db,
+        idempotency_key=f"invite_sent:{invitation.id}",
+        id=str(uuid.uuid4()),
+        user_id=current_user_id,
+        event_name="invite_sent",
+        referral_code=getattr(inviter, "growth_referral_code", None),
+        source=getattr(inviter, "growth_source", None),
+        campaign=getattr(inviter, "growth_campaign", None),
+        event_metadata={"plan_id": plan_id, "invitation_id": invitation.id},
+    )
+    db.commit()
     
     return {
         "invitation_id": invitation.id,

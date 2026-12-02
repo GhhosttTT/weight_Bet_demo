@@ -32,7 +32,6 @@ class PlanDetailActivity : BaseActivity() {
     private val shareLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == RESULT_OK) pendingShareToken?.let(viewModel::recordResultShareClick)
         pendingShareToken = null
     }
     private var pendingShareToken: String? = null
@@ -406,6 +405,7 @@ class PlanDetailActivity : BaseActivity() {
     private fun sharePlanLink(path: String) {
         val link = path
         pendingShareToken = link.substringBeforeLast("/landing").substringAfterLast('/')
+        pendingShareToken?.let(viewModel::recordResultShareClick)
         shareLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "我完成了这场减重目标：$link")

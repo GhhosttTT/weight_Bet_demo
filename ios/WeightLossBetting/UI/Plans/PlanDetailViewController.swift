@@ -696,11 +696,8 @@ class PlanDetailViewController: UIViewController {
                 case .success(let path):
                     let link = path
                     let controller = UIActivityViewController(activityItems: ["我完成了这场减重目标：\(link)"], applicationActivities: nil)
-                    controller.completionWithItemsHandler = { [weak self] activityType, completed, _, _ in
-                        guard completed, activityType != nil,
-                              let token = link.components(separatedBy: "/landing").first?.split(separator: "/").last else { return }
+                    if let token = link.components(separatedBy: "/landing").first?.split(separator: "/").last {
                         APIService.shared.recordResultShareClick(token: String(token), source: "ios")
-                        _ = self
                     }
                     self?.present(controller, animated: true)
                 case .failure(let error):

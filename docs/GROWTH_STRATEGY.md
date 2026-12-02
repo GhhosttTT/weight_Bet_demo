@@ -89,8 +89,10 @@ Weight Bet 的自然传播单元应当是“已完成的减重成果”，不是
 
 ```text
 achievement_shared
+  → share_clicked
   → landing_viewed
   → support_clicked
+  → cta_clicked
   → register_started
   → register_completed
   → first_charge

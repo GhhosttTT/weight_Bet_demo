@@ -87,17 +87,19 @@ def growth_funnel(
 
     stages = {
         "achievement_shared": distinct_referral_count("achievement_shared"),
+        "share_clicked": distinct_referral_count("share_clicked"),
         "landing_viewed": distinct_referral_count("landing_viewed"),
         "support_clicked": distinct_referral_count("support_clicked"),
         "cta_clicked": distinct_referral_count("cta_clicked"),
+        "register_started": distinct_referral_count("register_started"),
         "register_completed": distinct_referred_user_count("register_completed"),
         "first_charge": distinct_referred_user_count("first_charge"),
         "first_plan_created": distinct_referred_user_count("first_plan_created"),
         "first_check_in": distinct_referred_user_count("first_check_in"),
     }
     core_funnel = [
-        "achievement_shared", "landing_viewed", "cta_clicked",
-        "register_completed", "first_charge", "first_plan_created", "first_check_in",
+        "achievement_shared", "share_clicked", "landing_viewed", "cta_clicked",
+        "register_started", "register_completed", "first_charge", "first_plan_created", "first_check_in",
     ]
     conversion_rates = {}
     for index, stage in enumerate(core_funnel):

@@ -31,6 +31,14 @@ jobs:
       - name: Print CocoaPods version
         run: pod --version
 
+      - name: Cache CocoaPods dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: ${{ runner.os }}-cocoapods-${{ hashFiles('ios/Podfile.lock') }}
+
       - name: Install pods
         working-directory: ios
         run: perl -e 'alarm 600; exec @ARGV' -- pod install --no-repo-update --deployment --verbose

@@ -16,7 +16,7 @@ from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.settlement import Settlement
 from app.models.achievement_share import AchievementShare
 from app.config import settings
-from app.models.growth_event import GrowthEvent
+from app.models.growth_event import GrowthEvent, add_growth_event_once
 
 router = APIRouter()
 ALLOWED_EVENTS = {
@@ -97,8 +97,19 @@ def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_d
         ).first()
         if duplicate:
             return {"id": duplicate[0], "event_name": payload["event_name"], "already_recorded": True}
-    event = GrowthEvent(id=str(uuid4()), user_id=None, event_metadata=payload.pop("metadata"), **payload)
-    db.add(event)
+    event_key = None
+    if payload.get("anonymous_id") and payload.get("referral_code") and request.event_name in {
+        "landing_viewed", "cta_clicked", "register_started",
+    }:
+        event_key = f"public:{request.event_name}:{payload['referral_code']}:{payload['anonymous_id']}"
+    if event_key:
+        event = add_growth_event_once(
+            db, idempotency_key=event_key, id=str(uuid4()), user_id=None,
+            event_metadata=payload.pop("metadata"), **payload,
+        )
+    else:
+        event = GrowthEvent(id=str(uuid4()), user_id=None, event_metadata=payload.pop("metadata"), **payload)
+        db.add(event)
     db.commit()
     return {"id": event.id, "event_name": event.event_name}
 
@@ -128,20 +139,22 @@ def create_result_share(
             share_token=secrets.token_urlsafe(32),
         )
         db.add(share)
-        db.add(GrowthEvent(
+        add_growth_event_once(
+            db, idempotency_key=f"achievement_shared:{plan_id}:{user_id}:{share.share_token}",
             id=str(uuid4()), user_id=user_id, event_name="achievement_shared",
             event_metadata={"plan_id": plan_id}, referral_code=share.share_token,
-        ))
+        )
         db.commit()
     elif not share.enabled or share.revoked_at is not None:
         # 撤销后重新分享必须轮换令牌，避免旧链接重新获得访问权，也不能把失效链接发给用户。
         share.share_token = secrets.token_urlsafe(32)
         share.enabled = True
         share.revoked_at = None
-        db.add(GrowthEvent(
+        add_growth_event_once(
+            db, idempotency_key=f"achievement_shared:{plan_id}:{user_id}:{share.share_token}",
             id=str(uuid4()), user_id=user_id, event_name="achievement_shared",
             event_metadata={"plan_id": plan_id, "re_shared": True}, referral_code=share.share_token,
-        ))
+        )
         db.commit()
     share_path = f"/api/growth/result-shares/{share.share_token}/landing"
     return {"share_token": share.share_token, "share_url": f"{settings.PUBLIC_API_URL.rstrip('/')}{share_path}"}
@@ -222,11 +235,12 @@ def support_result_share(token: str, request: SupportRequest, db: Session = Depe
         GrowthEvent.anonymous_id == request.anonymous_id,
     ).first():
         return {"supported": True, "reaction": request.reaction, "already_recorded": True, "support_count": _support_count(token, db)}
-    db.add(GrowthEvent(
+    add_growth_event_once(
+        db, idempotency_key=f"support:{token}:{request.anonymous_id}",
         id=str(uuid4()), event_name="support_clicked", referral_code=token,
         anonymous_id=request.anonymous_id,
         event_metadata={"plan_id": plan.id, "reaction": request.reaction},
-    ))
+    )
     db.commit()
     return {"supported": True, "reaction": request.reaction, "support_count": _support_count(token, db)}
 
@@ -241,11 +255,19 @@ def result_share_clicked(token: str, request: ShareClickRequest, db: Session = D
         GrowthEvent.anonymous_id == request.anonymous_id,
     ).first():
         return {"recorded": True, "already_recorded": True}
-    db.add(GrowthEvent(
-        id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
-        referral_code=token, anonymous_id=request.anonymous_id,
-        source=request.source, event_metadata={"plan_id": plan.id},
-    ))
+    if request.anonymous_id:
+        add_growth_event_once(
+            db, idempotency_key=f"share-click:{token}:{request.anonymous_id}",
+            id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
+            referral_code=token, anonymous_id=request.anonymous_id,
+            source=request.source, event_metadata={"plan_id": plan.id},
+        )
+    else:
+        db.add(GrowthEvent(
+            id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
+            referral_code=token, anonymous_id=None,
+            source=request.source, event_metadata={"plan_id": plan.id},
+        ))
     db.commit()
     return {"recorded": True}
 

@@ -12,7 +12,7 @@ from app.middleware.auth import get_current_user_id
 from app.models.betting_plan import PlanStatus, BettingPlan
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.user import User
-from app.models.growth_event import GrowthEvent
+from app.models.growth_event import GrowthEvent, add_growth_event_once
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -42,13 +42,14 @@ def create_plan(
     plan = BettingPlanService.create_plan(db, current_user_id, request)
     if not had_plan:
         user = db.query(User).filter(User.id == current_user_id).first()
-        db.add(GrowthEvent(
+        add_growth_event_once(
+            db, idempotency_key=f"first_plan_created:{current_user_id}",
             id=str(uuid.uuid4()), user_id=current_user_id,
             event_name="first_plan_created",
             # 注册时已验证的成果令牌是唯一归因来源，不能由创建计划请求覆盖。
             referral_code=getattr(user, "growth_referral_code", None),
             event_metadata={"plan_id": plan.id},
-        ))
+        )
         db.commit()
     return plan
 
@@ -110,12 +111,13 @@ def accept_plan(
     ).first() is not None
     if not already_joined:
         user = db.query(User).filter(User.id == current_user_id).first()
-        db.add(GrowthEvent(
+        add_growth_event_once(
+            db, idempotency_key=f"first_plan_joined:{current_user_id}",
             id=str(uuid.uuid4()), user_id=current_user_id,
             event_name="first_plan_joined",
             referral_code=getattr(user, "growth_referral_code", None),
             event_metadata={"plan_id": plan_id},
-        ))
+        )
         db.commit()
     return plan
 

@@ -11,7 +11,7 @@ from datetime import datetime
 from app.models.balance import Balance
 from app.models.transaction import Transaction, TransactionType, TransactionStatus
 from app.models.user import User
-from app.models.growth_event import GrowthEvent
+from app.models.growth_event import GrowthEvent, add_growth_event_once
 from app.schemas.payment import FreezeResult, TransferResult, WithdrawResult
 from app.logger import get_logger
 
@@ -82,11 +82,12 @@ class PaymentService:
         ))
         if not had_completed_charge:
             user = db.query(User).filter(User.id == user_id).first()
-            db.add(GrowthEvent(
+            add_growth_event_once(
+                db, idempotency_key=f"first_charge:{user_id}",
                 id=str(uuid.uuid4()), user_id=user_id, event_name="first_charge",
                 referral_code=getattr(user, "growth_referral_code", None),
                 event_metadata={"channel": "demo"},
-            ))
+            )
         db.commit()
         db.refresh(balance)
         return balance

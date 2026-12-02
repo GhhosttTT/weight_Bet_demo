@@ -13,7 +13,7 @@ from app.services.check_in_service import CheckInService
 from app.models.betting_plan import BettingPlan
 from app.models.check_in import CheckIn
 from app.models.user import User
-from app.models.growth_event import GrowthEvent
+from app.models.growth_event import GrowthEvent, add_growth_event_once
 from app.schemas.check_in import (
     CreateCheckInRequest,
     ReviewCheckInRequest,
@@ -69,12 +69,13 @@ def create_check_in(
     result = CheckInService.create_check_in(db, current_user_id, request)
     if not had_check_in:
         user = db.query(User).filter(User.id == current_user_id).first()
-        db.add(GrowthEvent(
+        add_growth_event_once(
+            db, idempotency_key=f"first_check_in:{current_user_id}",
             id=str(uuid.uuid4()), user_id=current_user_id,
             event_name="first_check_in",
             referral_code=getattr(user, "growth_referral_code", None),
             event_metadata={"plan_id": request.plan_id, "check_in_id": result.id},
-        ))
+        )
         db.commit()
     return _public_photo_url(result)
 

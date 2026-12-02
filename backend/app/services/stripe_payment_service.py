@@ -15,7 +15,7 @@ from app.config import settings
 from app.models.balance import Balance
 from app.models.transaction import Transaction, TransactionStatus, TransactionType
 from app.models.user import User
-from app.models.growth_event import GrowthEvent
+from app.models.growth_event import GrowthEvent, add_growth_event_once
 from app.services.payment_service import PaymentService
 
 
@@ -292,11 +292,12 @@ class StripePaymentService:
         transaction.completed_at = datetime.utcnow()
         if not had_completed_charge:
             user = db.query(User).filter(User.id == transaction.user_id).first()
-            db.add(GrowthEvent(
+            add_growth_event_once(
+                db, idempotency_key=f"first_charge:{transaction.user_id}",
                 id=str(uuid.uuid4()), user_id=transaction.user_id,
                 event_name="first_charge",
                 referral_code=getattr(user, "growth_referral_code", None),
                 event_metadata={"channel": "stripe", "transaction_id": transaction.id},
-            ))
+            )
         db.commit()
         return {"received": True, "handled": True, "status": "completed"}

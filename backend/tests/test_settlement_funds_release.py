@@ -9,6 +9,7 @@ from app.database import Base
 from app.models.balance import Balance
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.transaction import Transaction, TransactionStatus, TransactionType
+from app.models.growth_event import GrowthEvent
 from app.models.user import Gender, User
 from app.services.payment_service import PaymentService
 
@@ -214,6 +215,16 @@ def test_charge_uses_half_up_cent_rounding():
             Transaction.type == TransactionType.CHARGE,
         ).one()
         assert transaction.amount == 100.01
+        assert db.query(GrowthEvent).filter(
+            GrowthEvent.user_id == user_id,
+            GrowthEvent.event_name == "first_charge",
+        ).count() == 1
+
+        PaymentService.charge_funds(db, user_id, 5)
+        assert db.query(GrowthEvent).filter(
+            GrowthEvent.user_id == user_id,
+            GrowthEvent.event_name == "first_charge",
+        ).count() == 1
     finally:
         db.close()
         Base.metadata.drop_all(bind=engine)

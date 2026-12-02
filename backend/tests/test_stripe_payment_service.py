@@ -16,6 +16,7 @@ from app.config import settings
 from app.database import Base
 from app.models.balance import Balance
 from app.models.transaction import Transaction, TransactionStatus, TransactionType
+from app.models.growth_event import GrowthEvent
 from app.models.user import Gender, User
 from app.services.stripe_payment_service import StripePaymentService
 from app.services.payment_service import PaymentService
@@ -300,6 +301,10 @@ def test_webhook_success_credits_once(db_session, monkeypatch):
     assert second["idempotent"] is True
     assert balance.available_balance == 20.0
     assert db_session.query(Transaction).one().status == TransactionStatus.COMPLETED
+    assert db_session.query(GrowthEvent).filter(
+        GrowthEvent.user_id == "stripe-user-001",
+        GrowthEvent.event_name == "first_charge",
+    ).count() == 1
 
 
 def test_webhook_accepts_real_stripe_signature_and_credits_once(db_session, monkeypatch):

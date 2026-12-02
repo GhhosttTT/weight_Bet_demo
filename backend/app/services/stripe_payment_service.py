@@ -15,6 +15,7 @@ from app.config import settings
 from app.models.balance import Balance
 from app.models.transaction import Transaction, TransactionStatus, TransactionType
 from app.models.user import User
+from app.models.growth_event import GrowthEvent
 from app.services.payment_service import PaymentService
 
 
@@ -278,11 +279,24 @@ class StripePaymentService:
         balance = db.query(Balance).filter(Balance.user_id == transaction.user_id).with_for_update().first()
         if not balance:
             raise HTTPException(status_code=404, detail="账户不存在")
+        had_completed_charge = db.query(Transaction.id).filter(
+            Transaction.user_id == transaction.user_id,
+            Transaction.type == TransactionType.CHARGE,
+            Transaction.status == TransactionStatus.COMPLETED,
+        ).first() is not None
         balance.available_balance = PaymentService._add_money(
             balance.available_balance, transaction.amount
         )
         balance.updated_at = datetime.utcnow()
         transaction.status = TransactionStatus.COMPLETED
         transaction.completed_at = datetime.utcnow()
+        if not had_completed_charge:
+            user = db.query(User).filter(User.id == transaction.user_id).first()
+            db.add(GrowthEvent(
+                id=str(uuid.uuid4()), user_id=transaction.user_id,
+                event_name="first_charge",
+                referral_code=getattr(user, "growth_referral_code", None),
+                event_metadata={"channel": "stripe", "transaction_id": transaction.id},
+            ))
         db.commit()
         return {"received": True, "handled": True, "status": "completed"}

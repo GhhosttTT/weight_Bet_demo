@@ -93,6 +93,7 @@ achievement_shared
   → support_clicked
   → register_started
   → register_completed
+  → first_charge
   → plan_created
   → first_check_in
 ```

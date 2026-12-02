@@ -1210,6 +1210,11 @@ def test_native_result_share_tracks_only_completed_share_action():
     assert "guard completed" in ios
 
 
+def test_ios_registration_checks_pending_invitation_immediately():
+    ios = (ROOT / "ios/WeightLossBetting/UI/Auth/RegisterViewController.swift").read_text(encoding="utf-8")
+    assert "PendingActionsService.shared.checkAndHandlePendingActions()" in ios
+
+
 def test_settlement_pages_refresh_dispute_status_after_returning_to_foreground():
     android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/settlement/SettlementActivity.kt").read_text(encoding="utf-8")
     ios = (ROOT / "ios/WeightLossBetting/UI/Settlement/SettlementViewController.swift").read_text(encoding="utf-8")

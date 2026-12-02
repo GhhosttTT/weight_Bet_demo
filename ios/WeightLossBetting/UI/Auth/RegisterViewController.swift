@@ -293,6 +293,8 @@ class RegisterViewController: UIViewController {
                 if let plansNavigationController = mainTabBarController.viewControllers?[2] as? UINavigationController {
                     plansNavigationController.pushViewController(CreatePlanViewController(), animated: false)
                 }
+                // 注册完成后立即处理已绑定的邀请，避免用户先进入创建目标页再等待下一次前台事件。
+                PendingActionsService.shared.checkAndHandlePendingActions()
                 // Request notification permissions after successful registration
                 self.requestNotificationPermissionsIfNeeded()
             }

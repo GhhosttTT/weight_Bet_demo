@@ -68,6 +68,7 @@ def test_withdraw_reserves_balance_until_payout_paid(db_session, stripe_config):
     transaction = db_session.query(Transaction).one()
     assert result["status"] == "pending"
     assert balance.available_balance == 80
+    assert transaction.idempotency_key == f"withdraw:{transaction.id}"
     assert balance.frozen_balance == 20
     assert transaction.status == TransactionStatus.PENDING
     assert transaction.external_payment_id == "po_123"

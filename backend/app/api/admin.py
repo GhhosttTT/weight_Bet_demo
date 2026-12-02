@@ -524,6 +524,19 @@ def list_orders(
             )
         )
     rows = query.order_by(Transaction.created_at.desc()).offset(offset).limit(limit).all()
+    def order_stage(item: Transaction) -> str:
+        if item.type != TransactionType.WITHDRAW:
+            return item.status.value
+        if item.status == TransactionStatus.FAILED:
+            return "failed"
+        if not item.external_transfer_id:
+            return "transfer_pending"
+        if not item.external_payment_id:
+            return "payout_pending"
+        if item.status == TransactionStatus.COMPLETED:
+            return "completed"
+        return "awaiting_webhook"
+
     return [
         {
             "order_id": item.id,
@@ -532,6 +545,7 @@ def list_orders(
             "user_nickname": user.nickname if user else None,
             "type": item.type.value,
             "status": item.status.value,
+            "stage": order_stage(item),
             "amount": item.amount,
             "related_plan_id": item.related_plan_id,
             "related_settlement_id": item.related_settlement_id,

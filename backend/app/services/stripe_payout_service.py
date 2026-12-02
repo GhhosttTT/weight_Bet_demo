@@ -103,6 +103,8 @@ class StripePayoutService:
             amount=-amount_float,
             status=TransactionStatus.PENDING,
         )
+        # 订单级幂等标识先于外部调用落库，后台可用同一标识追踪恢复链路。
+        transaction.idempotency_key = f"withdraw:{transaction.id}"
         balance.available_balance = PaymentService._subtract_money(balance.available_balance, amount_float)
         balance.frozen_balance = PaymentService._add_money(balance.frozen_balance, amount_float)
         db.add(transaction)
@@ -162,6 +164,9 @@ class StripePayoutService:
             raise HTTPException(status_code=404, detail="待重试提现交易不存在")
         if transaction.external_payment_id:
             return {"success": True, "status": "pending", "payout_id": transaction.external_payment_id, "idempotent": True}
+        if not transaction.idempotency_key:
+            transaction.idempotency_key = f"withdraw:{transaction.id}"
+            db.commit()
         user = db.query(User).filter(User.id == transaction.user_id).first()
         if not user or not user.stripe_account_id:
             raise HTTPException(status_code=409, detail="提现账户不存在")

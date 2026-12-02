@@ -19,6 +19,8 @@ Google 登录使用 `GoogleSignIn` Pod。请在 Xcode 的 App Target Build Setti
 AppDelegate 会用它初始化 Stripe SDK。真实环境同时配置后端 `PAYMENT_PROVIDER=stripe`、
 `STRIPE_SECRET_KEY` 和 `STRIPE_WEBHOOK_SECRET`。
 同时在 Xcode 的 Build Settings 配置 `API_BASE_URL`，生产环境必须使用 HTTPS 地址。
+成果分享链接由后端 `PUBLIC_API_URL` 返回，客户端不会拼接占位域名；生产环境请同时配置后端
+`PUBLIC_API_URL` 和 `PUBLIC_APP_URL`，并将 `API_BASE_URL` 指向同一套正式服务。
 `GOOGLE_REVERSED_CLIENT_ID` 会写入登录完成后的回调 URL Scheme。两个 Google 构建变量都替换默认占位符后，登录按钮才会启用。
 
 ## 项目结构

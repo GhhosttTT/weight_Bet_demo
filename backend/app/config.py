@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     ALLOWED_ORIGINS: str = "http://localhost:3000"
     ALLOWED_HOSTS: str = "*"
+    # Public URLs used by achievement pages and mobile share sheets.
+    PUBLIC_API_URL: str = "https://api.example.com"
+    PUBLIC_APP_URL: str = "https://weightbet.app"
     
     # 日志配置
     LOG_LEVEL: str = "INFO"
@@ -123,6 +126,13 @@ def validate_runtime_configuration(current: Settings = None) -> None:
         errors.append("ALLOWED_ORIGINS 不能使用本地开发地址")
     if not runtime.ALLOWED_HOSTS or "*" in runtime.allowed_hosts_list:
         errors.append("ALLOWED_HOSTS 必须配置正式域名")
+    if is_production and (
+        not runtime.PUBLIC_API_URL.lower().startswith("https://")
+        or not runtime.PUBLIC_APP_URL.lower().startswith("https://")
+        or "example.com" in runtime.PUBLIC_API_URL.lower()
+        or "weightbet.app" in runtime.PUBLIC_APP_URL.lower()
+    ):
+        errors.append("生产环境必须配置真实的 PUBLIC_API_URL 和 PUBLIC_APP_URL")
     if not runtime.google_client_ids_list:
         errors.append("GOOGLE_CLIENT_IDS 必须配置，避免生产环境出现不可用的 Google 登录按钮")
     elif is_production and any(

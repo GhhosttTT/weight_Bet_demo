@@ -554,6 +554,8 @@ APNS_USE_SANDBOX=false
 DEBUG=false
 ALLOWED_ORIGINS=https://yourdomain.com
 ALLOWED_HOSTS=api.yourdomain.com
+PUBLIC_API_URL=https://api.yourdomain.com
+PUBLIC_APP_URL=https://yourdomain.com
 ```
 
 ## 安全措施

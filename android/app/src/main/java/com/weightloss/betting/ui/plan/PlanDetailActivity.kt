@@ -396,7 +396,7 @@ class PlanDetailActivity : BaseActivity() {
     }
 
     private fun sharePlanLink(path: String) {
-        val link = "https://api.example.com$path"
+        val link = path
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "我完成了这场减重目标：$link")

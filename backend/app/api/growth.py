@@ -14,6 +14,7 @@ from app.middleware.auth import get_current_user_id
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.settlement import Settlement
 from app.models.achievement_share import AchievementShare
+from app.config import settings
 from app.models.growth_event import GrowthEvent
 
 router = APIRouter()
@@ -93,7 +94,8 @@ def create_result_share(
             event_metadata={"plan_id": plan_id}, referral_code=share.share_token,
         ))
         db.commit()
-    return {"share_token": share.share_token, "share_url": f"/api/growth/result-shares/{share.share_token}/landing"}
+    share_path = f"/api/growth/result-shares/{share.share_token}/landing"
+    return {"share_token": share.share_token, "share_url": f"{settings.PUBLIC_API_URL.rstrip('/')}{share_path}"}
 
 
 def _get_result_share(token: str, db: Session):
@@ -148,7 +150,7 @@ def result_share_cta(token: str, db: Session = Depends(get_db)):
         event_metadata={"plan_id": plan.id},
     ))
     db.commit()
-    return RedirectResponse(url=f"https://weightbet.app/register?ref={token}", status_code=307)
+    return RedirectResponse(url=f"{settings.PUBLIC_APP_URL.rstrip('/')}/register?ref={token}", status_code=307)
 
 
 @router.post("/result-shares/{token}/revoke")

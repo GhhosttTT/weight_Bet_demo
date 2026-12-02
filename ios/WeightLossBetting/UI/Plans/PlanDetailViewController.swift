@@ -694,7 +694,7 @@ class PlanDetailViewController: UIViewController {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let path):
-                    let link = "https://api.example.com\(path)"
+                    let link = path
                     let controller = UIActivityViewController(activityItems: ["我完成了这场减重目标：\(link)"], applicationActivities: nil)
                     self?.present(controller, animated: true)
                 case .failure(let error):

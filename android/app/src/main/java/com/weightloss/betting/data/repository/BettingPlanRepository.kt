@@ -154,6 +154,10 @@ class BettingPlanRepository @Inject constructor(
     suspend fun createResultShare(planId: String): NetworkResult<ResultShareResponse> {
         return safeApiCall { apiService.createResultShare(planId) }
     }
+
+    suspend fun recordResultShareClick(token: String): NetworkResult<Unit> {
+        return safeApiCall { apiService.recordResultShareClick(token, mapOf("source" to "android")) }
+    }
     
     /**
      * 搜索好友 (通过邮箱)

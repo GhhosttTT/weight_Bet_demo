@@ -360,7 +360,8 @@ def list_orders(
     db: Session = Depends(get_db),
 ):
     """统一订单视图；每条资金交易都必须能在后台被检索和审计。"""
-    query = db.query(Transaction, User).join(User, User.id == Transaction.user_id)
+    # 使用外连接保留每一条资金流水；历史脏数据不能让后台看不到订单。
+    query = db.query(Transaction, User).outerjoin(User, User.id == Transaction.user_id)
     if order_type:
         query = query.filter(Transaction.type == order_type)
     if order_status:
@@ -380,8 +381,8 @@ def list_orders(
         {
             "order_id": item.id,
             "user_id": item.user_id,
-            "user_email": user.email,
-            "user_nickname": user.nickname,
+            "user_email": user.email if user else None,
+            "user_nickname": user.nickname if user else None,
             "type": item.type.value,
             "status": item.status.value,
             "amount": item.amount,

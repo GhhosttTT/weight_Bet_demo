@@ -53,6 +53,11 @@ class SupportRequest(BaseModel):
         return value
 
 
+class ShareClickRequest(BaseModel):
+    anonymous_id: Optional[str] = Field(default=None, max_length=100)
+    source: Optional[str] = Field(default=None, max_length=50)
+
+
 @router.post("/events")
 def record_event(
     request: GrowthEventRequest,
@@ -178,6 +183,12 @@ document.getElementById('support').addEventListener('click',async function(){{co
 def support_result_share(token: str, request: SupportRequest, db: Session = Depends(get_db)):
     """允许观看者免注册发送一次轻量鼓励。"""
     share, plan, _ = _get_result_share(token, db)
+    if request.anonymous_id and db.query(GrowthEvent.id).filter(
+        GrowthEvent.event_name == "support_clicked",
+        GrowthEvent.referral_code == token,
+        GrowthEvent.anonymous_id == request.anonymous_id,
+    ).first():
+        return {"supported": True, "reaction": request.reaction, "already_recorded": True}
     db.add(GrowthEvent(
         id=str(uuid4()), event_name="support_clicked", referral_code=token,
         anonymous_id=request.anonymous_id,
@@ -185,6 +196,25 @@ def support_result_share(token: str, request: SupportRequest, db: Session = Depe
     ))
     db.commit()
     return {"supported": True, "reaction": request.reaction}
+
+
+@router.post("/result-shares/{token}/share-clicked")
+def result_share_clicked(token: str, request: ShareClickRequest, db: Session = Depends(get_db)):
+    """记录成果链接真正交给系统分享面板的动作，避免把生成链接误当成分享成功。"""
+    share, plan, _ = _get_result_share(token, db)
+    if request.anonymous_id and db.query(GrowthEvent.id).filter(
+        GrowthEvent.event_name == "share_clicked",
+        GrowthEvent.referral_code == token,
+        GrowthEvent.anonymous_id == request.anonymous_id,
+    ).first():
+        return {"recorded": True, "already_recorded": True}
+    db.add(GrowthEvent(
+        id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
+        referral_code=token, anonymous_id=request.anonymous_id,
+        source=request.source, event_metadata={"plan_id": plan.id},
+    ))
+    db.commit()
+    return {"recorded": True}
 
 
 @router.get("/result-shares/{token}/og-image.svg", response_class=Response)

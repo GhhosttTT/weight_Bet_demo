@@ -148,7 +148,8 @@ data class BettingPlan(
 )
 
 data class ResultShareResponse(
-    @SerializedName("share_url") val shareUrl: String
+    @SerializedName("share_url") val shareUrl: String,
+    @SerializedName("share_token") val shareToken: String
 )
 
 data class CreatePlanRequest(

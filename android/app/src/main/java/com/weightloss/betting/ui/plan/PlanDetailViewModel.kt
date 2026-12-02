@@ -223,4 +223,8 @@ class PlanDetailViewModel @Inject constructor(
             }
         }
     }
+
+    fun recordResultShareClick(token: String) {
+        viewModelScope.launch { bettingPlanRepository.recordResultShareClick(token) }
+    }
 }

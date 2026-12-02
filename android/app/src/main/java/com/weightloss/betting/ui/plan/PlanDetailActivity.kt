@@ -29,6 +29,14 @@ class PlanDetailActivity : BaseActivity() {
     private var pendingInitialWeight: String? = null
     private var pendingTargetWeight: String? = null
 
+    private val shareLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) pendingShareToken?.let(viewModel::recordResultShareClick)
+        pendingShareToken = null
+    }
+    private var pendingShareToken: String? = null
+
     private val chargeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -397,7 +405,8 @@ class PlanDetailActivity : BaseActivity() {
 
     private fun sharePlanLink(path: String) {
         val link = path
-        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+        pendingShareToken = link.substringBeforeLast("/landing").substringAfterLast('/')
+        shareLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "我完成了这场减重目标：$link")
         }, "分享我的成果"))

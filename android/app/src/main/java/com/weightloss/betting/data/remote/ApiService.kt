@@ -107,6 +107,12 @@ interface ApiService {
 
     @POST("api/growth/plans/{planId}/result-share")
     suspend fun createResultShare(@Path("planId") planId: String): Response<ResultShareResponse>
+
+    @POST("api/growth/result-shares/{token}/share-clicked")
+    suspend fun recordResultShareClick(
+        @Path("token") token: String,
+        @Body request: Map<String, String>
+    ): Response<Unit>
     
     // ==================== 打卡 API ====================
     

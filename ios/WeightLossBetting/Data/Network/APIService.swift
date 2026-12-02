@@ -527,6 +527,15 @@ class APIService {
             }
         }
     }
+
+    func recordResultShareClick(token: String, source: String = "ios") {
+        session.request("\(baseURL)/growth/result-shares/\(token)/share-clicked",
+                       method: .post,
+                       parameters: ["source": source],
+                       encoding: JSONEncoding.default)
+            .validate()
+            .response { _ in }
+    }
     
     func reviewCheckIn(checkInId: String, approved: Bool, comment: String?, completion: @escaping (Result<Void, Error>) -> Void) {
         var parameters: [String: Any] = [

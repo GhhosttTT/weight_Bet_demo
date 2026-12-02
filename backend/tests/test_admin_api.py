@@ -492,6 +492,33 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     assert client.get(share_url).status_code == 404
 
 
+def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(admin_context):
+    client = admin_context["client"]
+    plan_id = str(uuid.uuid4())
+    db = Session()
+    db.add(BettingPlan(
+        id=plan_id, creator_id="member-user", participant_id="admin-user", status=PlanStatus.COMPLETED,
+        bet_amount=20, start_date=datetime.utcnow() - timedelta(days=30), end_date=datetime.utcnow(),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+        participant_initial_weight=70, participant_target_weight=68, participant_target_weight_loss=2,
+    ))
+    db.add(Settlement(
+        id=str(uuid.uuid4()), plan_id=plan_id, creator_achieved=True, participant_achieved=False,
+        creator_final_weight=74, participant_final_weight=70, creator_weight_loss=6,
+        participant_weight_loss=0, creator_amount=30, participant_amount=0, platform_fee=0,
+    ))
+    db.commit()
+    db.close()
+    share = client.post(f"/api/growth/plans/{plan_id}/result-share", headers=admin_context["member"]).json()
+    token = share["share_token"]
+    click_url = f"/api/growth/result-shares/{token}/share-clicked"
+    support_url = f"/api/growth/result-shares/{token}/support"
+    assert client.post(click_url, json={"anonymous_id": "visitor-1", "source": "wechat"}).json()["recorded"]
+    assert client.post(click_url, json={"anonymous_id": "visitor-1", "source": "wechat"}).json()["already_recorded"]
+    assert client.post(support_url, json={"anonymous_id": "visitor-1"}).json()["supported"]
+    assert client.post(support_url, json={"anonymous_id": "visitor-1"}).json()["already_recorded"]
+
+
 def test_registration_keeps_result_share_attribution_for_funnel(admin_context):
     client = admin_context["client"]
     db = Session()

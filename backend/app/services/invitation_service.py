@@ -14,6 +14,7 @@ from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.user import User
 from app.services.friend_search_service import FriendSearchService
 from app.services.notification_service import NotificationService
+from app.services.invitation_email_service import InvitationEmailService
 from app.logger import get_logger
 
 logger = get_logger()
@@ -142,9 +143,17 @@ class InvitationService:
             invitation.id, plan_id, inviter_id, invitee.id if invitee else None
         )
         
-        # 步骤 6: 发送通知
+        # 步骤 6: 发送通知或邮件，并持久化真实投递状态。
         try:
             if not invitee:
+                delivery_status, delivery_error = InvitationEmailService.deliver(
+                    invitation, plan, plan.creator
+                )
+                invitation.delivery_status = delivery_status
+                invitation.delivery_attempted_at = datetime.utcnow()
+                invitation.delivery_error = delivery_error
+                db.commit()
+                db.refresh(invitation)
                 return invitation
             # 计算计划时长（天数）
             duration_days = (plan.end_date - plan.start_date).days
@@ -160,7 +169,7 @@ class InvitationService:
             }
             
             # 发送邀请通知
-            NotificationService.send_plan_invitation_notification(
+            notification_result = NotificationService.send_plan_invitation_notification(
                 db=db,
                 user_id=invitee.id,
                 plan_id=plan_id,
@@ -171,12 +180,22 @@ class InvitationService:
                 "Invitation notification sent to user {}",
                 invitee.id
             )
+            invitation.delivery_status = "in_app" if notification_result.success else "pending_delivery"
+            invitation.delivery_attempted_at = datetime.utcnow()
+            invitation.delivery_error = None if notification_result.success else notification_result.message[:500]
+            db.commit()
+            db.refresh(invitation)
         except Exception as e:
             # 通知发送失败不应影响邀请创建
             logger.error(
                 "Failed to send invitation notification: {}",
                 str(e)
             )
+            invitation.delivery_status = "failed"
+            invitation.delivery_attempted_at = datetime.utcnow()
+            invitation.delivery_error = str(e)[:500]
+            db.commit()
+            db.refresh(invitation)
         
         return invitation
     

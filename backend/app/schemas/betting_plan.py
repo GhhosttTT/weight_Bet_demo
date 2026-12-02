@@ -113,6 +113,7 @@ class PlanResponse(BaseModel):
     participant_achieved: Optional[bool] = None
     invite_url: Optional[str] = None
     requires_registration: bool = False
+    invite_delivery_status: Optional[str] = None
     created_at: datetime
     activated_at: Optional[datetime]
     

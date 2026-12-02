@@ -52,6 +52,10 @@ class Invitation(Base):
     sent_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     viewed_at = Column(DateTime(timezone=True), nullable=True)
     responded_at = Column(DateTime(timezone=True), nullable=True)
+    # 未注册用户的邮件/链接投递状态；不把“记录已创建”当成“已送达”。
+    delivery_status = Column(String(30), nullable=False, default="link_generated", server_default="link_generated")
+    delivery_attempted_at = Column(DateTime(timezone=True), nullable=True)
+    delivery_error = Column(String(500), nullable=True)
     
     # 关系
     plan = relationship("BettingPlan", back_populates="invitation")

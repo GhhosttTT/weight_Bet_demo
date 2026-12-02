@@ -46,6 +46,8 @@ class InvitationResponse(BaseModel):
     responded_at: Optional[str]
     invite_url: Optional[str] = None
     requires_registration: bool = False
+    delivery_status: str = "link_generated"
+    delivery_attempted_at: Optional[str] = None
 
 
 @router.post("/betting-plans/{plan_id}/invite")
@@ -95,6 +97,8 @@ def invite_friend_to_plan(
         "responded_at": invitation.responded_at.isoformat() if invitation.responded_at else None,
         "invite_url": f"{settings.PUBLIC_APP_URL.rstrip('/')}/api/invite/{invitation.invite_token}",
         "requires_registration": invitation.invitee_id is None,
+        "delivery_status": invitation.delivery_status,
+        "delivery_attempted_at": invitation.delivery_attempted_at.isoformat() if invitation.delivery_attempted_at else None,
     }
 
 
@@ -175,6 +179,8 @@ def get_user_invitations(
                 "sent_at": inv.sent_at.isoformat() if inv.sent_at else None,
                 "viewed_at": inv.viewed_at.isoformat() if inv.viewed_at else None,
                 "responded_at": inv.responded_at.isoformat() if inv.responded_at else None,
+                "delivery_status": inv.delivery_status,
+                "delivery_attempted_at": inv.delivery_attempted_at.isoformat() if inv.delivery_attempted_at else None,
                 # 计划信息
                 "bet_amount": inv.plan.bet_amount if inv.plan else None,
                 "target_weight_loss": inv.plan.creator_target_weight_loss if inv.plan else None,
@@ -226,6 +232,8 @@ def get_invitation_details(
         "sent_at": invitation.sent_at.isoformat() if invitation.sent_at else None,
         "viewed_at": invitation.viewed_at.isoformat() if invitation.viewed_at else None,
         "responded_at": invitation.responded_at.isoformat() if invitation.responded_at else None,
+        "delivery_status": invitation.delivery_status,
+        "delivery_attempted_at": invitation.delivery_attempted_at.isoformat() if invitation.delivery_attempted_at else None,
         # 完整计划信息
         "plan": {
             "plan_id": plan.id,

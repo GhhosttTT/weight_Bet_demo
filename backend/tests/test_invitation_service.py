@@ -207,6 +207,7 @@ class TestInvitationServiceCreate:
         assert invitation.invitee_id is None
         assert invitation.invite_token
         assert invitation.expires_at > datetime.utcnow()
+        assert invitation.delivery_status == "pending_delivery"
     
     def test_create_invitation_invite_self(self, db_session: Session, test_users, test_plan):
         """测试邀请自己"""

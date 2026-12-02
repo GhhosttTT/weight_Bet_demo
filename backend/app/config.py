@@ -64,6 +64,14 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_IDS: str = ""
     # 浏览器 Google Identity Services 使用的 Web Client ID；不复用移动端 Client ID。
     GOOGLE_WEB_CLIENT_ID: str = ""
+
+    # 未注册邀请的 SMTP 投递配置。为空时仅生成安全链接，不声称邮件已送达。
+    INVITATION_SMTP_HOST: str = ""
+    INVITATION_SMTP_PORT: int = 587
+    INVITATION_SMTP_USERNAME: str = ""
+    INVITATION_SMTP_PASSWORD: str = ""
+    INVITATION_SMTP_FROM: str = ""
+    INVITATION_SMTP_USE_TLS: bool = True
     
     # 推荐模型配置
     RECOMMENDATION_MODEL_URL: str = "http://localhost:8001"

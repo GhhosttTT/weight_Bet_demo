@@ -155,6 +155,7 @@ class BettingPlanService:
         if invitation:
             plan_data["invite_url"] = f"{settings.PUBLIC_APP_URL.rstrip('/')}/api/invite/{invitation.invite_token}"
             plan_data["requires_registration"] = invitation.invitee_id is None
+            plan_data["invite_delivery_status"] = invitation.delivery_status
         
         return PlanResponse(**plan_data)
 

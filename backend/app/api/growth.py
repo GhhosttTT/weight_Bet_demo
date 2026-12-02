@@ -191,8 +191,8 @@ def get_result_share_landing(token: str, db: Session = Depends(get_db)):
     landing_url = f"{settings.PUBLIC_API_URL.rstrip('/')}/api/growth/result-shares/{token}/landing"
     image_url = f"{settings.PUBLIC_API_URL.rstrip('/')}/api/growth/result-shares/{token}/og-image.svg"
     duration_days = max(1, (plan.end_date - plan.start_date).days)
-    return f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='index,follow'>
+    html = f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'>
 <meta name='description' content='我完成了一次真实的减重承诺，减重 {loss:.1f} kg，周期 {duration_days} 天。'>
 <link rel='canonical' href='{landing_url}'><meta property='og:type' content='article'>
 <meta property='og:site_name' content='Weight Bet'><meta property='og:title' content='我完成了这场减重目标'>
@@ -202,9 +202,13 @@ def get_result_share_landing(token: str, db: Session = Depends(get_db)):
 <meta name='twitter:description' content='已完成减重 {loss:.1f} kg · 挑战周期 {duration_days} 天'>
 <meta name='twitter:image' content='{image_url}'><title>我完成了这场减重目标｜Weight Bet</title></head>
 <style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:10vh auto;padding:32px 24px}}.card{{background:#fff;border-radius:24px;padding:30px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;margin:12px 0}}p{{line-height:1.7;color:#66736d}}.result{{font-size:42px;font-weight:750;color:#c96f4a;margin:24px 0 4px}}.sub{{font-size:14px;color:#66736d}}.support-count{{margin-top:18px;padding:10px 12px;border-radius:12px;background:#f4f7f2;color:#39705d;font-size:13px}}.actions{{display:flex;gap:10px;margin-top:24px}}button,a{{flex:1;text-align:center;padding:14px;border-radius:14px;font:inherit;cursor:pointer}}button{{border:1px solid #d9dfda;background:#fff;color:#24302b}}a{{background:#24302b;color:#fff;text-decoration:none}}#support-status{{display:block;min-height:20px;margin-top:10px;color:#66736d;font-size:13px}}</style>
-<main><section class='card'><div class='eyebrow'>WEIGHT BET / RESULT</div><h1>我完成了这场减重目标</h1><div class='result'>减重 {loss:.1f} kg</div><div class='sub'>已完成 · 结算已验证 · 挑战周期 {duration_days} 天</div><p>这张成果卡基于 Weight Bet 结算记录生成，记录的是一次真实完成的承诺。你也可以从一个适合自己的小目标开始。</p><div class='support-count' id='support-count'>已有 {support_count} 人为这次完成加油</div><div class='actions'><button id='support' type='button'>👏 为他加油</button><a id='create-goal' href='/api/growth/result-shares/{token}/cta'>创建我的第一个目标</a></div><span id='support-status' aria-live='polite'></span></section></main><script>const anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||(crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);fetch('/api/growth/public-events',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{event_name:'landing_viewed',referral_code:'{token}',anonymous_id:anonymousId,source:'web_landing'}})}}).catch(()=>{{}});
+<main><section class='card'><div class='eyebrow'>WEIGHT BET / RESULT</div><h1>我完成了这场减重目标</h1><div class='result'>减重 {loss:.1f} kg</div><div class='sub'>已完成 · 结算已验证 · 挑战周期 {duration_days} 天</div><p>这张成果卡基于 Weight Bet 结算记录生成，记录的是一次真实完成的承诺。你也可以从一个适合自己的小目标开始。</p><p class='privacy'>提示：任何拿到此链接的人都可以查看这张成果卡；你可以随时在计划详情中关闭分享。</p><div class='support-count' id='support-count'>已有 {support_count} 人为这次完成加油</div><div class='actions'><button id='support' type='button'>👏 为他加油</button><a id='create-goal' href='/api/growth/result-shares/{token}/cta'>创建我的第一个目标</a></div><span id='support-status' aria-live='polite'></span></section></main><script>const anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||(crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);fetch('/api/growth/public-events',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{event_name:'landing_viewed',referral_code:'{token}',anonymous_id:anonymousId,source:'web_landing'}})}}).catch(()=>{{}});
 document.getElementById('create-goal').addEventListener('click',function(event){{event.preventDefault();const target=this.href;fetch('/api/growth/public-events',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{event_name:'cta_clicked',referral_code:'{token}',anonymous_id:anonymousId,source:'web_landing'}})}}).catch(()=>{{}}).finally(()=>{{window.location.href=target;}});}});
 document.getElementById('support').addEventListener('click',async function(){{const button=this;button.disabled=true;try{{const response=await fetch('/api/growth/result-shares/{token}/support',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{reaction:'clap',anonymous_id:anonymousId}})}});if(!response.ok)throw new Error();const payload=await response.json();document.getElementById('support-status').textContent='已送出鼓励';document.getElementById('support-count').textContent='已有 '+payload.support_count+' 人为这次完成加油';button.textContent='👏 已加油';}}catch(error){{button.disabled=false;document.getElementById('support-status').textContent='暂时无法送出，请稍后再试';}}}});</script></html>"""
+    return HTMLResponse(content=html, headers={
+        "Cache-Control": "private, no-store, max-age=0",
+        "X-Robots-Tag": "noindex, nofollow, noarchive",
+    })
 
 
 @router.post("/result-shares/{token}/support")
@@ -259,7 +263,11 @@ def get_result_share_og_image(token: str, db: Session = Depends(get_db)):
 <text x='132' y='388' fill='#c96f4a' font-family='Arial,sans-serif' font-size='78' font-weight='700'>减重 {loss:.1f} kg</text>
 <text x='132' y='454' fill='#66736d' font-family='Arial,sans-serif' font-size='28'>已完成 · 挑战周期 {duration_days} 天</text>
 </svg>"""
-    return Response(content=svg, media_type="image/svg+xml")
+    return Response(
+        content=svg,
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"},
+    )
 
 
 @router.get("/result-shares/{token}/cta")

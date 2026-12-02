@@ -12,7 +12,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-14
+    # macos-15 is a currently supported standard label for public repositories.
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - name: Checkout

@@ -423,6 +423,24 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     db.close()
 
 
+def test_admin_can_filter_growth_event_samples(admin_context):
+    client = admin_context["client"]
+    db = Session()
+    db.add(GrowthEvent(
+        id=str(uuid.uuid4()), event_name="register_started", source="ios_register",
+        referral_code="sample-token", anonymous_id="sample-visitor", event_metadata={"screen": "register"},
+    ))
+    db.commit()
+    db.close()
+    response = client.get(
+        "/api/admin/growth/events?event_name=register_started&source=ios_register&referral_code=sample-token",
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 200
+    assert response.json()[0]["anonymous_id"] == "sample-visitor"
+    assert response.json()[0]["metadata"] == {"screen": "register"}
+
+
 def test_register_started_accepts_active_result_share_referral(admin_context):
     client = admin_context["client"]
     db = Session()

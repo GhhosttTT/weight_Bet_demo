@@ -64,6 +64,43 @@ def growth_summary(
     return {"days": days, "events": [{"event_name": name, "source": source or "unknown", "count": count} for name, source, count in rows]}
 
 
+@router.get("/growth/events")
+def growth_events(
+    days: int = Query(30, ge=1, le=365),
+    event_name: Optional[str] = Query(None, max_length=50),
+    source: Optional[str] = Query(None, max_length=50),
+    referral_code: Optional[str] = Query(None, max_length=100),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """让运营按样本追踪增长链路，返回最小必要归因字段。"""
+    since = datetime.utcnow() - timedelta(days=days)
+    query = db.query(GrowthEvent).filter(GrowthEvent.created_at >= since)
+    if event_name:
+        query = query.filter(GrowthEvent.event_name == event_name)
+    if source:
+        query = query.filter(GrowthEvent.source == source)
+    if referral_code:
+        query = query.filter(GrowthEvent.referral_code == referral_code)
+    rows = query.order_by(GrowthEvent.created_at.desc()).offset(offset).limit(limit).all()
+    return [
+        {
+            "id": item.id,
+            "event_name": item.event_name,
+            "source": item.source or "unknown",
+            "campaign": item.campaign,
+            "referral_code": item.referral_code,
+            "anonymous_id": item.anonymous_id,
+            "user_id": item.user_id,
+            "metadata": item.event_metadata or {},
+            "created_at": item.created_at,
+        }
+        for item in rows
+    ]
+
+
 @router.get("/growth/funnel")
 def growth_funnel(
     days: int = Query(30, ge=1, le=365),

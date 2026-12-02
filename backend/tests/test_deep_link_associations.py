@@ -32,3 +32,12 @@ def test_apple_universal_links_endpoint_uses_team_and_bundle_identity(monkeypatc
     details = response.json()["applinks"]["details"][0]
     assert details["appIDs"] == ["A1B2C3D4E5.com.example.weightbet"]
     assert details["components"] == [{"/": "/register*"}]
+
+
+def test_web_register_fallback_preserves_referral_code():
+    response = TestClient(app).get("/register?ref=share-token-1")
+
+    assert response.status_code == 200
+    assert "创建你的第一个目标" in response.text
+    assert "name='referral_code' value='share-token-1'" in response.text
+    assert "/api/auth/register" in response.text

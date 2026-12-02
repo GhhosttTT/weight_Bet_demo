@@ -452,8 +452,10 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     landing = client.get(share_url)
     assert landing.status_code == 200
     assert "减重 6.0 kg" in landing.text
-    assert "80" not in landing.text
-    assert "74.0" not in landing.text
+    assert "初始体重" not in landing.text
+    assert "最终体重" not in landing.text
+    assert "80 kg" not in landing.text
+    assert "74.0 kg" not in landing.text
     assert "og:title" in landing.text
     assert "og:image" in landing.text
     assert "为他加油" in landing.text

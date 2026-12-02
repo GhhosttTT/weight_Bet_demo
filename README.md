@@ -566,6 +566,7 @@ IOS_BUNDLE_ID=com.weightlossbetting.WeightLossBetting
 `PUBLIC_APP_URL` 对应的域名需要把 `/.well-known/assetlinks.json` 和
 `/.well-known/apple-app-site-association` 转发到后端同名路由。两个文件用于系统校验移动端成果分享链接；
 生产配置校验会拒绝缺失的 Android 发布证书指纹和 Apple Team ID。
+同时需要将 `/register` 转发到后端 Web 注册回退页，保证未安装 App 或桌面浏览器打开成果链接时仍能完成注册并保留 `ref` 来源。
 
 ## 安全措施
 

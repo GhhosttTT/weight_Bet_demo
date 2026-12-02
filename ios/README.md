@@ -27,6 +27,7 @@ AppDelegate 会用它初始化 Stripe SDK。真实环境同时配置后端 `PAYM
 entitlements 和后端 `/.well-known/apple-app-site-association` 的域名、Apple Team ID 配置为正式值；
 后端的 `IOS_APPLE_TEAM_ID` 与 `IOS_BUNDLE_ID` 必须和签名构建完全一致。
 从成果页进入后使用 Google 登录时，系统暂存的 `ref` 会随请求提交；只有首次创建的 Google 用户会计入注册归因，登录完成后本地来源值会清除。
+未安装 App 或 Universal Link 未唤起时，`PUBLIC_APP_URL/register?ref=...` 应由反向代理转发到后端 Web 注册回退页。
 
 ## 项目结构
 

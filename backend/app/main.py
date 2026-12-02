@@ -1,8 +1,12 @@
 """
 FastAPI 应用主入口
 """
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+import html
+import json
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -189,6 +193,19 @@ async def root():
 async def health_check():
     """健康检查"""
     return {"status": "healthy"}
+
+
+@app.get("/register", response_class=HTMLResponse, include_in_schema=False)
+async def web_register(ref: Optional[str] = Query(default=None, max_length=100)):
+    """Web fallback for achievement links when the mobile app is unavailable."""
+    referral_value = html.escape(ref or "", quote=True)
+    api_base = json.dumps(settings.PUBLIC_API_URL.rstrip("/"))
+    return f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>创建你的第一个目标｜Weight Bet</title>
+<style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:6vh auto;padding:24px}}.card{{background:#fff;border-radius:28px;padding:32px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;line-height:1.2;margin:12px 0}}p{{line-height:1.7;color:#66736d}}form{{display:grid;gap:14px;margin-top:24px}}label{{font-size:13px;color:#66736d}}input,select{{box-sizing:border-box;width:100%;padding:13px 14px;border:1px solid #d9dfda;border-radius:12px;font:inherit;background:#fff;color:#24302b}}button{{border:0;border-radius:14px;padding:15px;background:#24302b;color:#fff;font:inherit;font-weight:700;cursor:pointer}}button:disabled{{opacity:.6}}#status{{min-height:24px;font-size:14px;color:#66736d}}.success{{color:#39755b!important}}</style></head>
+<body><main><section class='card'><div class='eyebrow'>WEIGHT BET / START SMALL</div><h1>从一个适合自己的目标开始</h1><p>成果分享来自一次已完成的真实承诺。你可以先创建账号，之后用同一账号打开移动端继续。</p>
+<form id='register-form'><input type='hidden' name='referral_code' value='{referral_value}'><label>昵称<input name='nickname' required minlength='2' maxlength='50' autocomplete='nickname'></label><label>邮箱<input name='email' type='email' required autocomplete='email'></label><label>密码<input name='password' type='password' required minlength='8' autocomplete='new-password'></label><label>性别<select name='gender'><option value='other'>其他</option><option value='male'>男</option><option value='female'>女</option></select></label><label>年龄<input name='age' type='number' min='13' max='120' value='25' required></label><label>身高（cm）<input name='height' type='number' min='100' max='250' step='0.1' value='170' required></label><label>当前体重（kg）<input name='current_weight' type='number' min='30' max='300' step='0.1' value='70' required></label><button id='submit' type='submit'>创建账号</button><div id='status' aria-live='polite'></div></form></section></main>
+<script>const apiBase={api_base};const form=document.getElementById('register-form');const status=document.getElementById('status');form.addEventListener('submit',async(event)=>{{event.preventDefault();const button=document.getElementById('submit');button.disabled=true;status.textContent='正在创建账号…';const data=Object.fromEntries(new FormData(form).entries());data.age=Number(data.age);data.height=Number(data.height);data.current_weight=Number(data.current_weight);if(!data.referral_code)delete data.referral_code;try{{const response=await fetch(apiBase+'/api/auth/register',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(data)}});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'注册失败');status.className='success';status.textContent='账号已创建，请使用同一邮箱和密码打开移动端登录。';form.reset();}}catch(error){{status.textContent=error.message||'暂时无法注册，请稍后再试';button.disabled=false;}}}});</script></body></html>"""
 
 
 @app.get("/.well-known/assetlinks.json", include_in_schema=False)

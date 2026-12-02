@@ -13,7 +13,9 @@ data class RegisterRequest(
     val age: Int,
     val height: Double,
     @SerializedName("current_weight")
-    val currentWeight: Double
+    val currentWeight: Double,
+    @SerializedName("referral_code")
+    val referralCode: String? = null
 )
 
 data class LoginRequest(

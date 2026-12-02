@@ -32,7 +32,7 @@ class AuthRepository {
         }
     }
     
-    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         apiService.register(
             email: email,
             password: password,
@@ -40,7 +40,8 @@ class AuthRepository {
             gender: gender,
             age: age,
             height: height,
-            currentWeight: currentWeight
+            currentWeight: currentWeight,
+            referralCode: referralCode
         ) { [weak self] result in
             switch result {
             case .success(let authResponse):
@@ -49,6 +50,7 @@ class AuthRepository {
                 self?.keychainManager.saveRefreshToken(authResponse.refreshToken)
                 
                 self?.saveUserId(authResponse.userId)
+                UserDefaults.standard.removeObject(forKey: "growth_referral_code")
                 
                 print("   - User created locally (CoreData caching skipped)")
                 

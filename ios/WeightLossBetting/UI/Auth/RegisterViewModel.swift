@@ -5,7 +5,7 @@ class RegisterViewModel {
     
     // MARK: - Register
     
-    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, completion: @escaping (Result<User, Error>) -> Void) {
+    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, completion: @escaping (Result<User, Error>) -> Void) {
         // Validate input
         guard isValidEmail(email) else {
             completion(.failure(ValidationError.invalidEmail))
@@ -43,7 +43,7 @@ class RegisterViewModel {
         }
         
         // Perform registration
-        authRepository.register(email: email, password: password, nickname: nickname, gender: gender, age: age, height: height, currentWeight: currentWeight) { result in
+        authRepository.register(email: email, password: password, nickname: nickname, gender: gender, age: age, height: height, currentWeight: currentWeight, referralCode: referralCode) { result in
             switch result {
             case .success(let authResponse):
                 // Create user from auth response with provided profile data

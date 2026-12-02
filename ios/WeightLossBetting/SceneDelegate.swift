@@ -62,7 +62,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
 
         if let urlContext = connectionOptions.urlContexts.first {
-            _ = GIDSignIn.sharedInstance.handle(urlContext.url)
+            handleIncomingURL(urlContext.url)
         }
         
         print("✅ Scene setup completed")
@@ -132,6 +132,22 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
-        _ = GIDSignIn.sharedInstance.handle(url)
+        if !GIDSignIn.sharedInstance.handle(url) {
+            handleIncomingURL(url)
+        }
+    }
+
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = userActivity.webpageURL else { return }
+        handleIncomingURL(url)
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.path == "/register",
+              let referral = components.queryItems?.first(where: { $0.name == "ref" })?.value,
+              !referral.isEmpty else { return }
+        UserDefaults.standard.set(referral, forKey: "growth_referral_code")
     }
 }

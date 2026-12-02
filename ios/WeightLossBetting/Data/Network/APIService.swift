@@ -105,7 +105,7 @@ class APIService {
             }
     }
     
-    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         let request = RegisterRequest(
             email: email,
             password: password,
@@ -113,7 +113,8 @@ class APIService {
             gender: gender.rawValue,
             age: age,
             height: height,
-            currentWeight: currentWeight
+            currentWeight: currentWeight,
+            referralCode: referralCode
         )
         
         session.request("\(baseURL)/auth/register",

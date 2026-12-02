@@ -21,6 +21,8 @@ class RegisterActivity : BaseActivity() {
     
     private lateinit var binding: ActivityRegisterBinding
     private val viewModel: RegisterViewModel by viewModels()
+    private val referralCode: String?
+        get() = intent?.data?.getQueryParameter("ref")?.takeIf { it.isNotBlank() }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +52,7 @@ class RegisterActivity : BaseActivity() {
             val currentWeight = binding.etCurrentWeight.text.toString().toDoubleOrNull() ?: 0.0
             
             viewModel.register(
-                email, password, confirmPassword, nickname, gender, age, height, currentWeight
+                email, password, confirmPassword, nickname, gender, age, height, currentWeight, referralCode
             )
         }
         

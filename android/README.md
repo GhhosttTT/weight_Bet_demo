@@ -20,6 +20,8 @@ Android 还需要配置 `stripe_publishable_key`（建议通过未提交的 `app
 发布构建默认禁止明文 HTTP；只有 debug 构建允许连接本地开发后端。
 生产发布前请在 `app/src/main/res/values/strings.xml` 或构建资源覆盖中替换 `api_base_url`，
 并将 `api.example.com` 换成实际 HTTPS API 地址。
+成果页注册归因使用 `https://weightbet.app/register?ref=...` App Link；正式发布前需要将
+Manifest 中的域名替换为真实域名，并在该域名部署 Android `assetlinks.json`，否则链接会回落到浏览器。
 
 ## 技术栈
 

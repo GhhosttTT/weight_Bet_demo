@@ -240,7 +240,7 @@ class RegisterViewController: UIViewController {
         activityIndicator.startAnimating()
         registerButton.isEnabled = false
         
-        viewModel.register(email: email, password: password, nickname: nickname, gender: gender, age: age, height: height, currentWeight: weight) { [weak self] result in
+        viewModel.register(email: email, password: password, nickname: nickname, gender: gender, age: age, height: height, currentWeight: weight, referralCode: UserDefaults.standard.string(forKey: "growth_referral_code")) { [weak self] result in
             DispatchQueue.main.async {
                 self?.activityIndicator.stopAnimating()
                 self?.registerButton.isEnabled = true

@@ -208,6 +208,23 @@ class TestInvitationServiceCreate:
         assert invitation.invite_token
         assert invitation.expires_at > datetime.utcnow()
         assert invitation.delivery_status == "pending_delivery"
+
+    def test_resend_unregistered_invitation_updates_delivery_status(self, db_session: Session, test_users, test_plan, monkeypatch):
+        creator = test_users["creator"]
+        invitation = InvitationService.create_invitation(
+            db=db_session,
+            plan_id=test_plan.id,
+            inviter_id=creator.id,
+            invitee_email="retry@example.com",
+        )
+        monkeypatch.setattr(
+            "app.api.invitations.InvitationEmailService.deliver",
+            lambda invitation, plan, inviter: ("sent", None),
+        )
+        from app.api.invitations import resend_invitation
+        result = resend_invitation(invitation.id, creator.id, db_session)
+        assert result["delivery_status"] == "sent"
+        assert db_session.get(Invitation, invitation.id).delivery_status == "sent"
     
     def test_create_invitation_invite_self(self, db_session: Session, test_users, test_plan):
         """测试邀请自己"""

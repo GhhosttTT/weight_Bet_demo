@@ -9,6 +9,7 @@ from pydantic import BaseModel, EmailStr
 from app.database import get_db
 from app.middleware.auth import get_current_user_id
 from app.services.invitation_service import InvitationService
+from app.services.invitation_email_service import InvitationEmailService
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.user import User
 from app.models.growth_event import add_growth_event_once
@@ -114,6 +115,37 @@ def public_invitation(invite_token: str, db: Session = Depends(get_db)):
         content=f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'><title>加入 Weight Bet 邀请</title></head><body style='margin:0;background:#f7f4ef;color:#24302b;font-family:system-ui,sans-serif'><main style='max-width:520px;margin:12vh auto;padding:28px'><section style='background:#fff;border-radius:24px;padding:32px;box-shadow:0 18px 50px #24302b18'><p style='color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700'>WEIGHT BET / INVITATION</p><h1>有人邀请你一起完成一个目标</h1><p style='line-height:1.7;color:#66736d'>注册或登录后，邀请会绑定到你的账号。是否接受计划，由你在查看详情后自行决定。</p><a href='{register_url}' style='display:block;text-align:center;padding:14px;border-radius:14px;background:#24302b;color:#fff;text-decoration:none;font-weight:700'>注册并查看邀请</a></section></main></body></html>""",
         headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"},
     )
+
+
+@router.post("/invitations/{invitation_id}/resend")
+def resend_invitation(
+    invitation_id: str,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    """重试未注册邀请的邮件投递；链接本身保持不变。"""
+    invitation = db.query(Invitation).filter(Invitation.id == invitation_id).first()
+    if not invitation:
+        raise HTTPException(status_code=404, detail="邀请不存在")
+    if invitation.inviter_id != current_user_id:
+        raise HTTPException(status_code=403, detail="只有邀请者可以重发邀请")
+    if invitation.invitee_id is not None:
+        raise HTTPException(status_code=409, detail="已注册用户请通过应用内通知查看邀请")
+    if invitation.status != InvitationStatus.PENDING or _invitation_expired(invitation.expires_at):
+        raise HTTPException(status_code=409, detail="邀请已处理或已过期")
+    plan = invitation.plan
+    inviter = db.query(User).filter(User.id == current_user_id).first()
+    delivery_status, delivery_error = InvitationEmailService.deliver(invitation, plan, inviter)
+    invitation.delivery_status = delivery_status
+    invitation.delivery_attempted_at = datetime.utcnow()
+    invitation.delivery_error = delivery_error
+    db.commit()
+    return {
+        "invitation_id": invitation.id,
+        "delivery_status": invitation.delivery_status,
+        "delivery_attempted_at": invitation.delivery_attempted_at.isoformat(),
+        "invite_url": f"{settings.PUBLIC_APP_URL.rstrip('/')}/api/invite/{invitation.invite_token}",
+    }
 
 
 @router.post("/invite/{invite_token}/claim")

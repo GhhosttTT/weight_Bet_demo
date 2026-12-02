@@ -608,6 +608,7 @@ def test_growth_funnel_counts_referred_seven_day_return(admin_context):
     }
     assert funnel.json()["share_funnel"]["unit"] == "unique_referral_code"
     assert funnel.json()["user_funnel"]["unit"] == "unique_user_id"
+    assert funnel.json()["user_funnel"]["conversion_basis"] == "register_completed"
     assert funnel.json()["cross_funnel"]["registered_users_per_share"] == 0.0
 
 

@@ -158,6 +158,13 @@ def growth_funnel(
             rates[stage] = round(stage_values[stage] * 100 / previous, 1) if previous else 0.0
         return rates
 
+    def conversion_rates_from_anchor(stage_values: dict, anchor: str) -> dict:
+        anchor_count = stage_values.get(anchor, 0)
+        return {
+            stage: round(value * 100 / anchor_count, 1) if anchor_count else 0.0
+            for stage, value in stage_values.items()
+        }
+
     core_funnel = [
         "achievement_shared", "share_clicked", "landing_viewed", "cta_clicked",
         "register_started", "register_completed", "first_charge", "first_plan_created", "first_check_in",
@@ -211,7 +218,8 @@ def growth_funnel(
         "user_funnel": {
             "unit": "unique_user_id",
             "stages": user_funnel_stages,
-            "conversion_rates": conversion_rates_for(user_funnel_stages),
+            "conversion_rates": conversion_rates_from_anchor(user_funnel_stages, "register_completed"),
+            "conversion_basis": "register_completed",
         },
         "cross_funnel": {
             "registered_users_per_share": round(registered_users / shared_results, 2) if shared_results else 0.0,

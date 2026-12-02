@@ -559,6 +559,49 @@ def test_native_create_plan_invitation_records_sent_event(admin_context, monkeyp
     db.close()
 
 
+def test_web_create_plan_email_invitation_records_sent_event(admin_context, monkeypatch):
+    client = admin_context["client"]
+
+    def fake_create(db, creator_id, request):
+        plan = BettingPlan(
+            id=str(uuid.uuid4()), creator_id=creator_id, status=PlanStatus.PENDING,
+            bet_amount=request.bet_amount, start_date=request.start_date, end_date=request.end_date,
+            description=request.description, creator_initial_weight=request.initial_weight,
+            creator_target_weight=request.target_weight,
+            creator_target_weight_loss=request.initial_weight - request.target_weight,
+        )
+        db.add(plan)
+        db.flush()
+        db.add(Invitation(
+            id=str(uuid.uuid4()), plan_id=plan.id, inviter_id=creator_id,
+            invitee_email=str(request.invitee_email), invitee_id=None,
+            invite_token="web-email-invite-token", expires_at=datetime.utcnow() + timedelta(days=7),
+            status=InvitationStatus.PENDING,
+        ))
+        db.flush()
+        return plan
+
+    monkeypatch.setattr(BettingPlanService, "create_plan", staticmethod(fake_create))
+    response = client.post(
+        "/api/betting-plans",
+        headers=admin_context["member"],
+        json={
+            "bet_amount": 20, "start_date": "2026-12-03T00:00:00", "end_date": "2026-12-20T00:00:00",
+            "initial_weight": 80, "target_weight": 75, "invitee_email": "new-person@example.com",
+        },
+    )
+
+    assert response.status_code == 201
+    db = Session()
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "invite_sent",
+        GrowthEvent.user_id == "member-user",
+    ).order_by(GrowthEvent.created_at.desc()).first()
+    assert event is not None
+    assert event.event_metadata["invitation_id"]
+    db.close()
+
+
 def test_register_started_accepts_active_result_share_referral(admin_context):
     client = admin_context["client"]
     db = Session()

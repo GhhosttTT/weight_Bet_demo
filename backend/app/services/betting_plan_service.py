@@ -14,6 +14,7 @@ from app.models.settlement import Settlement
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse
 from app.services.payment_service import PaymentService
 from app.services.notification_service import NotificationService
+from app.config import settings
 from app.logger import get_logger
 
 logger = get_logger()
@@ -76,14 +77,12 @@ class BettingPlanService:
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="创建计划失败，请稍后重试")
 
         invitee = None
-        # 如果传入了invitee_id，自动创建邀请记录
+        invitation = None
+        invitation_email = str(request.invitee_email) if request.invitee_email else None
+        # 创建计划时统一支持已注册用户 ID 和未注册用户邮箱邀请。
         if request.invitee_id:
             try:
-                from app.models.invitation import Invitation, InvitationStatus
                 from app.models.user import User
-                from app.services.notification_service import NotificationService
-                
-                # 验证被邀请用户存在
                 invitee = db.query(User).filter(User.id == request.invitee_id).first()
                 if not invitee:
                     logger.warning("Invitee user not found: {}", request.invitee_id)
@@ -99,42 +98,35 @@ class BettingPlanService:
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="不能邀请自己"
                     )
-                    
-                # 创建邀请记录
-                invitation = Invitation(
-                    id=str(uuid.uuid4()),
+                if invitation_email and invitation_email.lower() != invitee.email.lower():
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邀请对象 ID 与邮箱不匹配")
+                invitation_email = invitee.email
+            except Exception as e:
+                try:
+                    db.rollback()
+                    PaymentService.unfreeze_funds(db, creator_id, plan_id)
+                    db.delete(plan)
+                    db.commit()
+                except Exception:
+                    logger.error("Failed to rollback plan creation after invitation validation error: {}", str(e))
+                raise e
+
+        if invitation_email:
+            try:
+                from app.services.invitation_service import InvitationService
+                invitation = InvitationService.create_invitation(
+                    db=db,
                     plan_id=plan_id,
                     inviter_id=creator_id,
-                    invitee_email=invitee.email,
-                    invitee_id=invitee.id,
-                    status=InvitationStatus.PENDING,
-                    sent_at=datetime.utcnow()
+                    invitee_email=invitation_email,
                 )
-                
-                db.add(invitation)
-                db.commit()
-                db.refresh(plan)
-                
+                if invitation.invitee_id:
+                    invitee = invitation.invitee
                 logger.info(
                     "Auto-created invitation: id={}, plan_id={}, inviter_id={}, invitee_id={}",
-                    invitation.id, plan_id, creator_id, invitee.id
+                    invitation.id, plan_id, creator_id, invitation.invitee_id
                 )
-                
-                # 发送邀请通知
-                try:
-                    duration_days = (plan.end_date - plan.start_date).days
-                    NotificationService.send_plan_invitation_notification(
-                        db=db,
-                        user_id=invitee.id,
-                        plan_id=plan_id,
-                        creator_name=plan.creator.nickname if plan.creator else "用户"
-                    )
-                    logger.info("Invitation notification sent to user {}", invitee.id)
-                except Exception as e:
-                    logger.error("Failed to send invitation notification: {}", str(e))
-                    
             except Exception as e:
-                # 邀请创建失败，回滚整个操作
                 try:
                     db.rollback()
                     PaymentService.unfreeze_funds(db, creator_id, plan_id)
@@ -160,6 +152,9 @@ class BettingPlanService:
             plan_data["participant_id"] = str(invitee.id)
             plan_data["participant_nickname"] = invitee.nickname
             plan_data["participant_email"] = invitee.email
+        if invitation:
+            plan_data["invite_url"] = f"{settings.PUBLIC_APP_URL.rstrip('/')}/api/invite/{invitation.invite_token}"
+            plan_data["requires_registration"] = invitation.invitee_id is None
         
         return PlanResponse(**plan_data)
 

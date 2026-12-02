@@ -33,7 +33,8 @@ def create_plan(
     - **initial_weight**: 初始体重
     - **target_weight**: 目标体重
     - **description**: 计划描述 (可选)
-    - **invitee_id**: 邀请对象 ID (可选)
+    - **invitee_id**: 已注册邀请对象 ID (可选)
+    - **invitee_email**: 邀请对象邮箱；支持未注册用户 (可选)
     """
     # “首个计划”只代表用户主动创建的第一份计划；参与别人的计划不能提前消耗该增长阶段。
     had_plan = db.query(BettingPlan.id).filter(
@@ -52,9 +53,8 @@ def create_plan(
             campaign=getattr(user, "growth_campaign", None),
             event_metadata={"plan_id": plan.id},
         )
-    # Android/iOS 可在创建请求中直接携带 invitee_id；统一在 API 层记录发出邀请，
-    # 避免原生端自动创建邀请后漏掉增长事件。
-    if request.invitee_id:
+    # 各端可在创建请求中携带 invitee_id 或 invitee_email；统一在 API 层记录发出邀请。
+    if request.invitee_id or request.invitee_email:
         invitation = db.query(Invitation).filter(
             Invitation.plan_id == plan.id,
             Invitation.inviter_id == current_user_id,

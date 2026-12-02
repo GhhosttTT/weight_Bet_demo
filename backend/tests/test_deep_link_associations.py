@@ -77,6 +77,8 @@ def test_web_handoff_fallback_continues_into_first_plan_creation():
     assert create_plan.status_code == 200
     assert "/api/auth/handoff/redeem" in create_plan.text
     assert "/api/betting-plans" in create_plan.text
+    assert "name='invitee_email'" in create_plan.text
+    assert "data.invitee_email" in create_plan.text
     assert "创建我的目标" in create_plan.text
 
 

@@ -1,7 +1,7 @@
 """
 对赌计划相关的 Pydantic 模式
 """
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 from typing import Optional
 from datetime import datetime
 from app.models.betting_plan import PlanStatus
@@ -48,6 +48,7 @@ class CreatePlanRequest(BaseModel):
     target_weight: float = Field(..., ge=30.0, le=300.0)
     description: Optional[str] = Field(None, max_length=500)
     invitee_id: Optional[str] = None
+    invitee_email: Optional[EmailStr] = None
     referral_code: Optional[str] = Field(None, max_length=100)
     
     @field_validator('end_date')
@@ -110,6 +111,8 @@ class PlanResponse(BaseModel):
     # 结算完成后用于跨平台控制“成果分享”入口；未结算时为 None。
     creator_achieved: Optional[bool] = None
     participant_achieved: Optional[bool] = None
+    invite_url: Optional[str] = None
+    requires_registration: bool = False
     created_at: datetime
     activated_at: Optional[datetime]
     

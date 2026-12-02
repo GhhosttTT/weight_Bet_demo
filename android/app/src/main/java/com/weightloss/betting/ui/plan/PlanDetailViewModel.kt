@@ -222,10 +222,10 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
 
-    fun createResultShare(planId: String) {
+    fun createResultShare(planId: String, displayMode: String = "metric") {
         viewModelScope.launch {
             _sharePlanState.value = SharePlanState.Loading
-            when (val result = bettingPlanRepository.createResultShare(planId)) {
+            when (val result = bettingPlanRepository.createResultShare(planId, displayMode)) {
                 is NetworkResult.Success -> _sharePlanState.value = SharePlanState.Success(result.data.shareUrl)
                 is NetworkResult.Error -> _sharePlanState.value = SharePlanState.Error(result.exception.message ?: "生成成果卡失败")
                 is NetworkResult.Loading -> Unit

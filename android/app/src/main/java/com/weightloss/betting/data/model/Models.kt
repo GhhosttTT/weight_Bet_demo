@@ -376,6 +376,11 @@ data class AbandonPlanRequest(
     val confirmation: Boolean
 )
 
+data class ResultShareRequest(
+    @SerializedName("display_mode")
+    val displayMode: String
+)
+
 data class AbandonPlanResult(
     val success: Boolean,
     @SerializedName("plan_id")

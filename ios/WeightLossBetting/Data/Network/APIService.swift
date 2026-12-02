@@ -390,9 +390,10 @@ class APIService {
             }
     }
 
-    func createResultShare(planId: String, completion: @escaping (Result<String, Error>) -> Void) {
+    func createResultShare(planId: String, displayMode: String = "metric", completion: @escaping (Result<String, Error>) -> Void) {
+        let parameters = ["display_mode": displayMode]
         session.request("\(baseURL)/growth/plans/\(planId)/result-share",
-                       method: .post)
+                       method: .post, parameters: parameters)
             .validate()
             .responseDecodable(of: [String: String].self) { response in
                 if let error = response.error {

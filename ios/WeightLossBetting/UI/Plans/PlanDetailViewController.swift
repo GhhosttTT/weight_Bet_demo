@@ -698,12 +698,24 @@ class PlanDetailViewController: UIViewController {
         guard let planId = planId else { return }
         let alert = UIAlertController(
             title: "分享我的成果？",
-            message: "成果链接会展示已完成的减重成果和挑战周期。任何拿到链接的人都能查看；你可以随时关闭链接。",
+            message: "选择公开内容。任何拿到链接的人都能查看；你可以随时关闭链接。",
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "继续分享", style: .default) { [weak self] _ in
-            APIService.shared.createResultShare(planId: planId) { result in
+        alert.addAction(UIAlertAction(title: "展示具体数值", style: .default) { [weak self] _ in
+            APIService.shared.createResultShare(planId: planId, displayMode: "metric") { result in
+                self?.presentResultShare(result)
+            }
+        })
+        alert.addAction(UIAlertAction(title: "仅展示完成状态", style: .default) { [weak self] _ in
+            APIService.shared.createResultShare(planId: planId, displayMode: "completion") { result in
+                self?.presentResultShare(result)
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func presentResultShare(_ result: Result<String, Error>) {
                 DispatchQueue.main.async {
                     switch result {
                     case .success(let path):
@@ -727,9 +739,6 @@ class PlanDetailViewController: UIViewController {
                         self?.view.makeToast("生成成果卡失败：\(error.localizedDescription)")
                     }
                 }
-            }
-        })
-        present(alert, animated: true)
     }
 
     @objc private func revokeShareTapped() {

@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 from uuid import uuid4
 import secrets
 from urllib.parse import urlencode
+from typing_extensions import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.encoders import jsonable_encoder
@@ -67,6 +68,10 @@ class ShareClickRequest(BaseModel):
     source: Optional[str] = Field(default=None, max_length=50)
 
 
+class CreateResultShareRequest(BaseModel):
+    display_mode: Literal["metric", "completion"] = "metric"
+
+
 @router.post("/events")
 def record_event(
     request: GrowthEventRequest,
@@ -128,6 +133,7 @@ def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_d
 @router.post("/plans/{plan_id}/result-share")
 def create_result_share(
     plan_id: str,
+    request: Optional[CreateResultShareRequest] = None,
     db: Session = Depends(get_db),
     user_id: str = Depends(get_current_user_id),
 ):
@@ -140,6 +146,7 @@ def create_result_share(
     achieved = settlement.creator_achieved if user_id == plan.creator_id else settlement.participant_achieved
     if not achieved:
         raise HTTPException(status_code=409, detail="完成目标后才能分享成果")
+    display_mode = request.display_mode if request else "metric"
     share = db.query(AchievementShare).filter(
         AchievementShare.plan_id == plan_id,
         AchievementShare.user_id == user_id,
@@ -148,6 +155,7 @@ def create_result_share(
         share = AchievementShare(
             id=str(uuid4()), plan_id=plan_id, user_id=user_id,
             share_token=secrets.token_urlsafe(32),
+            display_mode=display_mode,
         )
         db.add(share)
         add_growth_event_once(
@@ -161,11 +169,15 @@ def create_result_share(
         share.share_token = secrets.token_urlsafe(32)
         share.enabled = True
         share.revoked_at = None
+        share.display_mode = display_mode
         add_growth_event_once(
             db, idempotency_key=f"achievement_shared:{plan_id}:{user_id}:{share.share_token}",
             id=str(uuid4()), user_id=user_id, event_name="achievement_shared",
             event_metadata={"plan_id": plan_id, "re_shared": True}, referral_code=share.share_token,
         )
+        db.commit()
+    elif request is not None and share.display_mode != display_mode:
+        share.display_mode = display_mode
         db.commit()
     share_path = f"/api/growth/result-shares/{share.share_token}/landing"
     return {"share_token": share.share_token, "share_url": f"{settings.PUBLIC_API_URL.rstrip('/')}{share_path}"}
@@ -197,10 +209,13 @@ def _support_count(token: str, db: Session) -> int:
 def get_result_share(token: str, db: Session = Depends(get_db)):
     share, plan, settlement = _get_result_share(token, db)
     creator = share.user_id == plan.creator_id
+    display_metric = share.display_mode == "metric"
     payload = {
         "status": "completed",
         "achieved": True,
-        "weight_loss": settlement.creator_weight_loss if creator else settlement.participant_weight_loss,
+        "weight_loss": (settlement.creator_weight_loss if creator else settlement.participant_weight_loss)
+        if display_metric else None,
+        "display_mode": share.display_mode,
         "completed_at": settlement.settlement_date,
         "duration_days": max(1, (plan.end_date - plan.start_date).days),
         "support_count": _support_count(token, db),
@@ -216,25 +231,41 @@ def get_result_share_landing(token: str, db: Session = Depends(get_db)):
     share, plan, settlement = _get_result_share(token, db)
     creator = share.user_id == plan.creator_id
     loss = settlement.creator_weight_loss if creator else settlement.participant_weight_loss
+    display_metric = share.display_mode == "metric"
     support_count = _support_count(token, db)
     landing_url = f"{settings.PUBLIC_API_URL.rstrip('/')}/api/growth/result-shares/{token}/landing"
     image_url = f"{settings.PUBLIC_API_URL.rstrip('/')}/api/growth/result-shares/{token}/og-image.svg"
     duration_days = max(1, (plan.end_date - plan.start_date).days)
+    result_text = f"减重 {loss:.1f} kg" if display_metric else "目标已完成"
+    meta_description = (
+        f"我完成了一次真实的减重承诺，减重 {loss:.1f} kg，周期 {duration_days} 天。"
+        if display_metric else f"我完成了一次真实的减重承诺，周期 {duration_days} 天。"
+    )
+    og_description = (
+        f"已完成减重 {loss:.1f} kg · 挑战周期 {duration_days} 天"
+        if display_metric else f"目标已完成 · 挑战周期 {duration_days} 天"
+    )
     html = f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'>
-<meta name='description' content='我完成了一次真实的减重承诺，减重 {loss:.1f} kg，周期 {duration_days} 天。'>
+ <meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'>
+ <meta name='description' content='{meta_description}'>
 <link rel='canonical' href='{landing_url}'><meta property='og:type' content='article'>
-<meta property='og:site_name' content='Weight Bet'><meta property='og:title' content='我完成了这场减重目标'>
-<meta property='og:description' content='已完成减重 {loss:.1f} kg · 挑战周期 {duration_days} 天'>
+ <meta property='og:site_name' content='Weight Bet'><meta property='og:title' content='我完成了这场减重目标'>
+ <meta property='og:description' content='{og_description}'>
 <meta property='og:url' content='{landing_url}'><meta property='og:image' content='{image_url}'>
-<meta name='twitter:card' content='summary_large_image'><meta name='twitter:title' content='我完成了这场减重目标'>
-<meta name='twitter:description' content='已完成减重 {loss:.1f} kg · 挑战周期 {duration_days} 天'>
+ <meta name='twitter:card' content='summary_large_image'><meta name='twitter:title' content='我完成了这场减重目标'>
+ <meta name='twitter:description' content='{og_description}'>
 <meta name='twitter:image' content='{image_url}'><title>我完成了这场减重目标｜Weight Bet</title></head>
 <style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:10vh auto;padding:32px 24px}}.card{{background:#fff;border-radius:24px;padding:30px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;margin:12px 0}}p{{line-height:1.7;color:#66736d}}.result{{font-size:42px;font-weight:750;color:#c96f4a;margin:24px 0 4px}}.sub{{font-size:14px;color:#66736d}}.support-count{{margin-top:18px;padding:10px 12px;border-radius:12px;background:#f4f7f2;color:#39705d;font-size:13px}}.actions{{display:flex;gap:10px;margin-top:24px}}button,a{{flex:1;text-align:center;padding:14px;border-radius:14px;font:inherit;cursor:pointer}}button{{border:1px solid #d9dfda;background:#fff;color:#24302b}}a{{background:#24302b;color:#fff;text-decoration:none}}#support-status{{display:block;min-height:20px;margin-top:10px;color:#66736d;font-size:13px}}</style>
 <main><section class='card'><div class='eyebrow'>WEIGHT BET / RESULT</div><h1>我完成了这场减重目标</h1><div class='result'>减重 {loss:.1f} kg</div><div class='sub'>已完成 · 结算已验证 · 挑战周期 {duration_days} 天</div><p>这张成果卡基于 Weight Bet 结算记录生成，记录的是一次真实完成的承诺。你也可以从一个适合自己的小目标开始。</p><p class='privacy'>提示：任何拿到此链接的人都可以查看这张成果卡；你可以随时在计划详情中关闭分享。</p><div class='support-count' id='support-count'>已有 {support_count} 人为这次完成加油</div><div class='actions'><button id='support' type='button'>👏 为他加油</button><button id='share-result' type='button'>↗ 分享成果</button><a id='create-goal' href='/api/growth/result-shares/{token}/cta'>创建我的第一个目标</a></div><span id='support-status' aria-live='polite'></span></section></main><script>const anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||(crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);const query=new URLSearchParams(window.location.search);const attributionSource=(query.get('utm_source')||'web_landing').slice(0,50);const attributionCampaign=(query.get('utm_campaign')||'').slice(0,100);const shareUrlObject=new URL(window.location.href);shareUrlObject.searchParams.set('utm_source','web_result_share');shareUrlObject.searchParams.set('utm_campaign','achievement_result');const shareUrl=shareUrlObject.toString();const trackPublicEvent=(eventName)=>fetch('/api/growth/public-events',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{event_name:eventName,referral_code:'{token}',anonymous_id:anonymousId,source:attributionSource,campaign:attributionCampaign||undefined}})}}).catch(()=>{{}});trackPublicEvent('landing_viewed');
 document.getElementById('create-goal').addEventListener('click',function(event){{event.preventDefault();const targetUrl=new URL(this.href,window.location.href);if(attributionSource)targetUrl.searchParams.set('utm_source',attributionSource);if(attributionCampaign)targetUrl.searchParams.set('utm_campaign',attributionCampaign);trackPublicEvent('cta_clicked').finally(()=>{{window.location.href=targetUrl.toString();}});}});
  document.getElementById('share-result').addEventListener('click',async function(){{const button=this;button.disabled=true;try{{if(navigator.share){{await navigator.share({{title:'我完成了这场减重目标',text:'我完成了一次真实的减重承诺，来看看我的成果。',url:shareUrl}});await fetch('/api/growth/result-shares/{token}/share-clicked',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{anonymous_id:anonymousId,source:attributionSource}})}});document.getElementById('support-status').textContent='成果链接已准备好分享';}}else if(navigator.clipboard){{await navigator.clipboard.writeText(shareUrl);await fetch('/api/growth/result-shares/{token}/share-clicked',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{anonymous_id:anonymousId,source:attributionSource}})}});document.getElementById('support-status').textContent='成果链接已复制，可以发给朋友';}}else{{throw new Error();}}}}catch(error){{if(error.name!=='AbortError')document.getElementById('support-status').textContent='暂时无法分享，请复制浏览器地址';}}finally{{button.disabled=false;}}}});
 document.getElementById('support').addEventListener('click',async function(){{const button=this;button.disabled=true;try{{const response=await fetch('/api/growth/result-shares/{token}/support',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{reaction:'clap',anonymous_id:anonymousId}})}});if(!response.ok)throw new Error();const payload=await response.json();document.getElementById('support-status').textContent='已送出鼓励';document.getElementById('support-count').textContent='已有 '+payload.support_count+' 人为这次完成加油';button.textContent='👏 已加油';}}catch(error){{button.disabled=false;document.getElementById('support-status').textContent='暂时无法送出，请稍后再试';}}}});</script></html>"""
+    if not display_metric:
+        html = html.replace(f"减重 {loss:.1f} kg", result_text)
+        html = html.replace(
+            "提示：任何拿到此链接的人都可以查看这张成果卡；你可以随时在计划详情中关闭分享。",
+            "提示：任何拿到此链接的人都可以查看这张成果卡；分享者可以选择只展示完成状态。",
+        )
     return HTMLResponse(content=html, headers={
         "Cache-Control": "private, no-store, max-age=0",
         "X-Robots-Tag": "noindex, nofollow, noarchive",
@@ -288,11 +319,12 @@ def get_result_share_og_image(token: str, db: Session = Depends(get_db)):
     creator = share.user_id == plan.creator_id
     loss = settlement.creator_weight_loss if creator else settlement.participant_weight_loss
     duration_days = max(1, (plan.end_date - plan.start_date).days)
+    result_text = f"减重 {loss:.1f} kg" if share.display_mode == "metric" else "目标已完成"
     svg = f"""<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='630' viewBox='0 0 1200 630'>
 <rect width='1200' height='630' fill='#f7f4ef'/><rect x='72' y='64' width='1056' height='502' rx='36' fill='#ffffff'/>
 <text x='132' y='156' fill='#c96f4a' font-family='Arial,sans-serif' font-size='26' font-weight='700' letter-spacing='5'>WEIGHT BET / RESULT</text>
 <text x='132' y='260' fill='#24302b' font-family='Arial,sans-serif' font-size='56' font-weight='700'>我完成了这场减重目标</text>
-<text x='132' y='388' fill='#c96f4a' font-family='Arial,sans-serif' font-size='78' font-weight='700'>减重 {loss:.1f} kg</text>
+ <text x='132' y='388' fill='#c96f4a' font-family='Arial,sans-serif' font-size='78' font-weight='700'>{result_text}</text>
 <text x='132' y='454' fill='#66736d' font-family='Arial,sans-serif' font-size='28'>已完成 · 挑战周期 {duration_days} 天</text>
 </svg>"""
     return Response(

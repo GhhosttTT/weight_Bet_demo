@@ -151,8 +151,8 @@ class BettingPlanRepository @Inject constructor(
         return safeApiCall { apiService.confirmPlan(planId) }
     }
 
-    suspend fun createResultShare(planId: String): NetworkResult<ResultShareResponse> {
-        return safeApiCall { apiService.createResultShare(planId) }
+    suspend fun createResultShare(planId: String, displayMode: String): NetworkResult<ResultShareResponse> {
+        return safeApiCall { apiService.createResultShare(planId, ResultShareRequest(displayMode)) }
     }
 
     suspend fun revokeResultShare(planId: String): NetworkResult<Unit> {

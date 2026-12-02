@@ -35,8 +35,9 @@ def create_plan(
     - **description**: 计划描述 (可选)
     - **invitee_id**: 邀请对象 ID (可选)
     """
+    # “首个计划”只代表用户主动创建的第一份计划；参与别人的计划不能提前消耗该增长阶段。
     had_plan = db.query(BettingPlan.id).filter(
-        (BettingPlan.creator_id == current_user_id) | (BettingPlan.participant_id == current_user_id)
+        BettingPlan.creator_id == current_user_id
     ).first() is not None
     plan = BettingPlanService.create_plan(db, current_user_id, request)
     if not had_plan:
@@ -44,7 +45,8 @@ def create_plan(
         db.add(GrowthEvent(
             id=str(uuid.uuid4()), user_id=current_user_id,
             event_name="first_plan_created",
-            referral_code=(request.referral_code if request.referral_code else getattr(user, "growth_referral_code", None)),
+            # 注册时已验证的成果令牌是唯一归因来源，不能由创建计划请求覆盖。
+            referral_code=getattr(user, "growth_referral_code", None),
             event_metadata={"plan_id": plan.id},
         ))
         db.commit()

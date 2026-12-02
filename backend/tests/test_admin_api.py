@@ -20,6 +20,7 @@ from app.models import (
 )
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 from app.services.notification_service import NotificationService
+from app.services.betting_plan_service import BettingPlanService
 
 
 engine = create_engine(
@@ -439,6 +440,47 @@ def test_admin_can_filter_growth_event_samples(admin_context):
     assert response.status_code == 200
     assert response.json()[0]["anonymous_id"] == "sample-visitor"
     assert response.json()[0]["metadata"] == {"screen": "register"}
+
+
+def test_first_plan_growth_event_ignores_participation_and_request_referral(admin_context, monkeypatch):
+    client = admin_context["client"]
+    db = Session()
+    db.add(BettingPlan(
+        id="participation-only-plan", creator_id="admin-user", participant_id="member-user",
+        status=PlanStatus.ACTIVE, bet_amount=20,
+        start_date=datetime.utcnow(), end_date=datetime.utcnow() + timedelta(days=30),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+    ))
+    db.commit()
+    db.close()
+
+    def fake_create(db, creator_id, request):
+        plan = BettingPlan(
+            id=str(uuid.uuid4()), creator_id=creator_id, status=PlanStatus.PENDING, bet_amount=request.bet_amount,
+            start_date=request.start_date, end_date=request.end_date, description=request.description,
+            creator_initial_weight=request.initial_weight, creator_target_weight=request.target_weight,
+            creator_target_weight_loss=request.initial_weight - request.target_weight,
+        )
+        db.add(plan)
+        db.flush()
+        return plan
+
+    monkeypatch.setattr(BettingPlanService, "create_plan", staticmethod(fake_create))
+    response = client.post(
+        "/api/betting-plans",
+        headers=admin_context["member"],
+        json={
+            "bet_amount": 20, "start_date": "2026-12-03T00:00:00", "end_date": "2026-12-20T00:00:00",
+            "initial_weight": 80, "target_weight": 75, "referral_code": "forged-token",
+        },
+    )
+    assert response.status_code == 201
+    db = Session()
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "first_plan_created", GrowthEvent.user_id == "member-user"
+    ).one()
+    assert event.referral_code is None
+    db.close()
 
 
 def test_register_started_accepts_active_result_share_referral(admin_context):

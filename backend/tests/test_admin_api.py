@@ -425,6 +425,7 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
         GrowthEvent.anonymous_id == "anon-1",
     ).one()
     assert public_event.referral_code is None
+    assert public_event.campaign == "winter-challenge"
     db.close()
 
 

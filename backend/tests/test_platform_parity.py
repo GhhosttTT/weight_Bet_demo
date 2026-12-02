@@ -171,6 +171,15 @@ def test_create_plan_invitation_flow_matches_ios_pre_create_sequence():
     assert "showInvitePage" in ios_create
 
 
+def test_result_share_privacy_choices_use_matching_copy_on_mobile_platforms():
+    android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/plan/PlanDetailActivity.kt").read_text(encoding="utf-8")
+    ios = (ROOT / "ios/WeightLossBetting/UI/Plans/PlanDetailViewController.swift").read_text(encoding="utf-8")
+
+    for source in (android, ios):
+        assert "展示具体减重数值" in source
+        assert "仅展示完成状态" in source
+
+
 def test_ios_network_logging_does_not_emit_urls_or_response_bodies():
     source = "\n".join(path.read_text(encoding="utf-8") for path in IOS_NETWORK_FILES)
 

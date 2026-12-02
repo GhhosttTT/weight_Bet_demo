@@ -702,7 +702,7 @@ class PlanDetailViewController: UIViewController {
             preferredStyle: .alert
         )
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "展示具体数值", style: .default) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: "展示具体减重数值", style: .default) { [weak self] _ in
             self?.createAndPresentResultShare(planId: planId, displayMode: "metric")
         })
         alert.addAction(UIAlertAction(title: "仅展示完成状态", style: .default) { [weak self] _ in

@@ -70,6 +70,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         if let urlContext = connectionOptions.urlContexts.first {
             handleIncomingURL(urlContext.url)
+            presentHandoffRegistrationIfNeeded()
         }
         
         print("✅ Scene setup completed")
@@ -141,6 +142,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let url = URLContexts.first?.url else { return }
         if !GIDSignIn.sharedInstance.handle(url) {
             handleIncomingURL(url)
+            presentHandoffRegistrationIfNeeded()
         }
     }
 
@@ -148,6 +150,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard userActivity.activityType == NSUserActivityTypeBrowsingWeb,
               let url = userActivity.webpageURL else { return }
         handleIncomingURL(url)
+        presentHandoffRegistrationIfNeeded()
+    }
+
+    private func presentHandoffRegistrationIfNeeded() {
+        guard UserDefaults.standard.string(forKey: "growth_handoff_code") != nil,
+              let window else { return }
+        if let navigationController = window.rootViewController as? UINavigationController,
+           navigationController.viewControllers.first is RegisterViewController {
+            return
+        }
+        DispatchQueue.main.async {
+            window.rootViewController = UINavigationController(rootViewController: RegisterViewController())
+        }
     }
 
     private func handleIncomingURL(_ url: URL) {

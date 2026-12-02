@@ -25,6 +25,11 @@ ALLOWED_EVENTS = {
     "register_completed", "plan_created", "first_plan_created", "first_check_in", "first_charge",
     "invite_sent", "invite_accepted", "first_plan_joined",
 }
+PUBLIC_EVENTS = {"landing_viewed", "cta_clicked", "register_started"}
+SERVER_OWNED_EVENTS = {
+    "achievement_shared", "share_clicked", "support_clicked", "register_completed",
+    "first_charge", "first_plan_created", "first_plan_joined", "first_check_in",
+}
 
 
 class GrowthEventRequest(BaseModel):
@@ -67,6 +72,8 @@ def record_event(
     db: Session = Depends(get_db),
     user_id: str = Depends(get_current_user_id),
 ):
+    if request.event_name in SERVER_OWNED_EVENTS:
+        raise HTTPException(status_code=403, detail="该增长事件只能由服务端业务流程记录")
     payload = request.model_dump()
     event = GrowthEvent(id=str(uuid4()), user_id=user_id, event_metadata=payload.pop("metadata"), **payload)
     db.add(event)
@@ -77,6 +84,8 @@ def record_event(
 @router.post("/public-events")
 def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_db)):
     """记录未登录用户的分享页访问；只允许匿名归因字段，不接受用户身份。"""
+    if request.event_name not in PUBLIC_EVENTS:
+        raise HTTPException(status_code=403, detail="该公开增长事件只能通过专用接口记录")
     payload = request.model_dump()
     if payload.get("referral_code"):
         active_share = db.query(AchievementShare).filter(

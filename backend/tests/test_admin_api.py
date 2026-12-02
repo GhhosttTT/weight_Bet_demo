@@ -405,7 +405,7 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     response = client.post(
         "/api/growth/public-events",
         json={
-            "event_name": "share_clicked",
+            "event_name": "landing_viewed",
             "source": "wechat",
             "campaign": "winter-challenge",
             "anonymous_id": "anon-1",
@@ -418,14 +418,31 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
         headers=admin_context["admin"],
     )
     assert summary.status_code == 200
-    assert {"event_name": "share_clicked", "source": "wechat", "count": 1} in summary.json()["events"]
+    assert {"event_name": "landing_viewed", "source": "wechat", "count": 1} in summary.json()["events"]
     db = Session()
     public_event = db.query(GrowthEvent).filter(
-        GrowthEvent.event_name == "share_clicked",
+        GrowthEvent.event_name == "landing_viewed",
         GrowthEvent.anonymous_id == "anon-1",
     ).one()
     assert public_event.referral_code is None
     db.close()
+
+
+def test_growth_event_endpoints_reject_client_owned_business_events(admin_context):
+    client = admin_context["client"]
+    assert client.post(
+        "/api/growth/events",
+        headers=admin_context["member"],
+        json={"event_name": "first_charge"},
+    ).status_code == 403
+    assert client.post(
+        "/api/growth/public-events",
+        json={
+            "event_name": "support_clicked",
+            "referral_code": "not-a-real-share",
+            "anonymous_id": "visitor-1234",
+        },
+    ).status_code == 403
 
 
 def test_admin_can_filter_growth_event_samples(admin_context):

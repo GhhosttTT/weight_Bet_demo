@@ -33,7 +33,7 @@ python scripts/create_admin.py user@example.com
 
 订单中心使用 `/api/admin/orders`，每条记录对应一条不可删除的 `transactions` 流水。支持 `type`、`status`、`stage`、`user_id`、`external_id`、`limit` 和 `offset` 筛选；`stage` 可定位 `transfer_pending`、`payout_pending`、`awaiting_webhook`、`completed` 和 `failed`。充值、提现等外部支付订单会同时保留 Stripe PaymentIntent/Transfer 标识和幂等键，便于对账与追溯。
 
-增长漏斗使用 `/api/admin/growth/funnel`，页面分成两套口径：`share_funnel` 按成果令牌统计成果卡生成、系统分享、成果页访问、鼓励、CTA 和打开注册表单；`user_funnel` 按被归因用户统计完成注册、首次充值、首次创建计划、首次参与计划和首次打卡；`cohort_funnel` 固定统计本周期内通过成果分享注册的同一批用户，后续事件必须发生在注册之后。`cross_funnel.registered_users_per_share` 用于观察每个成果分享带来的平均注册用户数。增长页面同时展示 `/api/admin/growth/funnel/by-source` 的渠道质量拆分，按 `source` 和 `campaign` 对比注册后的首充、首个计划和首次打卡。旧版 `stages` 和 `conversion_rates` 字段保留兼容性，新增字段用于正式分析。
+增长漏斗使用 `/api/admin/growth/funnel`，页面分成两套口径：`share_funnel` 按成果令牌统计成果卡生成、系统分享、成果页访问、鼓励、CTA 和打开注册表单；`user_funnel` 按被归因用户统计完成注册、首次充值、首次创建计划、首次参与计划和首次打卡；`cohort_funnel` 固定统计本周期内通过成果分享注册的同一批用户，后续事件必须发生在注册之后。`cross_funnel.registered_users_per_share` 用于观察每个成果分享带来的平均注册用户数。增长页面同时展示 `/api/admin/growth/funnel/by-source` 的渠道质量拆分，以及 `/api/admin/growth/funnel/by-share` 的成果分享质量拆分，分别按 `source + campaign` 和具体成果令牌对比注册后的首充、首个计划和首次打卡。旧版 `stages` 和 `conversion_rates` 字段保留兼容性，新增字段用于正式分析。
 
 一次性增长事件带有数据库唯一幂等键，覆盖注册、首充、首次创建/参与计划和首次打卡；公开支持动作必须携带匿名访客标识。成果页和 OG 图片默认 `noindex`、禁止归档并使用 `no-store` 缓存策略，用户可以在计划详情中撤销成果链接。
 

@@ -321,6 +321,58 @@ def growth_funnel_by_source(
     return {"days": days, "rows": rows}
 
 
+@router.get("/growth/funnel/by-share")
+def growth_funnel_by_share(
+    days: int = Query(30, ge=1, le=365),
+    limit: int = Query(100, ge=1, le=200),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """按具体成果分享令牌展示增长阶段，支持运营定位高转化成果。"""
+    since = datetime.utcnow() - timedelta(days=days)
+    tokens = [row[0] for row in db.query(GrowthEvent.referral_code).filter(
+        GrowthEvent.event_name == "achievement_shared",
+        GrowthEvent.referral_code.isnot(None),
+        GrowthEvent.created_at >= since,
+    ).distinct().order_by(GrowthEvent.referral_code).limit(limit).all()]
+    rows = []
+    for token in tokens:
+        first_event = db.query(GrowthEvent).filter(
+            GrowthEvent.event_name == "achievement_shared",
+            GrowthEvent.referral_code == token,
+        ).order_by(GrowthEvent.created_at.asc()).first()
+        def count_distinct(event_name: str, column) -> int:
+            return db.query(func.count(func.distinct(column))).filter(
+                GrowthEvent.event_name == event_name,
+                GrowthEvent.referral_code == token,
+                GrowthEvent.created_at >= since,
+                column.isnot(None),
+            ).scalar() or 0
+
+        stages = {
+            "share_clicked": count_distinct("share_clicked", GrowthEvent.anonymous_id),
+            "landing_viewed": count_distinct("landing_viewed", GrowthEvent.anonymous_id),
+            "cta_clicked": count_distinct("cta_clicked", GrowthEvent.anonymous_id),
+            "register_completed": count_distinct("register_completed", GrowthEvent.user_id),
+            "first_charge": count_distinct("first_charge", GrowthEvent.user_id),
+            "first_plan_created": count_distinct("first_plan_created", GrowthEvent.user_id),
+            "first_check_in": count_distinct("first_check_in", GrowthEvent.user_id),
+        }
+        anchor = stages["register_completed"]
+        rows.append({
+            "referral_code": token,
+            "source": first_event.source if first_event else None,
+            "campaign": first_event.campaign if first_event and first_event.campaign else "unknown",
+            "created_at": first_event.created_at if first_event else None,
+            "stages": stages,
+            "registered_to_charge_rate": round(stages["first_charge"] * 100 / anchor, 1) if anchor else 0.0,
+            "registered_to_plan_rate": round(stages["first_plan_created"] * 100 / anchor, 1) if anchor else 0.0,
+            "registered_to_check_in_rate": round(stages["first_check_in"] * 100 / anchor, 1) if anchor else 0.0,
+        })
+    rows.sort(key=lambda item: (item["stages"]["register_completed"], item["stages"]["landing_viewed"]), reverse=True)
+    return {"days": days, "rows": rows}
+
+
 @router.get("/users", response_model=List[AdminUserRow])
 def list_users(
     q: Optional[str] = Query(None, max_length=100),

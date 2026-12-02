@@ -648,6 +648,36 @@ def test_growth_funnel_can_be_broken_down_by_source_and_campaign(admin_context):
     assert row["stages"]["register_completed"] == 1
 
 
+def test_growth_funnel_can_be_broken_down_by_result_share(admin_context):
+    db = Session()
+    now = datetime.utcnow()
+    db.add_all([
+        GrowthEvent(
+            id="share-detail-created", event_name="achievement_shared", source="ios_share",
+            campaign="achievement_result", referral_code="detail-token",
+            event_metadata={}, created_at=now,
+        ),
+        GrowthEvent(
+            id="share-detail-landing", event_name="landing_viewed", referral_code="detail-token",
+            anonymous_id="visitor-detail", event_metadata={}, created_at=now,
+        ),
+        GrowthEvent(
+            id="share-detail-register", event_name="register_completed", referral_code="detail-token",
+            user_id="member-user", event_metadata={}, created_at=now,
+        ),
+    ])
+    db.commit()
+    response = admin_context["client"].get(
+        "/api/admin/growth/funnel/by-share?days=30",
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 200
+    row = next(item for item in response.json()["rows"] if item["referral_code"] == "detail-token")
+    assert row["stages"]["landing_viewed"] == 1
+    assert row["stages"]["register_completed"] == 1
+    assert row["source"] == "ios_share"
+
+
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
     plan_id = str(uuid.uuid4())
     db = Session()

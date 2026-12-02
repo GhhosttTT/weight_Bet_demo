@@ -82,6 +82,14 @@ def test_web_handoff_fallback_continues_into_first_plan_creation():
     assert "创建我的目标" in create_plan.text
 
 
+def test_web_register_fallback_supports_existing_account_login():
+    response = TestClient(app).get("/register?ref=existing-account-token")
+    assert response.status_code == 200
+    assert "已有账号？登录后继续" in response.text
+    assert "/api/auth/login" in response.text
+    assert "/api/auth/handoff" in response.text
+
+
 def test_web_invitation_handoff_has_acceptance_form():
     code = "handoff-code-abcdefghijklmnopqrstuvwxyz-123456"
     response = TestClient(app).get(f"/accept-invite?handoff={code}")

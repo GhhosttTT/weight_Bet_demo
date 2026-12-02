@@ -439,11 +439,12 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
 
 def test_growth_event_endpoints_reject_client_owned_business_events(admin_context):
     client = admin_context["client"]
-    assert client.post(
-        "/api/growth/events",
-        headers=admin_context["member"],
-        json={"event_name": "first_charge"},
-    ).status_code == 403
+    for event_name in ("first_charge", "invite_sent", "invite_accepted", "first_plan_joined"):
+        assert client.post(
+            "/api/growth/events",
+            headers=admin_context["member"],
+            json={"event_name": event_name},
+        ).status_code == 403
     assert client.post(
         "/api/growth/public-events",
         json={

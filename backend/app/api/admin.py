@@ -325,6 +325,7 @@ def growth_funnel_by_source(
 def growth_funnel_by_share(
     days: int = Query(30, ge=1, le=365),
     limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     _: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
@@ -334,7 +335,7 @@ def growth_funnel_by_share(
         GrowthEvent.event_name == "achievement_shared",
         GrowthEvent.referral_code.isnot(None),
         GrowthEvent.created_at >= since,
-    ).distinct().order_by(GrowthEvent.referral_code).limit(limit).all()]
+    ).group_by(GrowthEvent.referral_code).order_by(func.max(GrowthEvent.created_at).desc()).offset(offset).limit(limit).all()]
     rows = []
     for token in tokens:
         first_event = db.query(GrowthEvent).filter(
@@ -370,7 +371,7 @@ def growth_funnel_by_share(
             "registered_to_check_in_rate": round(stages["first_check_in"] * 100 / anchor, 1) if anchor else 0.0,
         })
     rows.sort(key=lambda item: (item["stages"]["register_completed"], item["stages"]["landing_viewed"]), reverse=True)
-    return {"days": days, "rows": rows}
+    return {"days": days, "offset": offset, "limit": limit, "rows": rows}
 
 
 @router.get("/users", response_model=List[AdminUserRow])

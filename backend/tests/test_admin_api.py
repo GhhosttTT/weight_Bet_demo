@@ -676,6 +676,12 @@ def test_growth_funnel_can_be_broken_down_by_result_share(admin_context):
     assert row["stages"]["landing_viewed"] == 1
     assert row["stages"]["register_completed"] == 1
     assert row["source"] == "ios_share"
+    paged = admin_context["client"].get(
+        "/api/admin/growth/funnel/by-share?days=30&limit=1&offset=1",
+        headers=admin_context["admin"],
+    )
+    assert paged.status_code == 200
+    assert paged.json()["offset"] == 1
 
 
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):

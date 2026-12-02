@@ -336,29 +336,36 @@ def growth_funnel_by_share(
         GrowthEvent.referral_code.isnot(None),
         GrowthEvent.created_at >= since,
     ).group_by(GrowthEvent.referral_code).order_by(func.max(GrowthEvent.created_at).desc()).offset(offset).limit(limit).all()]
+    if not tokens:
+        return {"days": days, "offset": offset, "limit": limit, "rows": []}
+    token_set = set(tokens)
+    shared_events = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "achievement_shared",
+        GrowthEvent.referral_code.in_(token_set),
+    ).order_by(GrowthEvent.created_at.asc()).all()
+    first_events = {}
+    for event in shared_events:
+        first_events.setdefault(event.referral_code, event)
+    funnel_events = db.query(GrowthEvent).filter(
+        GrowthEvent.referral_code.in_(token_set),
+        GrowthEvent.created_at >= since,
+        GrowthEvent.event_name.in_([
+            "share_clicked", "landing_viewed", "cta_clicked", "register_completed",
+            "first_charge", "first_plan_created", "first_check_in",
+        ]),
+    ).all()
+    dimensions = {token: {name: set() for name in (
+        "share_clicked", "landing_viewed", "cta_clicked", "register_completed",
+        "first_charge", "first_plan_created", "first_check_in",
+    )} for token in token_set}
+    for event in funnel_events:
+        identity = event.anonymous_id if event.event_name in {"share_clicked", "landing_viewed", "cta_clicked"} else event.user_id
+        if identity:
+            dimensions[event.referral_code][event.event_name].add(identity)
     rows = []
     for token in tokens:
-        first_event = db.query(GrowthEvent).filter(
-            GrowthEvent.event_name == "achievement_shared",
-            GrowthEvent.referral_code == token,
-        ).order_by(GrowthEvent.created_at.asc()).first()
-        def count_distinct(event_name: str, column) -> int:
-            return db.query(func.count(func.distinct(column))).filter(
-                GrowthEvent.event_name == event_name,
-                GrowthEvent.referral_code == token,
-                GrowthEvent.created_at >= since,
-                column.isnot(None),
-            ).scalar() or 0
-
-        stages = {
-            "share_clicked": count_distinct("share_clicked", GrowthEvent.anonymous_id),
-            "landing_viewed": count_distinct("landing_viewed", GrowthEvent.anonymous_id),
-            "cta_clicked": count_distinct("cta_clicked", GrowthEvent.anonymous_id),
-            "register_completed": count_distinct("register_completed", GrowthEvent.user_id),
-            "first_charge": count_distinct("first_charge", GrowthEvent.user_id),
-            "first_plan_created": count_distinct("first_plan_created", GrowthEvent.user_id),
-            "first_check_in": count_distinct("first_check_in", GrowthEvent.user_id),
-        }
+        first_event = first_events.get(token)
+        stages = {name: len(values) for name, values in dimensions[token].items()}
         anchor = stages["register_completed"]
         rows.append({
             "referral_code": token,

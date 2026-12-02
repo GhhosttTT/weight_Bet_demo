@@ -78,14 +78,15 @@ class AuthRepository @Inject constructor(
         return result
     }
 
-    suspend fun recordRegisterStarted(referralCode: String, anonymousId: String): NetworkResult<Map<String, String>> {
+    suspend fun recordRegisterStarted(referralCode: String, anonymousId: String, growthSource: String = "android_register", growthCampaign: String? = null): NetworkResult<Map<String, String>> {
         return safeApiCall {
             apiService.recordPublicGrowthEvent(
                 mapOf(
                     "event_name" to "register_started",
                     "referral_code" to referralCode,
                     "anonymous_id" to anonymousId,
-                    "source" to "android_register",
+                    "source" to growthSource,
+                    "campaign" to (growthCampaign ?: ""),
                 )
             )
         }

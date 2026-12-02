@@ -115,7 +115,12 @@ class RegisterViewController: UIViewController {
             let key = "growth_anonymous_id"
             let anonymousId = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
             UserDefaults.standard.set(anonymousId, forKey: key)
-            APIService.shared.recordRegisterStarted(referralCode: referralCode, anonymousId: anonymousId)
+            APIService.shared.recordRegisterStarted(
+                referralCode: referralCode,
+                anonymousId: anonymousId,
+                source: UserDefaults.standard.string(forKey: "growth_source") ?? "ios_register",
+                campaign: UserDefaults.standard.string(forKey: "growth_campaign")
+            )
         }
     }
     

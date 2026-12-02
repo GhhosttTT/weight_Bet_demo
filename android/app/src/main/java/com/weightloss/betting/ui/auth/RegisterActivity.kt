@@ -41,7 +41,7 @@ class RegisterActivity : BaseActivity() {
         referralCode?.let { code ->
             val anonymousId = getPreferences(MODE_PRIVATE).getString("growth_anonymous_id", null)
                 ?: UUID.randomUUID().toString().also { getPreferences(MODE_PRIVATE).edit().putString("growth_anonymous_id", it).apply() }
-            viewModel.recordRegisterStarted(code, anonymousId)
+            viewModel.recordRegisterStarted(code, anonymousId, growthSource ?: "android_register", growthCampaign)
         }
         
         setupViews()

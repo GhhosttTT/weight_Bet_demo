@@ -1084,6 +1084,18 @@ def test_registration_success_continues_to_create_plan_on_both_platforms():
     assert "CreatePlanViewController()" in ios_register
 
 
+def test_native_register_started_preserves_growth_campaign():
+    android_repo = (ROOT / "android/app/src/main/java/com/weightloss/betting/data/repository/AuthRepository.kt").read_text(encoding="utf-8")
+    android_activity = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/auth/RegisterActivity.kt").read_text(encoding="utf-8")
+    ios_api = (ROOT / "ios/WeightLossBetting/Data/Network/APIService.swift").read_text(encoding="utf-8")
+    ios_register = (ROOT / "ios/WeightLossBetting/UI/Auth/RegisterViewController.swift").read_text(encoding="utf-8")
+
+    assert "growthCampaign: String? = null" in android_repo
+    assert "growthCampaign)" in android_activity
+    assert 'parameters["campaign"] = campaign' in ios_api
+    assert 'campaign: UserDefaults.standard.string(forKey: "growth_campaign")' in ios_register
+
+
 def test_profile_exposes_the_same_settings_entry_and_hides_legacy_payment_entry():
     android_layout = ANDROID_PROFILE_LAYOUT.read_text(encoding="utf-8")
     android_fragment = ANDROID_PROFILE_FRAGMENT.read_text(encoding="utf-8")

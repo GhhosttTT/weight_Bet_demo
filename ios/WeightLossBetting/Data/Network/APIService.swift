@@ -554,15 +554,17 @@ class APIService {
             .response { _ in }
     }
 
-    func recordRegisterStarted(referralCode: String, anonymousId: String) {
+    func recordRegisterStarted(referralCode: String, anonymousId: String, source: String = "ios_register", campaign: String? = nil) {
+        var parameters: [String: String] = [
+            "event_name": "register_started",
+            "referral_code": referralCode,
+            "anonymous_id": anonymousId,
+            "source": source,
+        ]
+        if let campaign, !campaign.isEmpty { parameters["campaign"] = campaign }
         session.request("\(baseURL)/growth/public-events",
                        method: .post,
-                       parameters: [
-                        "event_name": "register_started",
-                        "referral_code": referralCode,
-                        "anonymous_id": anonymousId,
-                        "source": "ios_register",
-                       ],
+                       parameters: parameters,
                        encoding: JSONEncoding.default)
             .validate()
             .response { _ in }

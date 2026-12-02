@@ -685,6 +685,12 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     cta = client.get(share_url.replace("/landing", "/cta"), follow_redirects=False)
     assert cta.status_code == 307
     assert "ref=" in cta.headers["location"]
+    cta_with_campaign = client.get(
+        share_url.replace("/landing", "/cta") + "?utm_source=wechat&utm_campaign=winter",
+        follow_redirects=False,
+    )
+    assert "utm_source=wechat" in cta_with_campaign.headers["location"]
+    assert "utm_campaign=winter" in cta_with_campaign.headers["location"]
     revoked = client.post(
         share_url.replace("/api/growth/result-shares/", "/api/growth/result-shares/").replace("/landing", "/revoke"),
         headers=admin_context["member"],

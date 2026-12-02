@@ -149,7 +149,30 @@ def growth_funnel(
         round(stages["support_clicked"] * 100 / stages["landing_viewed"], 1)
         if stages["landing_viewed"] else 0.0
     )
-    return {"days": days, "stages": stages, "conversion_rates": conversion_rates}
+    # 只把已经有完整 7 天观察窗口的被推荐用户纳入分母，避免新注册用户被错误算作未留存。
+    retention_cutoff = datetime.utcnow() - timedelta(days=7)
+    first_check_ins = db.query(
+        GrowthEvent.user_id, func.min(GrowthEvent.created_at).label("first_check_in_at")
+    ).filter(
+        GrowthEvent.event_name == "first_check_in",
+        GrowthEvent.created_at >= since,
+        GrowthEvent.created_at <= retention_cutoff,
+        GrowthEvent.referral_code.isnot(None),
+        GrowthEvent.user_id.isnot(None),
+    ).group_by(GrowthEvent.user_id).all()
+    returned_7d = 0
+    for referred_user_id, first_check_in_at in first_check_ins:
+        if db.query(CheckIn.id).filter(
+            CheckIn.user_id == referred_user_id,
+            CheckIn.created_at >= first_check_in_at + timedelta(days=7),
+        ).first():
+            returned_7d += 1
+    retention = {
+        "eligible_7d_users": len(first_check_ins),
+        "returned_7d_users": returned_7d,
+        "rate": round(returned_7d * 100 / len(first_check_ins), 1) if first_check_ins else 0.0,
+    }
+    return {"days": days, "stages": stages, "conversion_rates": conversion_rates, "retention": retention}
 
 
 @router.get("/users", response_model=List[AdminUserRow])

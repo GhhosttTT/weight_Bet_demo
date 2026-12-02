@@ -610,6 +610,11 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     funnel = client.get("/api/admin/growth/funnel?days=30", headers=admin_context["admin"])
     assert funnel.status_code == 200
     assert funnel.json()["stages"]["support_clicked"] == 1
+    assert funnel.json()["retention"] == {
+        "eligible_7d_users": 0,
+        "returned_7d_users": 0,
+        "rate": 0.0,
+    }
     cta = client.get(share_url.replace("/landing", "/cta"), follow_redirects=False)
     assert cta.status_code == 307
     assert "ref=" in cta.headers["location"]

@@ -135,6 +135,7 @@ def growth_funnel(
         "invite_sent": distinct_referred_user_count("invite_sent"),
         "invite_accepted": distinct_referred_user_count("invite_accepted"),
         "first_plan_joined": distinct_referred_user_count("first_plan_joined"),
+        "plan_activated": distinct_referred_user_count("plan_activated"),
         "first_check_in": distinct_referred_user_count("first_check_in"),
     }
     share_funnel_stages = {
@@ -145,7 +146,7 @@ def growth_funnel(
     }
     user_funnel_stages = {
         key: stages[key] for key in (
-            "register_completed", "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "first_check_in",
+            "register_completed", "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "plan_activated", "first_check_in",
         )
     }
 
@@ -160,7 +161,7 @@ def growth_funnel(
     ).group_by(GrowthEvent.user_id).all()
     cohort_registered_at = {user_id: registered_at for user_id, registered_at in cohort_registrations}
     cohort_stages = {"register_completed": len(cohort_registered_at)}
-    for event_name in ("first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "first_check_in"):
+    for event_name in ("first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "plan_activated", "first_check_in"):
         matched_users = set()
         if cohort_registered_at:
             rows = db.query(GrowthEvent.user_id, GrowthEvent.created_at).filter(
@@ -194,7 +195,7 @@ def growth_funnel(
 
     core_funnel = [
         "achievement_shared", "share_clicked", "landing_viewed", "cta_clicked",
-        "register_started", "register_completed", "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "first_check_in",
+        "register_started", "register_completed", "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "plan_activated", "first_check_in",
     ]
     conversion_rates = {}
     for index, stage in enumerate(core_funnel):
@@ -306,6 +307,8 @@ def growth_funnel_by_source(
             "first_plan_created": user_count("first_plan_created"),
             "invite_sent": user_count("invite_sent"),
             "invite_accepted": user_count("invite_accepted"),
+            "first_plan_joined": user_count("first_plan_joined"),
+            "plan_activated": user_count("plan_activated"),
             "first_check_in": user_count("first_check_in"),
         }
         funnel_order = list(stages)
@@ -355,12 +358,12 @@ def growth_funnel_by_share(
         GrowthEvent.created_at >= since,
         GrowthEvent.event_name.in_([
             "share_clicked", "landing_viewed", "cta_clicked", "register_completed",
-            "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "first_check_in",
+            "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "plan_activated", "first_check_in",
         ]),
     ).all()
     dimensions = {token: {name: set() for name in (
         "share_clicked", "landing_viewed", "cta_clicked", "register_completed",
-        "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "first_check_in",
+        "first_charge", "first_plan_created", "invite_sent", "invite_accepted", "first_plan_joined", "plan_activated", "first_check_in",
     )} for token in token_set}
     for event in funnel_events:
         identity = event.anonymous_id if event.event_name in {"share_clicked", "landing_viewed", "cta_clicked"} else event.user_id

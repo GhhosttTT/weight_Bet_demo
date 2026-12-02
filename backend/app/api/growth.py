@@ -25,13 +25,13 @@ router = APIRouter()
 ALLOWED_EVENTS = {
     "achievement_shared", "share_clicked", "landing_viewed", "support_clicked", "cta_clicked", "register_started",
     "register_completed", "plan_created", "first_plan_created", "first_check_in", "first_charge",
-    "invite_sent", "invite_accepted", "first_plan_joined",
+    "invite_sent", "invite_accepted", "first_plan_joined", "plan_activated",
 }
 PUBLIC_EVENTS = {"landing_viewed", "cta_clicked", "register_started"}
 SERVER_OWNED_EVENTS = {
     "achievement_shared", "share_clicked", "support_clicked", "register_completed",
     "first_charge", "first_plan_created", "first_plan_joined", "first_check_in",
-    "invite_sent", "invite_accepted",
+    "invite_sent", "invite_accepted", "plan_activated",
 }
 
 

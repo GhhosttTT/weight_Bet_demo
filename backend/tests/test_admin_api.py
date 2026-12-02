@@ -602,6 +602,25 @@ def test_web_create_plan_email_invitation_records_sent_event(admin_context, monk
     db.close()
 
 
+def test_confirm_plan_records_plan_activation_event(admin_context, monkeypatch):
+    monkeypatch.setattr(
+        BettingPlanService,
+        "confirm_plan",
+        staticmethod(lambda db, plan_id, user_id: {"id": plan_id, "status": "active"}),
+    )
+    db = Session()
+    from app.api.betting_plans import confirm_plan as confirm_plan_route
+    result = confirm_plan_route("activated-plan", "member-user", db)
+    assert result == {"id": "activated-plan", "status": "active"}
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "plan_activated",
+        GrowthEvent.user_id == "member-user",
+        GrowthEvent.idempotency_key == "plan_activated:activated-plan",
+    ).one()
+    assert event.event_metadata == {"plan_id": "activated-plan"}
+    db.close()
+
+
 def test_register_started_accepts_active_result_share_referral(admin_context):
     client = admin_context["client"]
     db = Session()

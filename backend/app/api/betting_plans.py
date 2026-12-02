@@ -172,7 +172,19 @@ def confirm_plan(
     
     只有创建者可以确认，确认后计划正式生效（active）
     """
-    return BettingPlanService.confirm_plan(db, plan_id, current_user_id)
+    plan = BettingPlanService.confirm_plan(db, plan_id, current_user_id)
+    user = db.query(User).filter(User.id == current_user_id).first()
+    add_growth_event_once(
+        db, idempotency_key=f"plan_activated:{plan_id}",
+        id=str(uuid.uuid4()), user_id=current_user_id,
+        event_name="plan_activated",
+        referral_code=getattr(user, "growth_referral_code", None),
+        source=getattr(user, "growth_source", None),
+        campaign=getattr(user, "growth_campaign", None),
+        event_metadata={"plan_id": plan_id},
+    )
+    db.commit()
+    return plan
 
 
 @router.post("/{plan_id}/reject")

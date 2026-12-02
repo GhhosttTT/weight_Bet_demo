@@ -102,6 +102,7 @@ achievement_shared
   → register_completed
   → first_charge
   → first_plan_created 或 first_plan_joined
+  → plan_activated
   → first_check_in
 ```
 

@@ -89,6 +89,20 @@
     if(growthEventSelect){growthEventSelect.insertAdjacentHTML('beforeend','<option value="invite_sent">发出邀请</option><option value="invite_accepted">接受邀请</option><option value="plan_activated">计划已激活</option>')}
     const loadGrowthWithActivationLabels=loadGrowth;
     loadGrowth=async()=>{await loadGrowthWithActivationLabels();document.querySelectorAll('#growth-table td,#growth-events-table td').forEach(cell=>{if(activationGrowthLabels[cell.textContent])cell.textContent=activationGrowthLabels[cell.textContent]})};
+    const invitationButton=document.createElement('button');
+    invitationButton.dataset.view='invitations';invitationButton.textContent='邀请投递';document.querySelector('nav').appendChild(invitationButton);
+    const invitationView=document.createElement('section');
+    invitationView.className='view';invitationView.id='invitations';
+    invitationView.innerHTML="<div class='panel'><div class='panel-head'><div><h3>邀请投递</h3><p>区分邀请记录创建与实际送达，失败项可回到发送方重试</p></div><div class='toolbar'><select id='invitation-delivery'><option value=''>全部投递状态</option><option value='pending_delivery'>待投递</option><option value='sent'>已发送</option><option value='in_app'>应用内</option><option value='failed'>失败</option></select><input id='invitation-email' placeholder='被邀请邮箱' maxlength='255'><button class='primary' id='invitation-refresh'>刷新</button></div></div><div id='invitations-table'></div></div>";
+    document.querySelector('main').appendChild(invitationView);
+    const invitationDeliveryLabels={link_generated:'已生成链接',pending_delivery:'待投递',sent:'已发送',in_app:'应用内',failed:'失败'};
+    const invitationStatusLabels={pending:'待处理',accepted:'已接受',expired:'已过期',cancelled:'已取消'};
+    const invitationTag=(value,labels)=>`<span class='tag ${value==='failed'||value==='expired'?'alert':value==='pending_delivery'||value==='pending'?'warn':''}'>${esc(labels[value]||value||'—')}</span>`;
+    async function loadInvitations(){const delivery=document.getElementById('invitation-delivery').value,email=document.getElementById('invitation-email').value.trim();const query='?delivery_status='+encodeURIComponent(delivery)+'&invitee_email='+encodeURIComponent(email)+'&limit=50&offset=0';const data=await api('/invitations'+query);document.getElementById('invitations-table').innerHTML=table(['邀请邮箱','邀请状态','投递状态','错误','创建时间','最近尝试'],data.map(x=>`<tr><td>${esc(x.invitee_email||'—')}</td><td>${invitationTag(x.status,invitationStatusLabels)}</td><td>${invitationTag(x.delivery_status,invitationDeliveryLabels)}</td><td>${esc(x.delivery_error||'—')}</td><td>${esc((x.created_at||'').slice(0,19))}</td><td>${esc((x.delivery_attempted_at||'—').slice(0,19))}</td></tr>`))}
+    const baseShow=show;
+    show=function(name){if(name!=='invitations'){baseShow(name);return}document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===name));document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===name));document.getElementById('title').textContent='邀请投递';run(loadInvitations)};
+    invitationButton.onclick=()=>show('invitations');
+    document.getElementById('invitation-refresh').onclick=()=>run(loadInvitations);
     if(state.token)boot();
   </script>
 </body></html>

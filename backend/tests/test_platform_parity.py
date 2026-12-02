@@ -1201,6 +1201,14 @@ def test_admin_growth_console_exposes_plan_activation_stage():
     assert "计划已激活" in admin
 
 
+def test_admin_invitation_delivery_console_is_exposed():
+    admin = (ROOT / "backend/admin/index.html").read_text(encoding="utf-8")
+    assert "邀请投递" in admin
+    assert "api('/invitations'+query)" in admin
+    assert "delivery_error" in admin
+    assert "pending_delivery" in admin
+
+
 def test_native_result_share_tracks_only_completed_share_action():
     android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/plan/PlanDetailActivity.kt").read_text(encoding="utf-8")
     ios = (ROOT / "ios/WeightLossBetting/UI/Plans/PlanDetailViewController.swift").read_text(encoding="utf-8")

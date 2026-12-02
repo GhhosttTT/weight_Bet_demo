@@ -134,6 +134,29 @@ def growth_funnel(
         "first_plan_created": distinct_referred_user_count("first_plan_created"),
         "first_check_in": distinct_referred_user_count("first_check_in"),
     }
+    share_funnel_stages = {
+        key: stages[key] for key in (
+            "achievement_shared", "share_clicked", "landing_viewed", "support_clicked",
+            "cta_clicked", "register_started",
+        )
+    }
+    user_funnel_stages = {
+        key: stages[key] for key in (
+            "register_completed", "first_charge", "first_plan_created", "first_check_in",
+        )
+    }
+
+    def conversion_rates_for(stage_values: dict) -> dict:
+        names = list(stage_values)
+        rates = {}
+        for index, stage in enumerate(names):
+            if index == 0:
+                rates[stage] = 100.0 if stage_values[stage] else 0.0
+                continue
+            previous = stage_values[names[index - 1]]
+            rates[stage] = round(stage_values[stage] * 100 / previous, 1) if previous else 0.0
+        return rates
+
     core_funnel = [
         "achievement_shared", "share_clicked", "landing_viewed", "cta_clicked",
         "register_started", "register_completed", "first_charge", "first_plan_created", "first_check_in",
@@ -172,7 +195,28 @@ def growth_funnel(
         "returned_7d_users": returned_7d,
         "rate": round(returned_7d * 100 / len(first_check_ins), 1) if first_check_ins else 0.0,
     }
-    return {"days": days, "stages": stages, "conversion_rates": conversion_rates, "retention": retention}
+    registered_users = user_funnel_stages["register_completed"]
+    shared_results = share_funnel_stages["achievement_shared"]
+    return {
+        "days": days,
+        # stages/conversion_rates 保留兼容性；新增两个明确口径的漏斗，避免把分享码和用户混为同一分母。
+        "stages": stages,
+        "conversion_rates": conversion_rates,
+        "share_funnel": {
+            "unit": "unique_referral_code",
+            "stages": share_funnel_stages,
+            "conversion_rates": conversion_rates_for(share_funnel_stages),
+        },
+        "user_funnel": {
+            "unit": "unique_user_id",
+            "stages": user_funnel_stages,
+            "conversion_rates": conversion_rates_for(user_funnel_stages),
+        },
+        "cross_funnel": {
+            "registered_users_per_share": round(registered_users / shared_results, 2) if shared_results else 0.0,
+        },
+        "retention": retention,
+    }
 
 
 @router.get("/users", response_model=List[AdminUserRow])

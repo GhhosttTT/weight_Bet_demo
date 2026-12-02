@@ -589,6 +589,9 @@ def test_growth_funnel_counts_referred_seven_day_return(admin_context):
         "returned_7d_users": 1,
         "rate": 100.0,
     }
+    assert funnel.json()["share_funnel"]["unit"] == "unique_referral_code"
+    assert funnel.json()["user_funnel"]["unit"] == "unique_user_id"
+    assert funnel.json()["cross_funnel"]["registered_users_per_share"] == 0.0
 
 
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):

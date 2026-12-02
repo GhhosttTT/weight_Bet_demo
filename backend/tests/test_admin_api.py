@@ -245,6 +245,13 @@ def test_admin_sees_retryable_payout_queue(admin_context):
     assert orders.json()[0]["order_id"] == "pending-payout-admin-test"
     assert orders.json()[0]["user_email"] == "member@example.com"
     assert orders.json()[0]["stage"] == "payout_pending"
+    filtered = client.get(
+        "/api/admin/orders?stage=payout_pending",
+        headers=headers,
+    )
+    assert filtered.status_code == 200
+    assert [item["order_id"] for item in filtered.json()] == ["pending-payout-admin-test"]
+    assert client.get("/api/admin/orders?stage=unknown", headers=headers).status_code == 422
 
 
 def test_admin_query_validation_and_missing_resources(admin_context):

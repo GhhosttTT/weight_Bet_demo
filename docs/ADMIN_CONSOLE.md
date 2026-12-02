@@ -31,7 +31,7 @@ python scripts/create_admin.py user@example.com
 
 后台还提供提现异常恢复入口：当 Stripe Transfer 已成功但 Payout 创建中断时，交易会进入“待重试出款”队列，管理员可以在资金页面直接重试或对账；操作会写入审计日志，重复操作具有幂等保护。
 
-订单中心使用 `/api/admin/orders`，每条记录对应一条不可删除的 `transactions` 流水。支持 `type`、`status`、`user_id`、`external_id`、`limit` 和 `offset` 筛选；充值、提现等外部支付订单会同时保留 Stripe PaymentIntent/Transfer 标识和幂等键，便于对账与追溯。
+订单中心使用 `/api/admin/orders`，每条记录对应一条不可删除的 `transactions` 流水。支持 `type`、`status`、`stage`、`user_id`、`external_id`、`limit` 和 `offset` 筛选；`stage` 可定位 `transfer_pending`、`payout_pending`、`awaiting_webhook`、`completed` 和 `failed`。充值、提现等外部支付订单会同时保留 Stripe PaymentIntent/Transfer 标识和幂等键，便于对账与追溯。
 
 增长漏斗使用 `/api/admin/growth/funnel`，页面分成两套口径：`share_funnel` 按成果令牌统计成果卡生成、系统分享、成果页访问、鼓励、CTA 和打开注册表单；`user_funnel` 按被归因用户统计完成注册、首次充值、首次创建计划、首次参与计划和首次打卡；`cohort_funnel` 固定统计本周期内通过成果分享注册的同一批用户，后续事件必须发生在注册之后。`cross_funnel.registered_users_per_share` 用于观察每个成果分享带来的平均注册用户数。旧版 `stages` 和 `conversion_rates` 字段保留兼容性，新增字段用于正式分析。
 

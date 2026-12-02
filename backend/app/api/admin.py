@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -501,6 +501,7 @@ def list_orders(
     order_status: Optional[TransactionStatus] = Query(None, alias="status"),
     user_id: Optional[str] = Query(None, min_length=1, max_length=36),
     external_id: Optional[str] = Query(None, max_length=255),
+    stage: Optional[str] = Query(None, max_length=30),
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
     _: User = Depends(get_current_admin),
@@ -523,6 +524,30 @@ def list_orders(
                 Transaction.id == external_id,
             )
         )
+    if stage:
+        stage_filters = {
+            "transfer_pending": and_(
+                Transaction.type == TransactionType.WITHDRAW,
+                Transaction.status == TransactionStatus.PENDING,
+                Transaction.external_transfer_id.is_(None),
+            ),
+            "payout_pending": and_(
+                Transaction.type == TransactionType.WITHDRAW,
+                Transaction.status == TransactionStatus.PENDING,
+                Transaction.external_transfer_id.isnot(None),
+                Transaction.external_payment_id.is_(None),
+            ),
+            "awaiting_webhook": and_(
+                Transaction.type == TransactionType.WITHDRAW,
+                Transaction.status == TransactionStatus.PENDING,
+                Transaction.external_payment_id.isnot(None),
+            ),
+            "completed": Transaction.status == TransactionStatus.COMPLETED,
+            "failed": Transaction.status == TransactionStatus.FAILED,
+        }
+        if stage not in stage_filters:
+            raise HTTPException(status_code=422, detail="不支持的订单处理阶段")
+        query = query.filter(stage_filters[stage])
     rows = query.order_by(Transaction.created_at.desc()).offset(offset).limit(limit).all()
     def order_stage(item: Transaction) -> str:
         if item.type != TransactionType.WITHDRAW:

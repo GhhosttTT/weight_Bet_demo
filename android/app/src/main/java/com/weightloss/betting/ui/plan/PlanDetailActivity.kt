@@ -33,6 +33,9 @@ class PlanDetailActivity : BaseActivity() {
     private val shareLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            pendingShareToken?.let { viewModel.recordResultShareClick(it, growthAnonymousId()) }
+        }
         pendingShareToken = null
     }
     private var pendingShareToken: String? = null
@@ -453,7 +456,6 @@ class PlanDetailActivity : BaseActivity() {
             "$path?utm_source=android_share&utm_campaign=achievement_result"
         }
         pendingShareToken = link.substringBeforeLast("/landing").substringAfterLast('/')
-        pendingShareToken?.let { viewModel.recordResultShareClick(it, growthAnonymousId()) }
         shareLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "我完成了这场减重目标：$link")

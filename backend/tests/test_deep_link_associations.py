@@ -88,6 +88,7 @@ def test_web_register_fallback_supports_existing_account_login():
     assert "已有账号？登录后继续" in response.text
     assert "/api/auth/login" in response.text
     assert "/api/auth/handoff" in response.text
+    assert "script-src 'self' 'unsafe-inline'" in response.headers["content-security-policy"]
 
 
 def test_web_invitation_handoff_has_acceptance_form():

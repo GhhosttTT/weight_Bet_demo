@@ -725,11 +725,13 @@ class PlanDetailViewController: UIViewController {
                             link = components.url?.absoluteString ?? path
                         }
                         let controller = UIActivityViewController(activityItems: ["我完成了这场减重目标：\(link)"], applicationActivities: nil)
-                        if let token = link.components(separatedBy: "/landing").first?.split(separator: "/").last {
-                        let key = "growth_anonymous_id"
-                        let anonymousId = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
-                        UserDefaults.standard.set(anonymousId, forKey: key)
-                        APIService.shared.recordResultShareClick(token: String(token), anonymousId: anonymousId, source: "ios_share")
+                        controller.completionWithItemsHandler = { _, completed, _, _ in
+                            guard completed,
+                                  let token = link.components(separatedBy: "/landing").first?.split(separator: "/").last else { return }
+                            let key = "growth_anonymous_id"
+                            let anonymousId = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
+                            UserDefaults.standard.set(anonymousId, forKey: key)
+                            APIService.shared.recordResultShareClick(token: String(token), anonymousId: anonymousId, source: "ios_share")
                         }
                     self?.present(controller, animated: true)
                 case .failure(let error):

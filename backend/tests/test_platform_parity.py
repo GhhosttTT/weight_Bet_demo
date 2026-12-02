@@ -1195,6 +1195,21 @@ def test_admin_dispute_console_exposes_full_review_state_flow():
     assert "updateDispute" in admin
 
 
+def test_admin_growth_console_exposes_plan_activation_stage():
+    admin = (ROOT / "backend/admin/index.html").read_text(encoding="utf-8")
+    assert 'value="plan_activated"' in admin
+    assert "计划已激活" in admin
+
+
+def test_native_result_share_tracks_only_completed_share_action():
+    android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/plan/PlanDetailActivity.kt").read_text(encoding="utf-8")
+    ios = (ROOT / "ios/WeightLossBetting/UI/Plans/PlanDetailViewController.swift").read_text(encoding="utf-8")
+    assert "if (result.resultCode == RESULT_OK)" in android
+    assert "pendingShareToken?.let" in android
+    assert "controller.completionWithItemsHandler" in ios
+    assert "guard completed" in ios
+
+
 def test_settlement_pages_refresh_dispute_status_after_returning_to_foreground():
     android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/settlement/SettlementActivity.kt").read_text(encoding="utf-8")
     ios = (ROOT / "ios/WeightLossBetting/UI/Settlement/SettlementViewController.swift").read_text(encoding="utf-8")

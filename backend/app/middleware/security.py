@@ -130,11 +130,16 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                 "font-src 'self' https://fonts.gstatic.com"
             )
-        elif request.url.path == "/register" and settings.GOOGLE_WEB_CLIENT_ID.strip():
+        elif request.url.path == "/register":
+            # 注册页是服务端生成的单页 fallback，包含注册/登录交互所需的内联脚本和样式。
+            # 仅在配置 Google Web 登录时放行其 SDK、iframe 与请求域名。
+            google_configured = bool(settings.GOOGLE_WEB_CLIENT_ID.strip())
+            google_script_source = " https://accounts.google.com/gsi/client" if google_configured else ""
+            google_frame_source = " frame-src https://accounts.google.com/gsi/;" if google_configured else ""
+            connect_sources = "'self' https://accounts.google.com" if google_configured else "'self'"
             response.headers["Content-Security-Policy"] = (
-                "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
-                "frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com; "
-                "style-src 'self' 'unsafe-inline'"
+                "default-src 'self'; script-src 'self' 'unsafe-inline'" + google_script_source + "; "
+                "style-src 'self' 'unsafe-inline'; connect-src " + connect_sources + ";" + google_frame_source
             )
         else:
             response.headers["Content-Security-Policy"] = "default-src 'self'"

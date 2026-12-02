@@ -511,6 +511,36 @@ def test_register_started_accepts_active_result_share_referral(admin_context):
     db.close()
 
 
+def test_public_landing_and_register_events_are_idempotent_per_visitor(admin_context):
+    client = admin_context["client"]
+    db = Session()
+    db.add(AchievementShare(
+        id=str(uuid.uuid4()), plan_id="dedupe-plan", user_id="member-user",
+        share_token="dedupe-token",
+    ))
+    db.commit()
+    db.close()
+
+    payload = {
+        "event_name": "landing_viewed",
+        "referral_code": "dedupe-token",
+        "anonymous_id": "same-visitor",
+        "source": "web_landing",
+    }
+    first = client.post("/api/growth/public-events", json=payload)
+    second = client.post("/api/growth/public-events", json=payload)
+    assert first.status_code == second.status_code == 200
+    assert second.json()["already_recorded"] is True
+
+    db = Session()
+    assert db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "landing_viewed",
+        GrowthEvent.referral_code == "dedupe-token",
+        GrowthEvent.anonymous_id == "same-visitor",
+    ).count() == 1
+    db.close()
+
+
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
     plan_id = str(uuid.uuid4())
     db = Session()

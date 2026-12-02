@@ -84,6 +84,18 @@ def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_d
         ).first()
         if not active_share:
             payload["referral_code"] = None
+    # 浏览器重试、返回页面或移动端恢复进程时可能重复发送同一事件。
+    # 只对带有有效成果令牌的匿名事件去重，避免 referral_code 为空时把不同访客合并。
+    if payload.get("anonymous_id") and payload.get("referral_code") and payload["event_name"] in {
+        "landing_viewed", "register_started",
+    }:
+        duplicate = db.query(GrowthEvent.id).filter(
+            GrowthEvent.event_name == payload["event_name"],
+            GrowthEvent.referral_code == payload["referral_code"],
+            GrowthEvent.anonymous_id == payload["anonymous_id"],
+        ).first()
+        if duplicate:
+            return {"id": duplicate[0], "event_name": payload["event_name"], "already_recorded": True}
     event = GrowthEvent(id=str(uuid4()), user_id=None, event_metadata=payload.pop("metadata"), **payload)
     db.add(event)
     db.commit()
@@ -165,11 +177,6 @@ def get_result_share_landing(token: str, db: Session = Depends(get_db)):
     share, plan, settlement = _get_result_share(token, db)
     creator = share.user_id == plan.creator_id
     loss = settlement.creator_weight_loss if creator else settlement.participant_weight_loss
-    db.add(GrowthEvent(
-        id=str(uuid4()), event_name="landing_viewed", referral_code=token,
-        event_metadata={"plan_id": plan.id},
-    ))
-    db.commit()
     support_count = _support_count(token, db)
     landing_url = f"{settings.PUBLIC_API_URL.rstrip('/')}/api/growth/result-shares/{token}/landing"
     image_url = f"{settings.PUBLIC_API_URL.rstrip('/')}/api/growth/result-shares/{token}/og-image.svg"
@@ -185,7 +192,7 @@ def get_result_share_landing(token: str, db: Session = Depends(get_db)):
 <meta name='twitter:description' content='已完成减重 {loss:.1f} kg · 挑战周期 {duration_days} 天'>
 <meta name='twitter:image' content='{image_url}'><title>我完成了这场减重目标｜Weight Bet</title></head>
 <style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:10vh auto;padding:32px 24px}}.card{{background:#fff;border-radius:24px;padding:30px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;margin:12px 0}}p{{line-height:1.7;color:#66736d}}.result{{font-size:42px;font-weight:750;color:#c96f4a;margin:24px 0 4px}}.sub{{font-size:14px;color:#66736d}}.support-count{{margin-top:18px;padding:10px 12px;border-radius:12px;background:#f4f7f2;color:#39705d;font-size:13px}}.actions{{display:flex;gap:10px;margin-top:24px}}button,a{{flex:1;text-align:center;padding:14px;border-radius:14px;font:inherit;cursor:pointer}}button{{border:1px solid #d9dfda;background:#fff;color:#24302b}}a{{background:#24302b;color:#fff;text-decoration:none}}#support-status{{display:block;min-height:20px;margin-top:10px;color:#66736d;font-size:13px}}</style>
-<main><section class='card'><div class='eyebrow'>WEIGHT BET / RESULT</div><h1>我完成了这场减重目标</h1><div class='result'>减重 {loss:.1f} kg</div><div class='sub'>已完成 · 挑战周期 {duration_days} 天</div><p>这张成果卡基于 Weight Bet 结算记录生成，记录的是一次真实完成的承诺。你也可以从一个适合自己的小目标开始。</p><div class='support-count' id='support-count'>已有 {support_count} 人为这次完成加油</div><div class='actions'><button id='support' type='button'>👏 为他加油</button><a href='/api/growth/result-shares/{token}/cta'>创建我的第一个目标</a></div><span id='support-status' aria-live='polite'></span></section></main><script>const anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||(crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);
+<main><section class='card'><div class='eyebrow'>WEIGHT BET / RESULT</div><h1>我完成了这场减重目标</h1><div class='result'>减重 {loss:.1f} kg</div><div class='sub'>已完成 · 结算已验证 · 挑战周期 {duration_days} 天</div><p>这张成果卡基于 Weight Bet 结算记录生成，记录的是一次真实完成的承诺。你也可以从一个适合自己的小目标开始。</p><div class='support-count' id='support-count'>已有 {support_count} 人为这次完成加油</div><div class='actions'><button id='support' type='button'>👏 为他加油</button><a href='/api/growth/result-shares/{token}/cta'>创建我的第一个目标</a></div><span id='support-status' aria-live='polite'></span></section></main><script>const anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||(crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);fetch('/api/growth/public-events',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{event_name:'landing_viewed',referral_code:'{token}',anonymous_id:anonymousId,source:'web_landing'}})}}).catch(()=>{{}});
 document.getElementById('support').addEventListener('click',async function(){{const button=this;button.disabled=true;try{{const response=await fetch('/api/growth/result-shares/{token}/support',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{reaction:'clap',anonymous_id:anonymousId}})}});if(!response.ok)throw new Error();const payload=await response.json();document.getElementById('support-status').textContent='已送出鼓励';document.getElementById('support-count').textContent='已有 '+payload.support_count+' 人为这次完成加油';button.textContent='👏 已加油';}}catch(error){{button.disabled=false;document.getElementById('support-status').textContent='暂时无法送出，请稍后再试';}}}});</script></html>"""
 
 

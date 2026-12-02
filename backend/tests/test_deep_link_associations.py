@@ -50,3 +50,18 @@ def test_web_register_fallback_preserves_referral_code():
     assert "id='continue-app'" in response.text
     assert "/api/auth/handoff" in response.text
     assert "/api/auth/register" in response.text
+
+
+def test_web_handoff_fallback_continues_into_first_plan_creation():
+    code = "handoff-code-abcdefghijklmnopqrstuvwxyz-123456"
+    register = TestClient(app).get(f"/register?handoff={code}")
+
+    assert register.status_code == 200
+    assert "location.replace('/create-plan?handoff=" in register.text
+    assert register.headers["cache-control"] == "no-store, max-age=0"
+
+    create_plan = TestClient(app).get(f"/create-plan?handoff={code}")
+    assert create_plan.status_code == 200
+    assert "/api/auth/handoff/redeem" in create_plan.text
+    assert "/api/betting-plans" in create_plan.text
+    assert "创建我的目标" in create_plan.text

@@ -270,6 +270,11 @@ class RegisterViewController: UIViewController {
            let window = windowScene.windows.first {
             window.rootViewController = mainTabBarController
             UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve, animations: nil) { _ in
+                // 注册来自成果页时，直接承接用户刚刚产生的行动意愿。
+                mainTabBarController.selectedIndex = 2
+                if let plansNavigationController = mainTabBarController.viewControllers?[2] as? UINavigationController {
+                    plansNavigationController.pushViewController(CreatePlanViewController(), animated: false)
+                }
                 // Request notification permissions after successful registration
                 self.requestNotificationPermissionsIfNeeded()
             }

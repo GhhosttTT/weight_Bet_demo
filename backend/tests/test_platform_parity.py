@@ -1075,6 +1075,15 @@ def test_login_google_separator_and_register_copy_match_between_platforms():
     assert 'button.setTitle("还没有账号？立即注册"' in ios
 
 
+def test_registration_success_continues_to_create_plan_on_both_platforms():
+    android_register = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/auth/RegisterActivity.kt").read_text(encoding="utf-8")
+    ios_register = (ROOT / "ios/WeightLossBetting/UI/Auth/RegisterViewController.swift").read_text(encoding="utf-8")
+
+    assert "Intent(this, CreatePlanActivity::class.java)" in android_register
+    assert "mainTabBarController.selectedIndex = 2" in ios_register
+    assert "CreatePlanViewController()" in ios_register
+
+
 def test_profile_exposes_the_same_settings_entry_and_hides_legacy_payment_entry():
     android_layout = ANDROID_PROFILE_LAYOUT.read_text(encoding="utf-8")
     android_fragment = ANDROID_PROFILE_FRAGMENT.read_text(encoding="utf-8")

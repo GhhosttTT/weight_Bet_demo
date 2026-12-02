@@ -8,8 +8,8 @@ import android.widget.Toast
 import androidx.activity.viewModels
 import com.weightloss.betting.R
 import com.weightloss.betting.databinding.ActivityRegisterBinding
-import com.weightloss.betting.ui.MainActivity
 import com.weightloss.betting.ui.base.BaseActivity
+import com.weightloss.betting.ui.plan.CreatePlanActivity
 import com.weightloss.betting.util.GenderMapper
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
@@ -108,7 +108,8 @@ class RegisterActivity : BaseActivity() {
     }
     
     private fun navigateToMain() {
-        val intent = Intent(this, MainActivity::class.java)
+        // 注册来自成果页时，直接承接用户刚刚产生的行动意愿。
+        val intent = Intent(this, CreatePlanActivity::class.java)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         startActivity(intent)
         finish()

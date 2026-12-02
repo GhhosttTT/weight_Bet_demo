@@ -707,13 +707,20 @@ class PlanDetailViewController: UIViewController {
                 DispatchQueue.main.async {
                     switch result {
                     case .success(let path):
-                        let link = path
+                        var link = path
+                        if var components = URLComponents(string: path) {
+                            var queryItems = components.queryItems ?? []
+                            queryItems.append(URLQueryItem(name: "utm_source", value: "ios_share"))
+                            queryItems.append(URLQueryItem(name: "utm_campaign", value: "achievement_result"))
+                            components.queryItems = queryItems
+                            link = components.url?.absoluteString ?? path
+                        }
                         let controller = UIActivityViewController(activityItems: ["我完成了这场减重目标：\(link)"], applicationActivities: nil)
                         if let token = link.components(separatedBy: "/landing").first?.split(separator: "/").last {
                         let key = "growth_anonymous_id"
                         let anonymousId = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
                         UserDefaults.standard.set(anonymousId, forKey: key)
-                        APIService.shared.recordResultShareClick(token: String(token), anonymousId: anonymousId, source: "ios")
+                        APIService.shared.recordResultShareClick(token: String(token), anonymousId: anonymousId, source: "ios_share")
                         }
                         self?.present(controller, animated: true)
                     case .failure(let error):

@@ -445,7 +445,11 @@ class PlanDetailActivity : BaseActivity() {
     }
 
     private fun sharePlanLink(path: String) {
-        val link = path
+        val link = if (path.contains("?")) {
+            "$path&utm_source=android_share&utm_campaign=achievement_result"
+        } else {
+            "$path?utm_source=android_share&utm_campaign=achievement_result"
+        }
         pendingShareToken = link.substringBeforeLast("/landing").substringAfterLast('/')
         pendingShareToken?.let { viewModel.recordResultShareClick(it, growthAnonymousId()) }
         shareLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {

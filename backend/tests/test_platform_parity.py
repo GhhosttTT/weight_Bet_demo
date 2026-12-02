@@ -1104,6 +1104,17 @@ def test_ios_handoff_link_routes_an_already_open_app_to_registration():
     assert 'UserDefaults.standard.string(forKey: "growth_handoff_code")' in scene_delegate
 
 
+def test_native_result_shares_preserve_platform_attribution_in_the_public_link():
+    android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/plan/PlanDetailActivity.kt").read_text(encoding="utf-8")
+    ios = (ROOT / "ios/WeightLossBetting/UI/Plans/PlanDetailViewController.swift").read_text(encoding="utf-8")
+
+    assert "utm_source=android_share" in android
+    assert "utm_campaign=achievement_result" in android
+    assert 'URLQueryItem(name: "utm_source", value: "ios_share")' in ios
+    assert 'URLQueryItem(name: "utm_campaign", value: "achievement_result")' in ios
+    assert 'source: "ios_share"' in ios
+
+
 def test_profile_exposes_the_same_settings_entry_and_hides_legacy_payment_entry():
     android_layout = ANDROID_PROFILE_LAYOUT.read_text(encoding="utf-8")
     android_fragment = ANDROID_PROFILE_FRAGMENT.read_text(encoding="utf-8")

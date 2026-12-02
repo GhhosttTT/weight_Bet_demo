@@ -48,6 +48,8 @@ def create_plan(
             event_name="first_plan_created",
             # 注册时已验证的成果令牌是唯一归因来源，不能由创建计划请求覆盖。
             referral_code=getattr(user, "growth_referral_code", None),
+            source=getattr(user, "growth_source", None),
+            campaign=getattr(user, "growth_campaign", None),
             event_metadata={"plan_id": plan.id},
         )
         db.commit()
@@ -116,6 +118,8 @@ def accept_plan(
             id=str(uuid.uuid4()), user_id=current_user_id,
             event_name="first_plan_joined",
             referral_code=getattr(user, "growth_referral_code", None),
+            source=getattr(user, "growth_source", None),
+            campaign=getattr(user, "growth_campaign", None),
             event_metadata={"plan_id": plan_id},
         )
         db.commit()

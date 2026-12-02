@@ -44,6 +44,8 @@ class User(Base):
     stripe_account_id = Column(String(255), unique=True, nullable=True, index=True)
     # 注册时携带的成果分享令牌，用于归因到首个计划和首次打卡。
     growth_referral_code = Column(String(100), nullable=True, index=True)
+    growth_source = Column(String(50), nullable=True, index=True)
+    growth_campaign = Column(String(100), nullable=True, index=True)
     
     # 时间戳
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -74,6 +74,8 @@ def create_check_in(
             id=str(uuid.uuid4()), user_id=current_user_id,
             event_name="first_check_in",
             referral_code=getattr(user, "growth_referral_code", None),
+            source=getattr(user, "growth_source", None),
+            campaign=getattr(user, "growth_campaign", None),
             event_metadata={"plan_id": request.plan_id, "check_in_id": result.id},
         )
         db.commit()

@@ -735,6 +735,7 @@ def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(adm
     click_url = f"/api/growth/result-shares/{token}/share-clicked"
     support_url = f"/api/growth/result-shares/{token}/support"
     assert client.post(support_url, json={"reaction": "clap"}).status_code == 422
+    assert client.post(click_url, json={"source": "android"}).status_code == 422
     assert client.post(click_url, json={"anonymous_id": "visitor-1", "source": "wechat"}).json()["recorded"]
     assert client.post(click_url, json={"anonymous_id": "visitor-1", "source": "wechat"}).json()["already_recorded"]
     assert client.post(support_url, json={"anonymous_id": "visitor-1"}).json()["supported"]
@@ -759,6 +760,8 @@ def test_registration_keeps_result_share_attribution_for_funnel(admin_context):
         "height": 170,
         "current_weight": 70,
         "referral_code": "share-token-1",
+        "growth_source": "wechat",
+        "growth_campaign": "winter",
     })
     assert response.status_code == 201
     db = Session()
@@ -767,6 +770,8 @@ def test_registration_keeps_result_share_attribution_for_funnel(admin_context):
         GrowthEvent.user_id == response.json()["user_id"],
     ).one()
     assert event.referral_code == "share-token-1"
+    assert event.source == "wechat"
+    assert event.campaign == "winter"
     db.close()
     organic = client.post("/api/auth/register", json={
         "email": "organic@example.com",

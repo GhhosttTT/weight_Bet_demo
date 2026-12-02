@@ -541,10 +541,10 @@ class APIService {
             }
     }
 
-    func recordResultShareClick(token: String, source: String = "ios") {
+    func recordResultShareClick(token: String, anonymousId: String, source: String = "ios") {
         session.request("\(baseURL)/growth/result-shares/\(token)/share-clicked",
                        method: .post,
-                       parameters: ["source": source],
+                       parameters: ["source": source, "anonymous_id": anonymousId],
                        encoding: JSONEncoding.default)
             .validate()
             .response { _ in }

@@ -85,4 +85,7 @@ def google_login(
     
     - **id_token**: Google ID Token
     """
-    return AuthService.google_login(db, request.id_token, request.nonce, request.referral_code)
+    return AuthService.google_login(
+        db, request.id_token, request.nonce, request.referral_code,
+        request.growth_source, request.growth_campaign,
+    )

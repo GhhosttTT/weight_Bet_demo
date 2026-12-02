@@ -86,6 +86,8 @@ class PaymentService:
                 db, idempotency_key=f"first_charge:{user_id}",
                 id=str(uuid.uuid4()), user_id=user_id, event_name="first_charge",
                 referral_code=getattr(user, "growth_referral_code", None),
+                source=getattr(user, "growth_source", None),
+                campaign=getattr(user, "growth_campaign", None),
                 event_metadata={"channel": "demo"},
             )
         db.commit()

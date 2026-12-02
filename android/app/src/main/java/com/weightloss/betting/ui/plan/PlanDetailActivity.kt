@@ -37,6 +37,13 @@ class PlanDetailActivity : BaseActivity() {
     }
     private var pendingShareToken: String? = null
 
+    private fun growthAnonymousId(): String {
+        val preferences = getSharedPreferences("growth_attribution", MODE_PRIVATE)
+        return preferences.getString("anonymous_id", null) ?: UUID.randomUUID().toString().also {
+            preferences.edit().putString("anonymous_id", it).apply()
+        }
+    }
+
     private val chargeLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -440,7 +447,7 @@ class PlanDetailActivity : BaseActivity() {
     private fun sharePlanLink(path: String) {
         val link = path
         pendingShareToken = link.substringBeforeLast("/landing").substringAfterLast('/')
-        pendingShareToken?.let(viewModel::recordResultShareClick)
+        pendingShareToken?.let { viewModel.recordResultShareClick(it, growthAnonymousId()) }
         shareLauncher.launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, "我完成了这场减重目标：$link")

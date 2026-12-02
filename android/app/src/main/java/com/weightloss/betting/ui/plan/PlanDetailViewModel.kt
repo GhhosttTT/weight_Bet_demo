@@ -233,8 +233,8 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
 
-    fun recordResultShareClick(token: String) {
-        viewModelScope.launch { bettingPlanRepository.recordResultShareClick(token) }
+    fun recordResultShareClick(token: String, anonymousId: String) {
+        viewModelScope.launch { bettingPlanRepository.recordResultShareClick(token, anonymousId) }
     }
 
     fun revokeResultShare(planId: String) {

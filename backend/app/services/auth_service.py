@@ -94,6 +94,8 @@ class AuthService:
             current_weight=request.current_weight,
             target_weight=None,
             growth_referral_code=referral_code,
+            growth_source=request.growth_source,
+            growth_campaign=request.growth_campaign,
         )
         
         db.add(new_user)
@@ -109,6 +111,8 @@ class AuthService:
             db, idempotency_key=f"register_completed:{user_id}",
             id=str(uuid.uuid4()), user_id=user_id, event_name="register_completed",
             referral_code=referral_code,
+            source=request.growth_source,
+            campaign=request.growth_campaign,
             event_metadata={"channel": "email"},
         )
         
@@ -255,6 +259,8 @@ class AuthService:
         id_token_str: str,
         nonce: str = None,
         referral_code: str = None,
+        growth_source: str = None,
+        growth_campaign: str = None,
     ) -> AuthResult:
         """
         Google 第三方登录
@@ -339,6 +345,8 @@ class AuthService:
                     target_weight=None,
                     google_subject=subject,
                     growth_referral_code=referral_code,
+                    growth_source=growth_source,
+                    growth_campaign=growth_campaign,
                 )
                 db.add(user)
                 
@@ -353,6 +361,7 @@ class AuthService:
                     db, idempotency_key=f"register_completed:{user_id}",
                     id=str(uuid.uuid4()), user_id=user_id,
                     event_name="register_completed", referral_code=referral_code,
+                    source=growth_source, campaign=growth_campaign,
                     event_metadata={"channel": "google"},
                 )
                 

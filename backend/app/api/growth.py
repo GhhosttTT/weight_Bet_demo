@@ -63,7 +63,7 @@ class SupportRequest(BaseModel):
 
 
 class ShareClickRequest(BaseModel):
-    anonymous_id: Optional[str] = Field(default=None, max_length=100)
+    anonymous_id: str = Field(min_length=8, max_length=100)
     source: Optional[str] = Field(default=None, max_length=50)
 
 
@@ -270,19 +270,12 @@ def result_share_clicked(token: str, request: ShareClickRequest, db: Session = D
         GrowthEvent.anonymous_id == request.anonymous_id,
     ).first():
         return {"recorded": True, "already_recorded": True}
-    if request.anonymous_id:
-        add_growth_event_once(
-            db, idempotency_key=f"share-click:{token}:{request.anonymous_id}",
-            id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
-            referral_code=token, anonymous_id=request.anonymous_id,
-            source=request.source, event_metadata={"plan_id": plan.id},
-        )
-    else:
-        db.add(GrowthEvent(
-            id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
-            referral_code=token, anonymous_id=None,
-            source=request.source, event_metadata={"plan_id": plan.id},
-        ))
+    add_growth_event_once(
+        db, idempotency_key=f"share-click:{token}:{request.anonymous_id}",
+        id=str(uuid4()), user_id=share.user_id, event_name="share_clicked",
+        referral_code=token, anonymous_id=request.anonymous_id,
+        source=request.source, event_metadata={"plan_id": plan.id},
+    )
     db.commit()
     return {"recorded": True}
 

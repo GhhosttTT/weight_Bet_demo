@@ -297,6 +297,8 @@ class StripePaymentService:
                 id=str(uuid.uuid4()), user_id=transaction.user_id,
                 event_name="first_charge",
                 referral_code=getattr(user, "growth_referral_code", None),
+                source=getattr(user, "growth_source", None),
+                campaign=getattr(user, "growth_campaign", None),
                 event_metadata={"channel": "stripe", "transaction_id": transaction.id},
             )
         db.commit()

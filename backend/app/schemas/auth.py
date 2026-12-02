@@ -21,6 +21,8 @@ class RegisterRequest(BaseModel):
     height: float = Field(..., ge=100.0, le=250.0)
     current_weight: float = Field(..., ge=30.0, le=300.0)
     referral_code: Optional[str] = Field(default=None, max_length=100)
+    growth_source: Optional[str] = Field(default=None, max_length=50)
+    growth_campaign: Optional[str] = Field(default=None, max_length=100)
 
 
 class TokenResponse(BaseModel):
@@ -51,3 +53,5 @@ class GoogleLoginRequest(BaseModel):
     # 原生客户端必须提交与 Google 请求绑定的随机 nonce。
     nonce: str = Field(..., min_length=16, max_length=255)
     referral_code: Optional[str] = Field(default=None, max_length=100)
+    growth_source: Optional[str] = Field(default=None, max_length=50)
+    growth_campaign: Optional[str] = Field(default=None, max_length=100)

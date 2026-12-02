@@ -155,6 +155,10 @@ class BettingPlanRepository @Inject constructor(
         return safeApiCall { apiService.createResultShare(planId) }
     }
 
+    suspend fun revokeResultShare(planId: String): NetworkResult<Unit> {
+        return safeApiCall { apiService.revokeResultShare(planId) }
+    }
+
     suspend fun recordResultShareClick(token: String): NetworkResult<Unit> {
         return safeApiCall { apiService.recordResultShareClick(token, mapOf("source" to "android")) }
     }

@@ -111,6 +111,9 @@ interface ApiService {
     @POST("api/growth/plans/{planId}/result-share")
     suspend fun createResultShare(@Path("planId") planId: String): Response<ResultShareResponse>
 
+    @POST("api/growth/plans/{planId}/result-share/revoke")
+    suspend fun revokeResultShare(@Path("planId") planId: String): Response<Unit>
+
     @POST("api/growth/result-shares/{token}/share-clicked")
     suspend fun recordResultShareClick(
         @Path("token") token: String,

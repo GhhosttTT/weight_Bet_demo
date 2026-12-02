@@ -528,6 +528,19 @@ class APIService {
         }
     }
 
+    func revokeResultShare(planId: String, completion: @escaping (Result<Bool, Error>) -> Void) {
+        session.request("\(baseURL)/growth/plans/\(planId)/result-share/revoke",
+                       method: .post)
+            .validate()
+            .responseDecodable(of: [String: Bool].self) { response in
+                if let error = response.error {
+                    completion(.failure(error))
+                } else {
+                    completion(.success(response.value?["revoked"] ?? false))
+                }
+            }
+    }
+
     func recordResultShareClick(token: String, source: String = "ios") {
         session.request("\(baseURL)/growth/result-shares/\(token)/share-clicked",
                        method: .post,

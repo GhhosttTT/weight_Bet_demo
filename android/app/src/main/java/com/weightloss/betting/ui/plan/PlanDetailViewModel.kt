@@ -47,6 +47,13 @@ sealed class SharePlanState {
     data class Error(val message: String) : SharePlanState()
 }
 
+sealed class RevokeAchievementShareState {
+    object Idle : RevokeAchievementShareState()
+    object Loading : RevokeAchievementShareState()
+    object Success : RevokeAchievementShareState()
+    data class Error(val message: String) : RevokeAchievementShareState()
+}
+
 @HiltViewModel
 class PlanDetailViewModel @Inject constructor(
     private val bettingPlanRepository: BettingPlanRepository,
@@ -66,6 +73,8 @@ class PlanDetailViewModel @Inject constructor(
     val confirmPlanState: LiveData<ConfirmPlanState> = _confirmPlanState
     private val _sharePlanState = MutableLiveData<SharePlanState>(SharePlanState.Idle)
     val sharePlanState: LiveData<SharePlanState> = _sharePlanState
+    private val _revokeAchievementShareState = MutableLiveData<RevokeAchievementShareState>(RevokeAchievementShareState.Idle)
+    val revokeAchievementShareState: LiveData<RevokeAchievementShareState> = _revokeAchievementShareState
     
     fun getCurrentUserId(): String {
         return kotlinx.coroutines.runBlocking {
@@ -226,5 +235,18 @@ class PlanDetailViewModel @Inject constructor(
 
     fun recordResultShareClick(token: String) {
         viewModelScope.launch { bettingPlanRepository.recordResultShareClick(token) }
+    }
+
+    fun revokeResultShare(planId: String) {
+        viewModelScope.launch {
+            _revokeAchievementShareState.value = RevokeAchievementShareState.Loading
+            when (val result = bettingPlanRepository.revokeResultShare(planId)) {
+                is NetworkResult.Success -> _revokeAchievementShareState.value = RevokeAchievementShareState.Success
+                is NetworkResult.Error -> _revokeAchievementShareState.value = RevokeAchievementShareState.Error(
+                    result.exception.message ?: "关闭成果分享失败"
+                )
+                is NetworkResult.Loading -> Unit
+            }
+        }
     }
 }

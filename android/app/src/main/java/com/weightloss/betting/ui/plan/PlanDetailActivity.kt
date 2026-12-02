@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.content.Intent
 import android.view.View
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import com.weightloss.betting.databinding.ActivityPlanDetailBinding
@@ -181,6 +182,21 @@ class PlanDetailActivity : BaseActivity() {
                 else -> Unit
             }
         }
+        viewModel.revokeAchievementShareState.observe(this) { state ->
+            when (state) {
+                is RevokeAchievementShareState.Loading -> binding.btnRevokeAchievementShare.isEnabled = false
+                is RevokeAchievementShareState.Success -> {
+                    binding.btnRevokeAchievementShare.isEnabled = true
+                    binding.btnRevokeAchievementShare.visibility = View.GONE
+                    Toast.makeText(this, "成果分享已关闭", Toast.LENGTH_SHORT).show()
+                }
+                is RevokeAchievementShareState.Error -> {
+                    binding.btnRevokeAchievementShare.isEnabled = true
+                    Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
+                }
+                else -> Unit
+            }
+        }
         
         setupAbandonObservers()
     }
@@ -272,6 +288,7 @@ class PlanDetailActivity : BaseActivity() {
         }
         val isParticipant = plan.participantId == viewModel.getCurrentUserId()
         binding.btnSharePlan.visibility = if ((isCreator || isParticipant) && plan.status == "completed") View.VISIBLE else View.GONE
+        binding.btnRevokeAchievementShare.visibility = if ((isCreator || isParticipant) && plan.status == "completed") View.VISIBLE else View.GONE
         
         // Show abandon button ONLY for active plans (not for pending plans)
         if (plan.status == "active") {
@@ -399,6 +416,15 @@ class PlanDetailActivity : BaseActivity() {
         }
         binding.btnSharePlan.setOnClickListener {
             planId?.let { viewModel.createResultShare(it) }
+        }
+        binding.btnRevokeAchievementShare.setOnClickListener {
+            val id = planId ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle("关闭成果分享？")
+                .setMessage("关闭后，已经发出的成果链接将立即失效。之后仍可以重新生成新的分享链接。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("关闭分享") { _, _ -> viewModel.revokeResultShare(id) }
+                .show()
         }
     }
 

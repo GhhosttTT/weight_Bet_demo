@@ -281,3 +281,24 @@ def revoke_result_share(
     share.revoked_at = datetime.now(timezone.utc)
     db.commit()
     return {"revoked": True}
+
+
+@router.post("/plans/{plan_id}/result-share/revoke")
+def revoke_plan_result_share(
+    plan_id: str,
+    db: Session = Depends(get_db),
+    user_id: str = Depends(get_current_user_id),
+):
+    """Allow the owner to close the active achievement share from plan detail."""
+    share = db.query(AchievementShare).filter(
+        AchievementShare.plan_id == plan_id,
+        AchievementShare.user_id == user_id,
+        AchievementShare.enabled.is_(True),
+        AchievementShare.revoked_at.is_(None),
+    ).first()
+    if not share:
+        return {"revoked": False}
+    share.enabled = False
+    share.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True}

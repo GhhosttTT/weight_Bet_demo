@@ -39,6 +39,7 @@ class PlanDetailViewController: UIViewController {
     private var commentsButton: UIButton!   // 查看评论（进行中阶段）
     private var inviteButton: UIButton!     // 邀请好友（创建者待接受阶段）
     private var shareBarButtonItem: UIBarButtonItem!
+    private var revokeShareBarButtonItem: UIBarButtonItem!
     private var giveUpButton: UIButton!      // 放弃计划（进行中阶段）
     private var usesRevokeAction = false
     
@@ -141,7 +142,8 @@ class PlanDetailViewController: UIViewController {
         actionButtonsView.addSubview(inviteButton)
 
         shareBarButtonItem = UIBarButtonItem(title: "分享", style: .plain, target: self, action: #selector(shareTapped))
-        navigationItem.rightBarButtonItem = shareBarButtonItem
+        revokeShareBarButtonItem = UIBarButtonItem(title: "关闭分享", style: .plain, target: self, action: #selector(revokeShareTapped))
+        navigationItem.rightBarButtonItems = [shareBarButtonItem, revokeShareBarButtonItem]
 
         cancelButton = UIButton(type: .system)
         cancelButton.setTitle("取消计划", for: .normal)
@@ -561,6 +563,7 @@ class PlanDetailViewController: UIViewController {
         let isCreator = plan.creatorId == currentUserId
         let isParticipant = plan.participantId == currentUserId
         shareBarButtonItem?.isEnabled = (isCreator || isParticipant) && plan.status == .completed
+        revokeShareBarButtonItem?.isEnabled = (isCreator || isParticipant) && plan.status == .completed
         
         // Status display and button visibility
         switch plan.status {
@@ -705,6 +708,29 @@ class PlanDetailViewController: UIViewController {
                 }
             }
         }
+    }
+
+    @objc private func revokeShareTapped() {
+        guard let planId = planId else { return }
+        let alert = UIAlertController(
+            title: "关闭成果分享？",
+            message: "关闭后，已经发出的成果链接将立即失效。之后仍可以重新生成新的分享链接。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "关闭分享", style: .destructive) { [weak self] _ in
+            APIService.shared.revokeResultShare(planId: planId) { result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let revoked):
+                        self?.view.makeToast(revoked ? "成果分享已关闭" : "当前没有开启的成果分享")
+                    case .failure(let error):
+                        self?.view.makeToast("关闭成果分享失败：\(error.localizedDescription)")
+                    }
+                }
+            }
+        })
+        present(alert, animated: true)
     }
 
     // MARK: - Button Display Methods

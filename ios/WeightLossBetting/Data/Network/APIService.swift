@@ -155,8 +155,11 @@ class APIService {
             }
     }
     
-    func googleLogin(idToken: String, nonce: String, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
-        let parameters = ["id_token": idToken, "nonce": nonce]
+    func googleLogin(idToken: String, nonce: String, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+        var parameters: [String: String] = ["id_token": idToken, "nonce": nonce]
+        if let referralCode, !referralCode.isEmpty {
+            parameters["referral_code"] = referralCode
+        }
         
         session.request("\(baseURL)/auth/google",
                        method: .post,

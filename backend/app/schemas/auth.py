@@ -50,3 +50,4 @@ class GoogleLoginRequest(BaseModel):
     id_token: str
     # 原生客户端必须提交与 Google 请求绑定的随机 nonce。
     nonce: str = Field(..., min_length=16, max_length=255)
+    referral_code: Optional[str] = Field(default=None, max_length=100)

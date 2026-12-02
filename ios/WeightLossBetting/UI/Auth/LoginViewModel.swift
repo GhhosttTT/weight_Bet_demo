@@ -56,7 +56,8 @@ class LoginViewModel {
                 completion(.failure(tokenError))
                 return
             }
-            self?.authRepository.googleLogin(idToken: idToken, nonce: nonce) { authResult in
+            let referralCode = UserDefaults.standard.string(forKey: "growth_referral_code")
+            self?.authRepository.googleLogin(idToken: idToken, nonce: nonce, referralCode: referralCode) { authResult in
                 switch authResult {
                 case .success:
                     self?.preloadRecommendation()

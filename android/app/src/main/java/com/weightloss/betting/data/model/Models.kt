@@ -31,7 +31,9 @@ data class RefreshTokenRequest(
 data class GoogleLoginRequest(
     @SerializedName("id_token")
     val idToken: String,
-    val nonce: String
+    val nonce: String,
+    @SerializedName("referral_code")
+    val referralCode: String? = null
 )
 
 data class AuthResult(

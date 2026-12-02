@@ -311,7 +311,8 @@ def test_android_google_login_uses_credential_manager_nonce_and_snake_case_paylo
     assert "GoogleIdTokenCredential.createFrom" in android
     assert '@SerializedName("id_token")' in models
     assert "val nonce: String" in models
-    assert "googleLogin(idToken: String, nonce: String)" in repository
+    assert "googleLogin(idToken: String, nonce: String, referralCode: String? = null)" in repository
+    assert "referral_code" in models
 
 
 def test_ios_google_login_sends_custom_nonce_to_backend():
@@ -321,10 +322,11 @@ def test_ios_google_login_sends_custom_nonce_to_backend():
     podfile = (ROOT / "ios/Podfile").read_text(encoding="utf-8")
 
     assert "nonce: nonce" in login_vm
-    assert "googleLogin(idToken: idToken, nonce: nonce)" in login_vm
-    assert "func googleLogin(idToken: String, nonce: String," in repository
-    assert "func googleLogin(idToken: String, nonce: String," in api
+    assert "googleLogin(idToken: idToken, nonce: nonce, referralCode: referralCode)" in login_vm
+    assert "func googleLogin(idToken: String, nonce: String, referralCode: String? = nil," in repository
+    assert "func googleLogin(idToken: String, nonce: String, referralCode: String? = nil," in api
     assert '"nonce": nonce' in api
+    assert 'parameters["referral_code"] = referralCode' in api
     assert "pod 'GoogleSignIn', '~> 9.0'" in podfile
 
 

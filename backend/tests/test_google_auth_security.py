@@ -11,6 +11,7 @@ from sqlalchemy.pool import StaticPool
 from app.config import settings
 from app.database import Base
 from app.models.balance import Balance
+from app.models.growth_event import GrowthEvent
 from app.models.user import Gender, User
 from app.services.auth_service import AuthService
 
@@ -67,14 +68,21 @@ def test_google_login_passes_all_configured_audiences_and_creates_user(
         "app.services.auth_service.id_token.verify_oauth2_token",
         return_value=google_claims(nonce=nonce),
     ) as verifier:
-        result = AuthService.google_login(db_session, "valid-token", nonce=nonce)
+        result = AuthService.google_login(
+            db_session, "valid-token", nonce=nonce, referral_code="share-token-1"
+        )
 
     verifier.assert_called_once()
     assert verifier.call_args[0][2] == ["web-client-id", "android-client-id"]
     user = db_session.query(User).one()
     assert user.email == "user@example.com"
     assert user.google_subject == "google-sub-001"
+    assert user.growth_referral_code == "share-token-1"
     assert db_session.query(Balance).filter_by(user_id=user.id).one()
+    event = db_session.query(GrowthEvent).one()
+    assert event.event_name == "register_completed"
+    assert event.referral_code == "share-token-1"
+    assert event.event_metadata["channel"] == "google"
     assert result.user_id == user.id
 
 

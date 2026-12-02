@@ -30,6 +30,9 @@ class LoginActivity : BaseActivity() {
     private val viewModel: LoginViewModel by viewModels()
     private var googleSignInConfigured = false
 
+    private val referralCode: String?
+        get() = intent?.getStringExtra("growth_referral_code")?.takeIf { it.isNotBlank() }
+
     private val credentialManager by lazy { CredentialManager.create(this) }
     
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,7 +71,9 @@ class LoginActivity : BaseActivity() {
         // 注册按钮
         binding.tvRegister.setOnClickListener {
             Log.d("LoginActivity", "Register button clicked")
-            startActivity(Intent(this, RegisterActivity::class.java))
+            startActivity(Intent(this, RegisterActivity::class.java).apply {
+                referralCode?.let { putExtra("growth_referral_code", it) }
+            })
         }
         
         // Google 登录按钮
@@ -103,7 +108,7 @@ class LoginActivity : BaseActivity() {
                     credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
                 ) {
                     val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                    viewModel.googleLogin(googleCredential.idToken, nonce)
+                    viewModel.googleLogin(googleCredential.idToken, nonce, referralCode)
                 } else {
                     showLoading(false)
                     Toast.makeText(this@LoginActivity, "Google 未返回有效身份凭证", Toast.LENGTH_LONG).show()

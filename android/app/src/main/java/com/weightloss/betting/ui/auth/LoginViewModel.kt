@@ -76,12 +76,12 @@ class LoginViewModel @Inject constructor(
         }
     }
     
-    fun googleLogin(idToken: String, nonce: String) {
+    fun googleLogin(idToken: String, nonce: String, referralCode: String? = null) {
         Log.d("LoginViewModel", "googleLogin() called")
         _loginState.value = LoginState.Loading
             
         viewModelScope.launch {
-            when (val result = authRepository.googleLogin(idToken, nonce)) {
+            when (val result = authRepository.googleLogin(idToken, nonce, referralCode)) {
                 is NetworkResult.Success -> {
                     Log.d("LoginViewModel", "Google login successful!")
                     _loginState.value = LoginState.Success

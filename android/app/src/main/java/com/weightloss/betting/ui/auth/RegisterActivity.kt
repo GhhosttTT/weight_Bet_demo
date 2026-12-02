@@ -22,7 +22,8 @@ class RegisterActivity : BaseActivity() {
     private lateinit var binding: ActivityRegisterBinding
     private val viewModel: RegisterViewModel by viewModels()
     private val referralCode: String?
-        get() = intent?.data?.getQueryParameter("ref")?.takeIf { it.isNotBlank() }
+        get() = (intent?.data?.getQueryParameter("ref")
+            ?: intent?.getStringExtra("growth_referral_code"))?.takeIf { it.isNotBlank() }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +59,9 @@ class RegisterActivity : BaseActivity() {
         
         // 返回登录
         binding.tvLogin.setOnClickListener {
+            startActivity(Intent(this, LoginActivity::class.java).apply {
+                referralCode?.let { putExtra("growth_referral_code", it) }
+            })
             finish()
         }
     }

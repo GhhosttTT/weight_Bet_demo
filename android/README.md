@@ -25,6 +25,7 @@ Manifest 中的域名替换为真实域名，并在该域名部署 Android `asse
 后端提供 `/.well-known/assetlinks.json` 路由，可由 `PUBLIC_APP_URL` 对应域名的反向代理转发；
 生产环境必须注入发布签名证书 SHA-256 指纹 `ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT`，
 不能使用 debug keystore 指纹。
+如果用户从成果页进入后改用 Google 登录，`ref` 会随 Google 登录请求传给后端；只有首次创建的 Google 用户会计入注册归因。
 
 ## 技术栈
 

@@ -234,7 +234,12 @@ class AuthService:
 
     
     @staticmethod
-    def google_login(db: Session, id_token_str: str, nonce: str = None) -> AuthResult:
+    def google_login(
+        db: Session,
+        id_token_str: str,
+        nonce: str = None,
+        referral_code: str = None,
+    ) -> AuthResult:
         """
         Google 第三方登录
         
@@ -315,6 +320,7 @@ class AuthService:
                     current_weight=70.0,  # 默认体重
                     target_weight=None,
                     google_subject=subject,
+                    growth_referral_code=referral_code,
                 )
                 db.add(user)
                 
@@ -325,6 +331,11 @@ class AuthService:
                     frozen_balance=0.0
                 )
                 db.add(new_balance)
+                db.add(GrowthEvent(
+                    id=str(uuid.uuid4()), user_id=user_id,
+                    event_name="register_completed", referral_code=referral_code,
+                    event_metadata={"channel": "google"},
+                ))
                 
                 db.commit()
                 db.refresh(user)

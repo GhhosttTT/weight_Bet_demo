@@ -759,6 +759,7 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     assert "og:image" in landing.text
     assert "为他加油" in landing.text
     assert "分享成果" in landing.text
+    assert "我也想完成一个目标" in landing.text
     assert "navigator.share" in landing.text
     assert "web_result_share" in landing.text
     public_result = client.get(share_url.replace("/landing", ""))

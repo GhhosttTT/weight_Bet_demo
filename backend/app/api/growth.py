@@ -246,6 +246,7 @@ def get_result_share_landing(token: str, db: Session = Depends(get_db)):
         f"已完成减重 {loss:.1f} kg · 挑战周期 {duration_days} 天"
         if display_metric else f"目标已完成 · 挑战周期 {duration_days} 天"
     )
+    cta_label = "我也想完成一个目标"
     html = f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
  <meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'>
  <meta name='description' content='{meta_description}'>
@@ -267,6 +268,7 @@ document.getElementById('support').addEventListener('click',async function(){{co
             "提示：任何拿到此链接的人都可以查看这张成果卡；你可以随时在计划详情中关闭分享。",
             "提示：任何拿到此链接的人都可以查看这张成果卡；分享者可以选择只展示完成状态。",
         )
+    html = html.replace("创建我的第一个目标", cta_label)
     return HTMLResponse(content=html, headers={
         "Cache-Control": "private, no-store, max-age=0",
         "X-Robots-Tag": "noindex, nofollow, noarchive",

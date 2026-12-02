@@ -552,6 +552,7 @@ struct SettlementSelectionStatus: Codable {
     let creatorSubmitted: Bool
     let participantSubmitted: Bool
     let currentUserSubmitted: Bool
+    let currentUserAchieved: Bool?
     let matched: Bool
     let settlementCompleted: Bool
     let inArbitration: Bool
@@ -562,6 +563,7 @@ struct SettlementSelectionStatus: Codable {
         case creatorSubmitted = "creator_submitted"
         case participantSubmitted = "participant_submitted"
         case currentUserSubmitted = "current_user_submitted"
+        case currentUserAchieved = "current_user_achieved"
         case matched
         case settlementCompleted = "settlement_completed"
         case inArbitration = "in_arbitration"

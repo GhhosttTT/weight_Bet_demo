@@ -56,6 +56,7 @@ class SettlementSelectionStatus(BaseModel):
     creator_submitted: bool = False
     participant_submitted: bool = False
     current_user_submitted: bool = False
+    current_user_achieved: Optional[bool] = None
     creator_choice: Optional[SettlementChoiceResponse] = None
     participant_choice: Optional[SettlementChoiceResponse] = None
     matched: bool = False

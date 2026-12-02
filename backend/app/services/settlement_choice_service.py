@@ -251,12 +251,19 @@ class SettlementChoiceService:
         )
         
         # 检查是否已结算
+        current_user_achieved = None
+        if settlement:
+            current_user_achieved = (
+                settlement.creator_achieved if user_id == plan.creator_id
+                else settlement.participant_achieved
+            )
         return SettlementSelectionStatus(
             plan_id=plan_id,
             current_round=current_round,
             creator_submitted=creator_choice is not None,
             participant_submitted=participant_choice is not None,
             current_user_submitted=current_user_choice is not None,
+            current_user_achieved=current_user_achieved,
             creator_choice=SettlementChoiceResponse.model_validate(creator_choice) if creator_choice else None,
             participant_choice=SettlementChoiceResponse.model_validate(participant_choice) if participant_choice else None,
             matched=choices_matched,

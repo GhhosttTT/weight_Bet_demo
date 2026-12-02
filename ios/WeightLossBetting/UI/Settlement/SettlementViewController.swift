@@ -115,6 +115,18 @@ class SettlementViewController: UIViewController {
         return button
     }()
 
+    private let shareAchievementButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle("查看并分享我的成果", for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
+        button.backgroundColor = AppTheme.Colors.primary
+        button.setTitleColor(.white, for: .normal)
+        button.layer.cornerRadius = AppTheme.CornerRadius.medium
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isHidden = true
+        return button
+    }()
+
     // MARK: - Initialization
     init(planId: String, opponentName: String, planTitle: String) {
         self.planId = planId
@@ -158,6 +170,7 @@ class SettlementViewController: UIViewController {
                 case .success(let status):
                     self.latestStatus = status
                     self.updateDisputeUI(status)
+                    self.shareAchievementButton.isHidden = !(status.settlementCompleted && status.currentUserAchieved == true)
                     if status.settlementCompleted {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 结算已完成"
                     } else if status.inArbitration {
@@ -285,6 +298,7 @@ class SettlementViewController: UIViewController {
         view.addSubview(noteLabel)
         view.addSubview(disputeStatusLabel)
         view.addSubview(disputeButton)
+        view.addSubview(shareAchievementButton)
 
         NSLayoutConstraint.activate([
             titleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
@@ -328,6 +342,10 @@ class SettlementViewController: UIViewController {
             disputeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             disputeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             disputeButton.heightAnchor.constraint(equalToConstant: 48),
+            shareAchievementButton.topAnchor.constraint(equalTo: disputeButton.bottomAnchor, constant: 12),
+            shareAchievementButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            shareAchievementButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            shareAchievementButton.heightAnchor.constraint(equalToConstant: 48),
         ])
     }
 
@@ -336,6 +354,7 @@ class SettlementViewController: UIViewController {
         opponentAchievementSegment.addTarget(self, action: #selector(segmentChanged), for: .valueChanged)
         submitButton.addTarget(self, action: #selector(submitSettlement), for: .touchUpInside)
         disputeButton.addTarget(self, action: #selector(disputeTapped), for: .touchUpInside)
+        shareAchievementButton.addTarget(self, action: #selector(shareAchievementTapped), for: .touchUpInside)
     }
 
     // MARK: - Actions
@@ -344,6 +363,11 @@ class SettlementViewController: UIViewController {
         opponentAchievement = opponentAchievementSegment.selectedSegmentIndex == 1
 
         submitButton.isEnabled = myAchievement != nil && opponentAchievement != nil
+    }
+
+    @objc private func shareAchievementTapped() {
+        let detail = PlanDetailViewController(planId: planId)
+        navigationController?.pushViewController(detail, animated: true)
     }
 
     @objc private func submitSettlement() {

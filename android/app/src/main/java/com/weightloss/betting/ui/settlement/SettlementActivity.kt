@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import com.weightloss.betting.data.model.SettlementSelectionStatus
 import com.weightloss.betting.databinding.ActivitySettlementBinding
 import com.weightloss.betting.ui.base.BaseActivity
+import com.weightloss.betting.ui.plan.PlanDetailActivity
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -37,6 +38,9 @@ class SettlementActivity : BaseActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.btnSubmit.setOnClickListener { submit() }
         binding.btnDispute.setOnClickListener { showDisputeDialog() }
+        binding.btnShareAchievement.setOnClickListener {
+            planId?.let { id -> startActivity(android.content.Intent(this, PlanDetailActivity::class.java).putExtra("PLAN_ID", id)) }
+        }
         viewModel.state.observe(this) { render(it) }
         viewModel.disputeState.observe(this) { renderDispute(it) }
         viewModel.load(planId!!)
@@ -78,6 +82,7 @@ class SettlementActivity : BaseActivity() {
                 binding.progressBar.visibility = View.VISIBLE
                 binding.btnSubmit.isEnabled = false
                 binding.btnDispute.visibility = View.GONE
+                binding.btnShareAchievement.visibility = View.GONE
                 binding.tvDisputeStatus.visibility = View.GONE
                 setChoiceEnabled(false)
             }
@@ -85,6 +90,7 @@ class SettlementActivity : BaseActivity() {
                 binding.progressBar.visibility = View.GONE
                 updateStatus(state.status)
                 updateDisputeUI(state.status)
+                updateAchievementShareUI(state.status)
                 binding.btnSubmit.isEnabled = !state.status.settlementCompleted && !state.status.inArbitration
                 setChoiceEnabled(!state.status.currentUserSubmitted && !state.status.settlementCompleted && !state.status.inArbitration)
             }
@@ -95,6 +101,7 @@ class SettlementActivity : BaseActivity() {
                 if (state.status != null) {
                     updateStatus(state.status)
                     updateDisputeUI(state.status)
+                    updateAchievementShareUI(state.status)
                 } else {
                     binding.tvStatus.text = "结算选择已提交，状态刷新失败，请返回后重新打开"
                 }
@@ -104,6 +111,7 @@ class SettlementActivity : BaseActivity() {
                 binding.progressBar.visibility = View.GONE
                 binding.btnSubmit.isEnabled = true
                 binding.btnDispute.visibility = View.GONE
+                binding.btnShareAchievement.visibility = View.GONE
                 binding.tvDisputeStatus.visibility = View.GONE
                 setChoiceEnabled(true)
                 Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
@@ -152,6 +160,10 @@ class SettlementActivity : BaseActivity() {
                 ?.let { "\n管理员备注：$it" } ?: ""
             binding.tvDisputeStatus.text = "争议状态：$label$notes"
         }
+    }
+
+    private fun updateAchievementShareUI(status: SettlementSelectionStatus) {
+        binding.btnShareAchievement.visibility = if (status.settlementCompleted && status.currentUserAchieved == true) View.VISIBLE else View.GONE
     }
 
     private fun showDisputeDialog() {

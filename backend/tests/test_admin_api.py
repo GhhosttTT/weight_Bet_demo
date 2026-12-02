@@ -645,6 +645,32 @@ def test_doublecheck_confirm_records_plan_activation_event(admin_context, monkey
     db.close()
 
 
+def test_confirm_plan_records_activation_for_invited_member(admin_context, monkeypatch):
+    monkeypatch.setattr(
+        BettingPlanService,
+        "confirm_plan",
+        staticmethod(lambda db, plan_id, user_id: {"id": plan_id, "status": "active"}),
+    )
+    db = Session()
+    db.add(BettingPlan(
+        id="member-activated-plan", creator_id="admin-user", participant_id="member-user",
+        status=PlanStatus.WAITING_DOUBLE_CHECK, bet_amount=20,
+        start_date=datetime.utcnow(), end_date=datetime.utcnow() + timedelta(days=30),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+        participant_initial_weight=85, participant_target_weight=80, participant_target_weight_loss=5,
+    ))
+    db.commit()
+    from app.api.betting_plans import confirm_plan as confirm_plan_route
+    confirm_plan_route("member-activated-plan", "admin-user", db)
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "plan_activated",
+        GrowthEvent.user_id == "member-user",
+        GrowthEvent.idempotency_key == "plan_activated:member-activated-plan:member-user",
+    ).one()
+    assert event.event_metadata == {"plan_id": "member-activated-plan"}
+    db.close()
+
+
 def test_register_started_accepts_active_result_share_referral(admin_context):
     client = admin_context["client"]
     db = Session()

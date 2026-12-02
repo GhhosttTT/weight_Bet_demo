@@ -18,11 +18,11 @@ from pydantic import BaseModel
 router = APIRouter()
 
 
-def _record_plan_activation_event(db: Session, plan_id: str, user_id: str) -> None:
-    """记录计划真正进入 active 的增长阶段，兼容所有确认入口。"""
+def _record_plan_activation_event(db: Session, plan_id: str, user_id: str, idempotency_key: str = None) -> None:
+    """按参与用户记录计划进入 active，兼容所有确认入口。"""
     user = db.query(User).filter(User.id == user_id).first()
     add_growth_event_once(
-        db, idempotency_key=f"plan_activated:{plan_id}",
+        db, idempotency_key=idempotency_key or f"plan_activated:{plan_id}",
         id=str(uuid.uuid4()), user_id=user_id,
         event_name="plan_activated",
         referral_code=getattr(user, "growth_referral_code", None),
@@ -30,6 +30,17 @@ def _record_plan_activation_event(db: Session, plan_id: str, user_id: str) -> No
         campaign=getattr(user, "growth_campaign", None),
         event_metadata={"plan_id": plan_id},
     )
+
+
+def _record_plan_activation_for_members(db: Session, plan_id: str, actor_id: str) -> None:
+    """确认计划时同时归因创建者和参与者，避免邀请用户在激活阶段丢失。"""
+    plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).first()
+    member_ids = {actor_id}
+    if plan:
+        member_ids.update(member_id for member_id in (plan.creator_id, plan.participant_id) if member_id)
+    for member_id in member_ids:
+        key = f"plan_activated:{plan_id}" if member_id == actor_id else f"plan_activated:{plan_id}:{member_id}"
+        _record_plan_activation_event(db, plan_id, member_id, key)
 
 
 @router.post("", response_model=PlanResponse, status_code=201)
@@ -187,7 +198,7 @@ def confirm_plan(
     只有创建者可以确认，确认后计划正式生效（active）
     """
     plan = BettingPlanService.confirm_plan(db, plan_id, current_user_id)
-    _record_plan_activation_event(db, plan_id, current_user_id)
+    _record_plan_activation_for_members(db, plan_id, current_user_id)
     db.commit()
     return plan
 
@@ -399,7 +410,7 @@ def doublecheck_plan(
     action = request.action.lower()
     if action == "confirm":
         plan = BettingPlanService.confirm_plan(db, plan_id, current_user_id)
-        _record_plan_activation_event(db, plan_id, current_user_id)
+        _record_plan_activation_for_members(db, plan_id, current_user_id)
         db.commit()
         return plan
     elif action in ["cancel", "reject"]:

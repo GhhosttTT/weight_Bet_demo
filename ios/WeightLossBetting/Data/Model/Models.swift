@@ -269,11 +269,15 @@ struct RegisterRequest: Codable {
     let height: Double
     let currentWeight: Double
     let referralCode: String?
+    let growthSource: String?
+    let growthCampaign: String?
     
     enum CodingKeys: String, CodingKey {
         case email, password, nickname, gender, age, height
         case currentWeight = "current_weight"
         case referralCode = "referral_code"
+        case growthSource = "growth_source"
+        case growthCampaign = "growth_campaign"
     }
 }
 

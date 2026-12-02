@@ -32,7 +32,7 @@ class AuthRepository {
         }
     }
     
-    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, growthSource: String? = nil, growthCampaign: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         apiService.register(
             email: email,
             password: password,
@@ -41,7 +41,9 @@ class AuthRepository {
             age: age,
             height: height,
             currentWeight: currentWeight,
-            referralCode: referralCode
+            referralCode: referralCode,
+            growthSource: growthSource,
+            growthCampaign: growthCampaign
         ) { [weak self] result in
             switch result {
             case .success(let authResponse):
@@ -51,6 +53,8 @@ class AuthRepository {
                 
                 self?.saveUserId(authResponse.userId)
                 UserDefaults.standard.removeObject(forKey: "growth_referral_code")
+                UserDefaults.standard.removeObject(forKey: "growth_source")
+                UserDefaults.standard.removeObject(forKey: "growth_campaign")
                 
                 print("   - User created locally (CoreData caching skipped)")
                 
@@ -62,8 +66,8 @@ class AuthRepository {
         }
     }
     
-    func googleLogin(idToken: String, nonce: String, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
-        apiService.googleLogin(idToken: idToken, nonce: nonce, referralCode: referralCode) { [weak self] result in
+    func googleLogin(idToken: String, nonce: String, referralCode: String? = nil, growthSource: String? = nil, growthCampaign: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+        apiService.googleLogin(idToken: idToken, nonce: nonce, referralCode: referralCode, growthSource: growthSource, growthCampaign: growthCampaign) { [weak self] result in
             switch result {
             case .success(let authResponse):
                 // Save tokens to Keychain
@@ -72,6 +76,8 @@ class AuthRepository {
                 
                 self?.saveUserId(authResponse.userId)
                 UserDefaults.standard.removeObject(forKey: "growth_referral_code")
+                UserDefaults.standard.removeObject(forKey: "growth_source")
+                UserDefaults.standard.removeObject(forKey: "growth_campaign")
                 
                 print("   - User created locally (CoreData caching skipped)")
                 

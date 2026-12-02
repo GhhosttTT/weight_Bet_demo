@@ -43,7 +43,9 @@ class RegisterViewModel @Inject constructor(
         age: Int,
         height: Double,
         currentWeight: Double,
-        referralCode: String? = null
+        referralCode: String? = null,
+        growthSource: String? = null,
+        growthCampaign: String? = null
     ) {
         // 验证输入
         val validationError = validateInput(
@@ -66,7 +68,9 @@ class RegisterViewModel @Inject constructor(
                 age = age,
                 height = height,
                 currentWeight = currentWeight,
-                referralCode = referralCode
+                referralCode = referralCode,
+                growthSource = growthSource,
+                growthCampaign = growthCampaign
             )
             
             when (val result = authRepository.register(request)) {

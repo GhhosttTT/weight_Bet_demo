@@ -25,6 +25,13 @@ class RegisterActivity : BaseActivity() {
     private val referralCode: String?
         get() = (intent?.data?.getQueryParameter("ref")
             ?: intent?.getStringExtra("growth_referral_code"))?.takeIf { it.isNotBlank() }
+    private val growthSource: String?
+        get() = (intent?.data?.getQueryParameter("utm_source")
+            ?: intent?.getStringExtra("growth_source")
+            ?: "android_register").takeIf { !it.isNullOrBlank() }
+    private val growthCampaign: String?
+        get() = (intent?.data?.getQueryParameter("utm_campaign")
+            ?: intent?.getStringExtra("growth_campaign"))?.takeIf { it.isNotBlank() }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,7 +67,7 @@ class RegisterActivity : BaseActivity() {
             val currentWeight = binding.etCurrentWeight.text.toString().toDoubleOrNull() ?: 0.0
             
             viewModel.register(
-                email, password, confirmPassword, nickname, gender, age, height, currentWeight, referralCode
+                email, password, confirmPassword, nickname, gender, age, height, currentWeight, referralCode, growthSource, growthCampaign
             )
         }
         
@@ -68,6 +75,8 @@ class RegisterActivity : BaseActivity() {
         binding.tvLogin.setOnClickListener {
             startActivity(Intent(this, LoginActivity::class.java).apply {
                 referralCode?.let { putExtra("growth_referral_code", it) }
+                growthSource?.let { putExtra("growth_source", it) }
+                growthCampaign?.let { putExtra("growth_campaign", it) }
             })
             finish()
         }

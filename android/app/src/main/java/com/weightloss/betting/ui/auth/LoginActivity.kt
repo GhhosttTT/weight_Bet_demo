@@ -32,6 +32,10 @@ class LoginActivity : BaseActivity() {
 
     private val referralCode: String?
         get() = intent?.getStringExtra("growth_referral_code")?.takeIf { it.isNotBlank() }
+    private val growthSource: String?
+        get() = (intent?.getStringExtra("growth_source") ?: "android_register").takeIf { it.isNotBlank() }
+    private val growthCampaign: String?
+        get() = intent?.getStringExtra("growth_campaign")?.takeIf { it.isNotBlank() }
 
     private val credentialManager by lazy { CredentialManager.create(this) }
     
@@ -73,6 +77,8 @@ class LoginActivity : BaseActivity() {
             Log.d("LoginActivity", "Register button clicked")
             startActivity(Intent(this, RegisterActivity::class.java).apply {
                 referralCode?.let { putExtra("growth_referral_code", it) }
+                growthSource?.let { putExtra("growth_source", it) }
+                growthCampaign?.let { putExtra("growth_campaign", it) }
             })
         }
         
@@ -108,7 +114,7 @@ class LoginActivity : BaseActivity() {
                     credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
                 ) {
                     val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                    viewModel.googleLogin(googleCredential.idToken, nonce, referralCode)
+                    viewModel.googleLogin(googleCredential.idToken, nonce, referralCode, growthSource, growthCampaign)
                 } else {
                     showLoading(false)
                     Toast.makeText(this@LoginActivity, "Google 未返回有效身份凭证", Toast.LENGTH_LONG).show()

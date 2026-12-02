@@ -15,7 +15,11 @@ data class RegisterRequest(
     @SerializedName("current_weight")
     val currentWeight: Double,
     @SerializedName("referral_code")
-    val referralCode: String? = null
+    val referralCode: String? = null,
+    @SerializedName("growth_source")
+    val growthSource: String? = null,
+    @SerializedName("growth_campaign")
+    val growthCampaign: String? = null
 )
 
 data class LoginRequest(
@@ -33,7 +37,11 @@ data class GoogleLoginRequest(
     val idToken: String,
     val nonce: String,
     @SerializedName("referral_code")
-    val referralCode: String? = null
+    val referralCode: String? = null,
+    @SerializedName("growth_source")
+    val growthSource: String? = null,
+    @SerializedName("growth_campaign")
+    val growthCampaign: String? = null
 )
 
 data class AuthResult(

@@ -62,8 +62,8 @@ class AuthRepository @Inject constructor(
     /**
      * Google 登录
      */
-    suspend fun googleLogin(idToken: String, nonce: String, referralCode: String? = null): NetworkResult<AuthResult> {
-        val request = GoogleLoginRequest(idToken = idToken, nonce = nonce, referralCode = referralCode)
+    suspend fun googleLogin(idToken: String, nonce: String, referralCode: String? = null, growthSource: String? = null, growthCampaign: String? = null): NetworkResult<AuthResult> {
+        val request = GoogleLoginRequest(idToken = idToken, nonce = nonce, referralCode = referralCode, growthSource = growthSource, growthCampaign = growthCampaign)
         val result = safeApiCall { apiService.googleLogin(request) }
         
         // 如果登录成功,保存令牌和用户ID

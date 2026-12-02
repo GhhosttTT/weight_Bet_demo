@@ -105,7 +105,7 @@ class APIService {
             }
     }
     
-    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+    func register(email: String, password: String, nickname: String, gender: Gender, age: Int, height: Double, currentWeight: Double, referralCode: String? = nil, growthSource: String? = nil, growthCampaign: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         let request = RegisterRequest(
             email: email,
             password: password,
@@ -114,7 +114,9 @@ class APIService {
             age: age,
             height: height,
             currentWeight: currentWeight,
-            referralCode: referralCode
+            referralCode: referralCode,
+            growthSource: growthSource,
+            growthCampaign: growthCampaign
         )
         
         session.request("\(baseURL)/auth/register",
@@ -155,11 +157,13 @@ class APIService {
             }
     }
     
-    func googleLogin(idToken: String, nonce: String, referralCode: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
+    func googleLogin(idToken: String, nonce: String, referralCode: String? = nil, growthSource: String? = nil, growthCampaign: String? = nil, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         var parameters: [String: String] = ["id_token": idToken, "nonce": nonce]
         if let referralCode, !referralCode.isEmpty {
             parameters["referral_code"] = referralCode
         }
+        if let growthSource, !growthSource.isEmpty { parameters["growth_source"] = growthSource }
+        if let growthCampaign, !growthCampaign.isEmpty { parameters["growth_campaign"] = growthCampaign }
         
         session.request("\(baseURL)/auth/google",
                        method: .post,

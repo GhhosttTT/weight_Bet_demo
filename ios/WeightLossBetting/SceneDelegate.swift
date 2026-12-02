@@ -149,5 +149,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
               let referral = components.queryItems?.first(where: { $0.name == "ref" })?.value,
               !referral.isEmpty else { return }
         UserDefaults.standard.set(referral, forKey: "growth_referral_code")
+        let items = components.queryItems ?? []
+        UserDefaults.standard.set(items.first(where: { $0.name == "utm_source" })?.value ?? "ios_register", forKey: "growth_source")
+        if let campaign = items.first(where: { $0.name == "utm_campaign" })?.value {
+            UserDefaults.standard.set(campaign, forKey: "growth_campaign")
+        }
     }
 }

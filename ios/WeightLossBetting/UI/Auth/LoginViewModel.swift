@@ -57,7 +57,9 @@ class LoginViewModel {
                 return
             }
             let referralCode = UserDefaults.standard.string(forKey: "growth_referral_code")
-            self?.authRepository.googleLogin(idToken: idToken, nonce: nonce, referralCode: referralCode) { authResult in
+            let growthSource = UserDefaults.standard.string(forKey: "growth_source") ?? "ios_register"
+            let growthCampaign = UserDefaults.standard.string(forKey: "growth_campaign")
+            self?.authRepository.googleLogin(idToken: idToken, nonce: nonce, referralCode: referralCode, growthSource: growthSource, growthCampaign: growthCampaign) { authResult in
                 switch authResult {
                 case .success:
                     self?.preloadRecommendation()

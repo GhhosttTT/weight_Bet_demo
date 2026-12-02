@@ -35,9 +35,15 @@ def test_apple_universal_links_endpoint_uses_team_and_bundle_identity(monkeypatc
 
 
 def test_web_register_fallback_preserves_referral_code():
-    response = TestClient(app).get("/register?ref=share-token-1")
+    response = TestClient(app).get(
+        "/register?ref=share-token-1&utm_source=wechat&utm_campaign=winter"
+    )
 
     assert response.status_code == 200
     assert "创建你的第一个目标" in response.text
     assert "name='referral_code' value='share-token-1'" in response.text
+    assert 'const attributionSource="wechat"' in response.text
+    assert 'const attributionCampaign="winter"' in response.text
+    assert "data.growth_source=attributionSource" in response.text
+    assert "data.growth_campaign=attributionCampaign||undefined" in response.text
     assert "/api/auth/register" in response.text

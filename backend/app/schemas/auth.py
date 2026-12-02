@@ -1,6 +1,7 @@
 """
 认证相关的 Pydantic 模式
 """
+from typing import Optional
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -19,6 +20,7 @@ class RegisterRequest(BaseModel):
     age: int = Field(..., ge=13, le=120)
     height: float = Field(..., ge=100.0, le=250.0)
     current_weight: float = Field(..., ge=30.0, le=300.0)
+    referral_code: Optional[str] = Field(default=None, max_length=100)
 
 
 class TokenResponse(BaseModel):

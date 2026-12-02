@@ -48,6 +48,7 @@ class CreatePlanRequest(BaseModel):
     target_weight: float = Field(..., ge=30.0, le=300.0)
     description: Optional[str] = Field(None, max_length=500)
     invitee_id: Optional[str] = None
+    referral_code: Optional[str] = Field(None, max_length=100)
     
     @field_validator('end_date')
     @classmethod

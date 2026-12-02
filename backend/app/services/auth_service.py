@@ -13,6 +13,7 @@ from app.models.user import User, Gender
 from app.models.balance import Balance
 from app.models.refresh_token import RefreshToken
 from app.models.device_token import DeviceToken
+from app.models.growth_event import GrowthEvent
 from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult
 from app.utils.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 from app.logger import get_logger
@@ -76,7 +77,8 @@ class AuthService:
             age=request.age,
             height=request.height,
             current_weight=request.current_weight,
-            target_weight=None
+            target_weight=None,
+            growth_referral_code=request.referral_code,
         )
         
         db.add(new_user)
@@ -88,6 +90,11 @@ class AuthService:
             frozen_balance=0.0
         )
         db.add(new_balance)
+        db.add(GrowthEvent(
+            id=str(uuid.uuid4()), user_id=user_id, event_name="register_completed",
+            referral_code=request.referral_code,
+            event_metadata={"channel": "email"},
+        ))
         
         db.commit()
         db.refresh(new_user)

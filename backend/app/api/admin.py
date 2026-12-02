@@ -64,6 +64,36 @@ def growth_summary(
     return {"days": days, "events": [{"event_name": name, "source": source or "unknown", "count": count} for name, source, count in rows]}
 
 
+@router.get("/growth/funnel")
+def growth_funnel(
+    days: int = Query(30, ge=1, le=365),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    since = datetime.utcnow() - timedelta(days=days)
+    stages = {
+        "achievement_shared": db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
+            GrowthEvent.event_name == "achievement_shared", GrowthEvent.created_at >= since,
+        ).scalar() or 0,
+        "landing_viewed": db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
+            GrowthEvent.event_name == "landing_viewed", GrowthEvent.created_at >= since,
+        ).scalar() or 0,
+        "cta_clicked": db.query(func.count(func.distinct(GrowthEvent.referral_code))).filter(
+            GrowthEvent.event_name == "cta_clicked", GrowthEvent.created_at >= since,
+        ).scalar() or 0,
+        "register_completed": db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
+            GrowthEvent.event_name == "register_completed", GrowthEvent.created_at >= since,
+        ).scalar() or 0,
+        "first_plan_created": db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
+            GrowthEvent.event_name == "first_plan_created", GrowthEvent.created_at >= since,
+        ).scalar() or 0,
+        "first_check_in": db.query(func.count(func.distinct(GrowthEvent.user_id))).filter(
+            GrowthEvent.event_name == "first_check_in", GrowthEvent.created_at >= since,
+        ).scalar() or 0,
+    }
+    return {"days": days, "stages": stages}
+
+
 @router.get("/users", response_model=List[AdminUserRow])
 def list_users(
     q: Optional[str] = Query(None, max_length=100),

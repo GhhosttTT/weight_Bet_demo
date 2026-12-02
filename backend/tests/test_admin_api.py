@@ -15,6 +15,7 @@ from app.models import (
     Settlement, Dispute, DisputeStatus,
     Transaction, TransactionType, TransactionStatus,
     PlatformLedgerEntry,
+    GrowthEvent,
 )
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 from app.services.notification_service import NotificationService
@@ -462,3 +463,28 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     )
     assert revoked.status_code == 200
     assert client.get(share_url).status_code == 404
+
+
+def test_registration_keeps_result_share_attribution_for_funnel(admin_context):
+    client = admin_context["client"]
+    response = client.post("/api/auth/register", json={
+        "email": "attributed@example.com",
+        "password": "secret123",
+        "nickname": "归因用户",
+        "gender": "other",
+        "age": 29,
+        "height": 170,
+        "current_weight": 70,
+        "referral_code": "share-token-1",
+    })
+    assert response.status_code == 201
+    db = Session()
+    event = db.query(GrowthEvent).filter(
+        GrowthEvent.event_name == "register_completed",
+        GrowthEvent.user_id == response.json()["user_id"],
+    ).one()
+    assert event.referral_code == "share-token-1"
+    db.close()
+    funnel = client.get("/api/admin/growth/funnel?days=30", headers=admin_context["admin"])
+    assert funnel.status_code == 200
+    assert funnel.json()["stages"]["register_completed"] == 1

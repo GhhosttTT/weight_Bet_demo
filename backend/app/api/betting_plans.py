@@ -2,6 +2,7 @@
 对赌计划 API 路由
 """
 from fastapi import APIRouter, Depends, Query, HTTPException, status
+import uuid
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from app.database import get_db
@@ -10,6 +11,8 @@ from app.services.betting_plan_service import BettingPlanService
 from app.middleware.auth import get_current_user_id
 from app.models.betting_plan import PlanStatus, BettingPlan
 from app.models.invitation import Invitation, InvitationStatus
+from app.models.user import User
+from app.models.growth_event import GrowthEvent
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -32,7 +35,20 @@ def create_plan(
     - **description**: 计划描述 (可选)
     - **invitee_id**: 邀请对象 ID (可选)
     """
-    return BettingPlanService.create_plan(db, current_user_id, request)
+    had_plan = db.query(BettingPlan.id).filter(
+        (BettingPlan.creator_id == current_user_id) | (BettingPlan.participant_id == current_user_id)
+    ).first() is not None
+    plan = BettingPlanService.create_plan(db, current_user_id, request)
+    if not had_plan:
+        user = db.query(User).filter(User.id == current_user_id).first()
+        db.add(GrowthEvent(
+            id=str(uuid.uuid4()), user_id=current_user_id,
+            event_name="first_plan_created",
+            referral_code=(request.referral_code if request.referral_code else getattr(user, "growth_referral_code", None)),
+            event_metadata={"plan_id": plan.id},
+        ))
+        db.commit()
+    return plan
 
 
 @router.get("/{plan_id}", response_model=PlanResponse)

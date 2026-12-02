@@ -260,6 +260,67 @@ def growth_funnel(
     }
 
 
+@router.get("/growth/funnel/by-source")
+def growth_funnel_by_source(
+    days: int = Query(30, ge=1, le=365),
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """按来源和活动拆分关键增长阶段，帮助运营比较渠道带来的用户质量。"""
+    since = datetime.utcnow() - timedelta(days=days)
+    dimensions = db.query(GrowthEvent.source, GrowthEvent.campaign).filter(
+        GrowthEvent.created_at >= since,
+        GrowthEvent.source.isnot(None),
+    ).distinct().all()
+    rows = []
+    for source, campaign in dimensions:
+        def dimension_filter(query):
+            query = query.filter(GrowthEvent.source == source)
+            if campaign is None:
+                return query.filter(GrowthEvent.campaign.is_(None))
+            return query.filter(GrowthEvent.campaign == campaign)
+
+        def share_count(event_name: str) -> int:
+            return dimension_filter(db.query(func.count(func.distinct(GrowthEvent.referral_code)))).filter(
+                GrowthEvent.event_name == event_name,
+                GrowthEvent.referral_code.isnot(None),
+            ).scalar() or 0
+
+        def user_count(event_name: str) -> int:
+            return dimension_filter(db.query(func.count(func.distinct(GrowthEvent.user_id)))).filter(
+                GrowthEvent.event_name == event_name,
+                GrowthEvent.user_id.isnot(None),
+                GrowthEvent.referral_code.isnot(None),
+            ).scalar() or 0
+
+        stages = {
+            "achievement_shared": share_count("achievement_shared"),
+            "share_clicked": share_count("share_clicked"),
+            "landing_viewed": share_count("landing_viewed"),
+            "cta_clicked": share_count("cta_clicked"),
+            "register_started": share_count("register_started"),
+            "register_completed": user_count("register_completed"),
+            "first_charge": user_count("first_charge"),
+            "first_plan_created": user_count("first_plan_created"),
+            "first_check_in": user_count("first_check_in"),
+        }
+        funnel_order = list(stages)
+        rates = {}
+        for index, name in enumerate(funnel_order):
+            if index == 0:
+                rates[name] = 100.0 if stages[name] else 0.0
+                continue
+            previous = stages[funnel_order[index - 1]]
+            rates[name] = round(stages[name] * 100 / previous, 1) if previous else 0.0
+        rows.append({
+            "source": source,
+            "campaign": campaign or "unknown",
+            "stages": stages,
+            "conversion_rates": rates,
+        })
+    return {"days": days, "rows": rows}
+
+
 @router.get("/users", response_model=List[AdminUserRow])
 def list_users(
     q: Optional[str] = Query(None, max_length=100),

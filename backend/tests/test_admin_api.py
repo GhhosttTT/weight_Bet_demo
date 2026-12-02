@@ -622,6 +622,32 @@ def test_growth_funnel_counts_referred_seven_day_return(admin_context):
     assert funnel.json()["cross_funnel"]["registered_users_per_share"] == 0.0
 
 
+def test_growth_funnel_can_be_broken_down_by_source_and_campaign(admin_context):
+    db = Session()
+    db.add_all([
+        GrowthEvent(
+            id="source-share", event_name="achievement_shared", source="ios_share",
+            campaign="achievement_result", referral_code="source-token",
+            event_metadata={}, created_at=datetime.utcnow(),
+        ),
+        GrowthEvent(
+            id="source-register", event_name="register_completed", source="ios_share",
+            campaign="achievement_result", referral_code="source-token", user_id="member-user",
+            event_metadata={}, created_at=datetime.utcnow(),
+        ),
+    ])
+    db.commit()
+    response = admin_context["client"].get(
+        "/api/admin/growth/funnel/by-source?days=30",
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 200
+    row = next(item for item in response.json()["rows"] if item["source"] == "ios_share")
+    assert row["campaign"] == "achievement_result"
+    assert row["stages"]["achievement_shared"] == 1
+    assert row["stages"]["register_completed"] == 1
+
+
 def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_context):
     plan_id = str(uuid.uuid4())
     db = Session()

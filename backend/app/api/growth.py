@@ -43,7 +43,8 @@ class GrowthEventRequest(BaseModel):
 
 
 class SupportRequest(BaseModel):
-    anonymous_id: Optional[str] = Field(default=None, max_length=100)
+    # 支持动作必须绑定短期匿名访客标识，才能防止无标识脚本重复制造社会证明。
+    anonymous_id: str = Field(min_length=8, max_length=100)
     reaction: str = Field(default="clap", max_length=20)
 
     @field_validator("reaction")

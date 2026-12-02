@@ -705,6 +705,7 @@ def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(adm
     token = share["share_token"]
     click_url = f"/api/growth/result-shares/{token}/share-clicked"
     support_url = f"/api/growth/result-shares/{token}/support"
+    assert client.post(support_url, json={"reaction": "clap"}).status_code == 422
     assert client.post(click_url, json={"anonymous_id": "visitor-1", "source": "wechat"}).json()["recorded"]
     assert client.post(click_url, json={"anonymous_id": "visitor-1", "source": "wechat"}).json()["already_recorded"]
     assert client.post(support_url, json={"anonymous_id": "visitor-1"}).json()["supported"]

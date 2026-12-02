@@ -565,7 +565,9 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
         json={"anonymous_id": "viewer-1", "reaction": "clap"},
     )
     assert support.status_code == 200
-    assert support.json() == {"supported": True, "reaction": "clap"}
+    assert support.json()["supported"] is True
+    assert support.json()["reaction"] == "clap"
+    assert support.json()["support_count"] == 1
     funnel = client.get("/api/admin/growth/funnel?days=30", headers=admin_context["admin"])
     assert funnel.status_code == 200
     assert funnel.json()["stages"]["support_clicked"] == 1

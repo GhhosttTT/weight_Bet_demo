@@ -9,6 +9,8 @@ from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult, RefreshT
 from app.services.auth_service import AuthService
 from app.middleware.auth import get_current_user
 from app.models.user import User
+from app.models.invitation import Invitation, InvitationStatus
+from datetime import datetime
 from app.config import settings
 from app.logger import get_logger
 
@@ -20,8 +22,14 @@ router = APIRouter()
 @router.post("/handoff", response_model=HandoffResponse)
 def create_handoff(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     code = AuthService.create_handoff(db, current_user)
+    pending_invitation = db.query(Invitation).filter(
+        Invitation.invitee_id == current_user.id,
+        Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED]),
+        Invitation.expires_at > datetime.utcnow(),
+    ).first()
+    destination = "accept-invite" if pending_invitation else "register"
     return HandoffResponse(
-        handoff_url=f"{settings.PUBLIC_APP_URL.rstrip('/')}/register?handoff={code}",
+        handoff_url=f"{settings.PUBLIC_APP_URL.rstrip('/')}/{destination}?handoff={code}",
         expires_in=300,
     )
 

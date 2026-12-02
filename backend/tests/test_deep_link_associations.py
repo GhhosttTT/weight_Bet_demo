@@ -78,3 +78,15 @@ def test_web_handoff_fallback_continues_into_first_plan_creation():
     assert "/api/auth/handoff/redeem" in create_plan.text
     assert "/api/betting-plans" in create_plan.text
     assert "创建我的目标" in create_plan.text
+
+
+def test_web_invitation_handoff_has_acceptance_form():
+    code = "handoff-code-abcdefghijklmnopqrstuvwxyz-123456"
+    response = TestClient(app).get(f"/accept-invite?handoff={code}")
+
+    assert response.status_code == 200
+    assert "接受好友的目标" in response.text
+    assert "/api/invitations?status=pending" in response.text
+    assert "/api/betting-plans/" in response.text
+    assert "接受这个目标" in response.text
+    assert response.headers["cache-control"] == "private, no-store, max-age=0"

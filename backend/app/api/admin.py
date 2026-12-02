@@ -132,6 +132,7 @@ def growth_funnel(
         "register_completed": distinct_referred_user_count("register_completed"),
         "first_charge": distinct_referred_user_count("first_charge"),
         "first_plan_created": distinct_referred_user_count("first_plan_created"),
+        "first_plan_joined": distinct_referred_user_count("first_plan_joined"),
         "first_check_in": distinct_referred_user_count("first_check_in"),
     }
     share_funnel_stages = {
@@ -142,7 +143,7 @@ def growth_funnel(
     }
     user_funnel_stages = {
         key: stages[key] for key in (
-            "register_completed", "first_charge", "first_plan_created", "first_check_in",
+            "register_completed", "first_charge", "first_plan_created", "first_plan_joined", "first_check_in",
         )
     }
 

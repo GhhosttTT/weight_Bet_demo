@@ -84,6 +84,11 @@
     document.getElementById('login-form').onsubmit=async e=>{e.preventDefault();const err=document.getElementById('login-error');err.textContent='';try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.value,password:password.value})});const d=await r.json();if(!r.ok)throw Error(d.message||d.detail||'登录失败');state.token=d.access_token;state.refreshToken=d.refresh_token;state.email=email.value;sessionStorage.setItem('wb_admin_token',state.token);sessionStorage.setItem('wb_admin_refresh_token',state.refreshToken);sessionStorage.setItem('wb_admin_email',state.email);boot()}catch(x){err.textContent=x.message}};
     async function logout(){const refreshToken=state.refreshToken;state.token=null;state.refreshToken=null;sessionStorage.removeItem('wb_admin_token');sessionStorage.removeItem('wb_admin_refresh_token');sessionStorage.removeItem('wb_admin_email');document.getElementById('login').hidden=false;document.getElementById('app').hidden=true;if(refreshToken){try{await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})})}catch(_){/* 本地退出仍然完成；服务端会在令牌过期后拒绝访问 */}}}
     async function boot(){try{await api('/dashboard');document.getElementById('login').hidden=true;document.getElementById('app').hidden=false;document.getElementById('admin-email').textContent=state.email;run(loadDashboard)}catch(x){logout();if(state.token)document.getElementById('login-error').textContent=x.message}}
+    const activationGrowthLabels={invite_sent:'发出邀请',invite_accepted:'接受邀请'};
+    const growthEventSelect=document.getElementById('growth-event');
+    if(growthEventSelect){growthEventSelect.insertAdjacentHTML('beforeend','<option value="invite_sent">发出邀请</option><option value="invite_accepted">接受邀请</option>')}
+    const loadGrowthWithActivationLabels=loadGrowth;
+    loadGrowth=async()=>{await loadGrowthWithActivationLabels();document.querySelectorAll('#growth-table td,#growth-events-table td').forEach(cell=>{if(activationGrowthLabels[cell.textContent])cell.textContent=activationGrowthLabels[cell.textContent]})};
     if(state.token)boot();
   </script>
 </body></html>

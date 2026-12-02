@@ -147,6 +147,31 @@ def growth_funnel(
         )
     }
 
+    # 固定同一批“本周期通过成果分享注册”的用户，避免跨时间窗口拼接转化率。
+    cohort_registrations = db.query(
+        GrowthEvent.user_id, func.min(GrowthEvent.created_at).label("registered_at")
+    ).filter(
+        GrowthEvent.event_name == "register_completed",
+        GrowthEvent.created_at >= since,
+        GrowthEvent.referral_code.isnot(None),
+        GrowthEvent.user_id.isnot(None),
+    ).group_by(GrowthEvent.user_id).all()
+    cohort_registered_at = {user_id: registered_at for user_id, registered_at in cohort_registrations}
+    cohort_stages = {"register_completed": len(cohort_registered_at)}
+    for event_name in ("first_charge", "first_plan_created", "first_plan_joined", "first_check_in"):
+        matched_users = set()
+        if cohort_registered_at:
+            rows = db.query(GrowthEvent.user_id, GrowthEvent.created_at).filter(
+                GrowthEvent.event_name == event_name,
+                GrowthEvent.user_id.in_(cohort_registered_at.keys()),
+                GrowthEvent.created_at >= since,
+            ).all()
+            matched_users = {
+                user_id for user_id, created_at in rows
+                if created_at >= cohort_registered_at[user_id]
+            }
+        cohort_stages[event_name] = len(matched_users)
+
     def conversion_rates_for(stage_values: dict) -> dict:
         names = list(stage_values)
         rates = {}
@@ -219,6 +244,13 @@ def growth_funnel(
             "unit": "unique_user_id",
             "stages": user_funnel_stages,
             "conversion_rates": conversion_rates_from_anchor(user_funnel_stages, "register_completed"),
+            "conversion_basis": "register_completed",
+        },
+        "cohort_funnel": {
+            "unit": "unique_user_id",
+            "cohort": "register_completed_with_referral",
+            "stages": cohort_stages,
+            "conversion_rates": conversion_rates_from_anchor(cohort_stages, "register_completed"),
             "conversion_basis": "register_completed",
         },
         "cross_funnel": {

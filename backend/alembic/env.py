@@ -76,7 +76,8 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
+    # Commit both the schema and Alembic stamp after a successful bootstrap.
+    with connectable.begin() as connection:
         # 历史链从 001 开始时默认业务表已经存在，空库直接升级会在
         # invitations 外键和 betting_plans 字段处失败。空库使用当前完整
         # metadata 建立初始结构，再记录当前 head；已有库仍按历史迁移顺序升级。

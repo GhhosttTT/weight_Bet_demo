@@ -1,0 +1,18 @@
+# Deployment check only. No paid resources, external database, or payment keys.
+services:
+  - type: web
+    name: weight-bet-check-6b80ae5
+    runtime: python
+    plan: free
+    region: singapore
+    branch: render-check-6b80ae5
+    autoDeployTrigger: 'off'
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt bcrypt==4.0.1
+    startCommand: python render_check.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.14"
+      - key: PREVIEW_ACCESS_KEY
+        generateValue: true

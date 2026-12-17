@@ -10,12 +10,13 @@ import java.io.File
  */
 class Tasks25To27Test {
 
-    private val projectRoot = System.getProperty("user.dir")
-    private val androidRoot = if (File(projectRoot, "android").exists()) {
-        File(projectRoot, "android")
-    } else {
-        File(projectRoot)
-    }
+    // AGP starts local unit tests in the app module. CI may start them at
+    // the Gradle or repository root instead; locate the actual Android project.
+    private val androidRoot = generateSequence(File(System.getProperty("user.dir")).absoluteFile) {
+        it.parentFile
+    }.flatMap { sequenceOf(it, File(it, "android")) }
+        .firstOrNull { File(it, "settings.gradle").isFile && File(it, "app/src/main/AndroidManifest.xml").isFile }
+        ?: error("找不到 Android 项目根目录")
 
     // ==================== 任务 25: 通知功能测试 ====================
 

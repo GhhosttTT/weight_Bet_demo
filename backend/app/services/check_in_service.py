@@ -3,7 +3,7 @@
 """
 import uuid
 from sqlalchemy.orm import Session
-from sqlalchemy import and_
+from sqlalchemy import and_, func
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 from datetime import datetime, date
@@ -338,24 +338,24 @@ class CheckInService:
                 detail="您不是该计划的参与者"
             )
         
-        # 获取所有打卡记录
-        check_ins = db.query(CheckIn).filter(
-            and_(
-                CheckIn.plan_id == plan_id,
-                CheckIn.user_id == user_id,
-                CheckIn.review_status == ReviewStatus.APPROVED
-            )
-        ).order_by(CheckIn.check_in_date.asc()).all()
-        
+        filters = (
+            CheckIn.plan_id == plan_id,
+            CheckIn.user_id == user_id,
+            CheckIn.review_status == ReviewStatus.APPROVED,
+        )
+        latest_weight = (
+            db.query(CheckIn.weight).filter(*filters)
+            .order_by(CheckIn.check_in_date.desc()).limit(1).scalar_subquery()
+        )
+        # Return the latest weight and total from one statement and one snapshot.
+        current_weight, check_in_count = db.query(latest_weight, func.count(CheckIn.id)).filter(*filters).one()
+
         # 计算当前体重和进度
-        if not check_ins:
+        if current_weight is None:
             current_weight = initial_weight
             weight_loss = 0.0
             progress_percentage = 0.0
         else:
-            # 使用最新的打卡记录
-            latest_check_in = check_ins[-1]
-            current_weight = latest_check_in.weight
             weight_loss = initial_weight - current_weight
             
             # 计算进度百分比
@@ -378,7 +378,7 @@ class CheckInService:
             weight_loss=weight_loss,
             target_weight_loss=target_weight_loss,
             progress_percentage=progress_percentage,
-            check_in_count=len(check_ins),
+            check_in_count=check_in_count,
             days_remaining=days_remaining
         )
     

@@ -480,6 +480,21 @@ class TestGetProgress:
         assert progress.progress_percentage == 50.0
         assert progress.check_in_count == 1
     
+    def test_progress_uses_latest_approved_weight_and_approved_count(self, db, active_plan):
+        today = date.today()
+        for identifier, age, weight, state in (
+            ("older", 2, 79.0, ReviewStatus.APPROVED),
+            ("latest-approved", 1, 78.0, ReviewStatus.APPROVED),
+            ("pending", 0, 70.0, ReviewStatus.PENDING),
+        ):
+            db.add(CheckIn(id=identifier, plan_id="plan1", user_id="user1", weight=weight,
+                           check_in_date=today - timedelta(days=age), review_status=state))
+        db.commit()
+
+        progress = CheckInService.get_progress(db, "plan1", "user1")
+        assert progress.current_weight == 78.0
+        assert progress.check_in_count == 2
+
     def test_get_progress_over_100_percent(self, db, active_plan):
         """测试进度超过 100% 时限制为 100"""
         # 创建打卡记录,减重超过目标

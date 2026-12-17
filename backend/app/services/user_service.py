@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Dict, Any
 from datetime import datetime
-from sqlalchemy import func
+from sqlalchemy import case, cast, func
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 from app.models.user import DELETED_PASSWORD_HASH, User
@@ -418,11 +418,20 @@ class UserService:
             (Invitation.invitee_id == user_id)
             | (Invitation.invitee_id.is_(None) & (func.lower(Invitation.invitee_email) == user.email.lower()))
         )
-        incoming.filter(Invitation.status.in_((InvitationStatus.PENDING, InvitationStatus.VIEWED))).update(
-            {Invitation.status: InvitationStatus.EXPIRED}, synchronize_session=False,
-        )
+        # Updating a tuple twice in one PG transaction can recheck its foreign
+        # keys even when they did not change. Keep expiration and redaction atomic.
         incoming.update(
-            {Invitation.invitee_email: "unavailable@example.invalid", Invitation.delivery_error: None},
+            {
+                Invitation.status: case(
+                    (
+                        Invitation.status.in_((InvitationStatus.PENDING, InvitationStatus.VIEWED)),
+                        cast(InvitationStatus.EXPIRED.value, Invitation.__table__.c.status.type),
+                    ),
+                    else_=Invitation.status,
+                ),
+                Invitation.invitee_email: "unavailable@example.invalid",
+                Invitation.delivery_error: None,
+            },
             synchronize_session=False,
         )
 

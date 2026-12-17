@@ -347,53 +347,56 @@ class CoachViewController: UIViewController {
     
     // MARK: - Load Data
     
-    private func loadRecommendation() {
-        print("🔵 [CoachVC] Loading recommendation...")
+    private var isLoadingRecommendation = false
+    private var hasRecommendation = false
+    private var refreshNotice: UILabel?
+
+    @objc private func loadRecommendation() {
+        guard !isLoadingRecommendation else { return }
+        isLoadingRecommendation = true
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        if !hasRecommendation { displayPlaceholder("正在加载推荐…") }
         loadingView.startAnimating()
-        
+
         viewModel.loadRecommendation { [weak self] result in
-            guard let self = self else { return }
-            self.loadingView.stopAnimating()
-            
-            switch result {
-            case .success(let recommendation):
-                print("✅ [CoachVC] Recommendation loaded successfully")
-                print("   - Daily calories: \(recommendation.dailyCaloriesTarget ?? -1)")
-                print("   - Water target: \(recommendation.waterIntakeTarget ?? -1)")
-                print("   - Sleep target: \(recommendation.sleepTarget ?? -1)")
-                print("   - Exercise count: \(recommendation.exerciseRecommendations.count)")
-                print("   - Diet count: \(recommendation.dietRecommendations.count)")
-                self.displayRecommendation(recommendation)
-            case .failure(let error):
-                print("❌ [CoachVC] Failed to load recommendation: \(error.localizedDescription)")
-                // 显示占位内容而不是弹窗
-                self.displayPlaceholder()
-                // 只在非 503/500 错误时显示弹窗
-                let errorMessage = error.localizedDescription
-                if !errorMessage.contains("503") && !errorMessage.contains("500") && !errorMessage.contains("推荐服务") {
-                    self.showError(error)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.isLoadingRecommendation = false
+                self.loadingView.stopAnimating()
+                switch result {
+                case .success(let recommendation):
+                    self.refreshNotice?.removeFromSuperview()
+                    self.refreshNotice = nil
+                    self.hasRecommendation = true
+                    self.navigationItem.rightBarButtonItem = nil
+                    self.displayRecommendation(recommendation)
+                case .failure:
+                    let message = "暂时无法获取推荐，请重试"
+                    if !self.hasRecommendation {
+                        self.displayPlaceholder(message)
+                    } else if self.refreshNotice == nil {
+                        let notice = self.createPlaceholderLabel(text: "未能刷新，仍显示上次推荐")
+                        self.refreshNotice = notice
+                        self.exerciseStackView.insertArrangedSubview(notice, at: 0)
+                    }
+                    self.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                        title: "重试", style: .plain, target: self, action: #selector(self.loadRecommendation)
+                    )
                 }
             }
         }
     }
-    
-    private func displayPlaceholder() {
-        // 显示占位信息
+
+    private func displayPlaceholder(_ message: String) {
         caloriesLabel.text = "--"
         waterLabel.text = "--"
         sleepLabel.text = "--"
-        
-        // 清空运动推荐
-        exerciseStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let exercisePlaceholder = createPlaceholderLabel(text: "AI 推荐服务正在启动中\n请稍后刷新页面")
-        exerciseStackView.addArrangedSubview(exercisePlaceholder)
-        
-        // 清空饮食推荐
-        dietStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let dietPlaceholder = createPlaceholderLabel(text: "AI 推荐服务正在启动中\n请稍后刷新页面")
-        dietStackView.addArrangedSubview(dietPlaceholder)
+        for stack in [exerciseStackView, dietStackView] {
+            stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            stack.addArrangedSubview(createPlaceholderLabel(text: message))
+        }
     }
-    
+
     private func createPlaceholderLabel(text: String) -> UILabel {
         let label = UILabel()
         label.text = text

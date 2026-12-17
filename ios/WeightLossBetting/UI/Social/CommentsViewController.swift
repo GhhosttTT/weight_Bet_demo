@@ -159,7 +159,11 @@ class CommentsViewController: UIViewController {
     
     // MARK: - Actions
     
+    private var isSendingComment = false
+    private var isLoadingComments = false
+
     @objc private func sendButtonTapped() {
+        guard !isSendingComment, !isLoadingComments else { return }
         guard let content = commentTextField.text?.trimmingCharacters(in: .whitespacesAndNewlines),
               !content.isEmpty else {
             return
@@ -171,22 +175,29 @@ class CommentsViewController: UIViewController {
             return
         }
         
+        isSendingComment = true
         sendButton.isEnabled = false
         commentTextField.isEnabled = false
         
         repository.postComment(planId: planId, content: content) { [weak self] result in
             DispatchQueue.main.async {
+                self?.isSendingComment = false
                 self?.sendButton.isEnabled = true
                 self?.commentTextField.isEnabled = true
                 
                 switch result {
                 case .success(let comment):
                     self?.commentTextField.text = ""
+                    self?.tableView.backgroundView = nil
                     self?.comments.insert(comment, at: 0)
                     self?.tableView.insertRows(at: [IndexPath(row: 0, section: 0)], with: .automatic)
                     self?.view.endEditing(true)
                 case .failure(let error):
-                    self?.showError(error.localizedDescription)
+                    if case .validationError(let message) = error as? NetworkError {
+                        self?.showError(message + "\n输入内容已保留。")
+                    } else {
+                        self?.showError("暂时无法确认评论是否已发送。输入内容已保留，请先返回查看评论，再决定是否重发。")
+                    }
                 }
             }
         }
@@ -219,24 +230,65 @@ class CommentsViewController: UIViewController {
     
     // MARK: - Data Loading
     
-    private func loadComments() {
+    @objc private func loadComments() {
+        guard !isLoadingComments, !isSendingComment else { return }
+        isLoadingComments = true
+        sendButton.isEnabled = false
+        if comments.isEmpty { showCommentState("正在加载评论…", retry: false) }
         activityIndicator.startAnimating()
-        
+
         repository.getComments(planId: planId) { [weak self] result in
             DispatchQueue.main.async {
-                self?.activityIndicator.stopAnimating()
-                
+                guard let self = self else { return }
+                self.isLoadingComments = false
+                self.sendButton.isEnabled = true
+                self.activityIndicator.stopAnimating()
+
                 switch result {
                 case .success(let comments):
-                    self?.comments = comments
-                    self?.tableView.reloadData()
-                case .failure(let error):
-                    self?.showError(error.localizedDescription)
+                    self.comments = comments
+                    self.tableView.reloadData()
+                    if comments.isEmpty { self.showCommentState("暂无评论", retry: false) }
+                    else { self.tableView.backgroundView = nil }
+                case .failure:
+                    if self.comments.isEmpty {
+                        self.showCommentState("评论加载失败", retry: true)
+                    } else {
+                        self.showError("评论未能更新，仍显示上次结果。")
+                    }
                 }
             }
         }
     }
-    
+
+    private func showCommentState(_ message: String, retry: Bool) {
+        let container = UIView()
+        let label = UILabel()
+        label.text = message
+        label.textColor = .secondaryLabel
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        let stack = UIStackView(arrangedSubviews: [label])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 8
+        if retry {
+            let button = UIButton(type: .system)
+            button.setTitle("重试", for: .normal)
+            button.addTarget(self, action: #selector(loadComments), for: .touchUpInside)
+            stack.addArrangedSubview(button)
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -16),
+        ])
+        tableView.backgroundView = container
+    }
+
     private func showError(_ message: String) {
         let alert = UIAlertController(title: "错误", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "确定", style: .default))

@@ -89,7 +89,7 @@ class ProgressViewController: UIViewController {
     
     private let chartPlaceholderLabel: UILabel = {
         let label = UILabel()
-        label.text = "暂无数据"
+        label.text = "正在加载进度…"
         label.textAlignment = .center
         label.textColor = AppTheme.Colors.secondaryLabel
         label.font = .systemFont(ofSize: 14)
@@ -209,28 +209,45 @@ class ProgressViewController: UIViewController {
         scrollView.refreshControl = refreshControl
     }
     
+    private var isLoadingProgress = false
+    private var hasLoadedProgress = false
+
     private func setupBindings() {
         viewModel.onProgressUpdated = { [weak self] stats in
-            self?.updateUI(with: stats)
+            guard let self = self else { return }
+            self.hasLoadedProgress = true
+            self.navigationItem.rightBarButtonItem = nil
+            self.chartPlaceholderLabel.text = stats.checkInCount == 0 ? "暂无已通过的打卡" : "暂未提供体重趋势图"
+            self.updateUI(with: stats)
         }
         
         viewModel.onLoadingChanged = { [weak self] isLoading in
             if isLoading {
                 self?.loadingIndicator.startAnimating()
             } else {
+                self?.isLoadingProgress = false
                 self?.loadingIndicator.stopAnimating()
                 self?.refreshControl.endRefreshing()
             }
         }
         
-        viewModel.onError = { [weak self] message in
-            self?.showAlert(title: "错误", message: message)
+        viewModel.onError = { [weak self] _ in
+            guard let self = self else { return }
+            self.chartPlaceholderLabel.text = self.hasLoadedProgress
+                ? "未能刷新，仍显示上次进度" : "进度加载失败"
+            self.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                title: "重试", style: .plain, target: self, action: #selector(self.refreshData)
+            )
         }
     }
     
     // MARK: - Data Loading
     
     private func loadProgress() {
+        guard !isLoadingProgress else { return }
+        isLoadingProgress = true
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        if !hasLoadedProgress { chartPlaceholderLabel.text = "正在加载进度…" }
         viewModel.loadProgress(planId: planId, userId: userId)
     }
     

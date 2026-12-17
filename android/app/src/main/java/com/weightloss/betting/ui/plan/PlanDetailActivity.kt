@@ -161,14 +161,15 @@ class PlanDetailActivity : BaseActivity() {
                     binding.btnAccept.isEnabled = false
                     binding.btnReject.isEnabled = false
                 }
-                is AcceptPlanState.Success -> {
-                    // 接受成功后不立刻关闭界面，刷新计划详情以展示参与者信息并告知用户等待创建者确认
-                    Toast.makeText(this, "参与申请已提交，等待创建者确认", Toast.LENGTH_SHORT).show()
-                    planId?.let { id ->
-                        // 先隐藏接受/拒绝按钮区域
-                        binding.layoutAcceptPlan.visibility = View.GONE
-                        // 刷新计划详情
-                        viewModel.loadPlanDetail(id, forceRefresh = true)
+                is AcceptPlanState.Rejected -> {
+                    binding.layoutAcceptPlan.visibility = View.GONE
+                    binding.layoutConfirmPlan.visibility = View.GONE
+                    if (state.asInvitee) {
+                        Toast.makeText(this, "已拒绝邀请", Toast.LENGTH_SHORT).show()
+                        finish()
+                    } else {
+                        Toast.makeText(this, "已拒绝参与申请", Toast.LENGTH_SHORT).show()
+                        planId?.let { viewModel.loadPlanDetail(it, forceRefresh = true) }
                     }
                 }
                 is AcceptPlanState.PaymentRequired -> {

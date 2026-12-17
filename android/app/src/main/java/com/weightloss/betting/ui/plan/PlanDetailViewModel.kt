@@ -28,7 +28,7 @@ sealed class PlanDetailState {
 sealed class AcceptPlanState {
     object Idle : AcceptPlanState()
     object Loading : AcceptPlanState()
-    object Success : AcceptPlanState()
+    data class Rejected(val asInvitee: Boolean) : AcceptPlanState()
     object InvitationUnavailable : AcceptPlanState()
     data class VerifyAcceptance(val actorId: String, val uncertain: Boolean) : AcceptPlanState()
     data class Error(val message: String) : AcceptPlanState()
@@ -322,7 +322,7 @@ class PlanDetailViewModel @Inject constructor(
             
             when (val result = bettingPlanRepository.rejectPlan(planId)) {
                 is NetworkResult.Success -> {
-                    _acceptPlanState.value = AcceptPlanState.Success
+                    _acceptPlanState.value = AcceptPlanState.Rejected(asInvitee)
                 }
                 is NetworkResult.Error -> {
                     if (!asInvitee || checkInvitationBeforeResponding(planId)) {

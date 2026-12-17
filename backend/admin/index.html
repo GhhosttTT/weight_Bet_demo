@@ -133,6 +133,9 @@
         external_id: document.getElementById('order-external-id').value.trim(),
         limit: PAGE_SIZE, offset: page * PAGE_SIZE
       });
+      for (const key of ['type', 'status', 'stage', 'user_id', 'external_id']) {
+        if (!filters.get(key)) filters.delete(key);
+      }
       panel.innerHTML = '<div class="empty" role="status">正在加载订单…</div>';
       try {
         const d = await api('/orders?' + filters);

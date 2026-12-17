@@ -283,6 +283,27 @@ def test_admin_sees_retryable_payout_queue(admin_context):
     assert client.get("/api/admin/orders?stage=unknown", headers=headers).status_code == 422
 
 
+def test_completed_withdrawal_without_provider_ids_matches_completed_filter(admin_context):
+    db = Session()
+    db.add(Transaction(
+        id="completed-demo-withdrawal",
+        user_id="member-user",
+        type=TransactionType.WITHDRAW,
+        amount=-25,
+        status=TransactionStatus.COMPLETED,
+    ))
+    db.commit()
+    db.close()
+
+    client = admin_context["client"]
+    headers = admin_context["admin"]
+    url = "/api/admin/orders?external_id=completed-demo-withdrawal"
+    assert client.get(url, headers=headers).json()[0]["stage"] == "completed"
+    assert len(client.get(url + "&stage=completed", headers=headers).json()) == 1
+    assert client.get(url + "&stage=transfer_pending", headers=headers).json() == []
+
+
+
 def test_admin_query_validation_and_missing_resources(admin_context):
     client = admin_context["client"]
     headers = admin_context["admin"]
@@ -420,6 +441,23 @@ def test_admin_review_and_dispute_state_boundaries(admin_context, monkeypatch):
         json={"review_status": "rejected"},
         headers=headers,
     ).status_code == 409
+    db = Session()
+    db.query(CheckIn).filter(CheckIn.id == check_in_id).update({CheckIn.review_status: ReviewStatus.PENDING})
+    db.commit()
+    db.close()
+    assert client.patch(
+        f"/api/admin/check-ins/{check_in_id}/review",
+        json={"review_status": "approved"},
+        headers=headers,
+    ).status_code == 200
+    assert client.patch(
+        f"/api/admin/check-ins/{check_in_id}/review",
+        json={"review_status": "rejected"},
+        headers=headers,
+    ).status_code == 409
+    db = Session()
+    assert db.get(CheckIn, check_in_id).review_status == ReviewStatus.APPROVED
+    db.close()
     assert client.patch(
         f"/api/admin/disputes/{dispute_id}",
         json={"status": "under_review"},

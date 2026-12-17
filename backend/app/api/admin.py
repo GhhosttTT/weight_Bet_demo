@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -500,17 +500,22 @@ def review_check_in(
     admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    record = db.query(CheckIn).filter(CheckIn.id == check_in_id).first()
-    if not record:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡记录不存在")
-    if record.review_status != ReviewStatus.PENDING:
+    if request.review_status not in (ReviewStatus.APPROVED, ReviewStatus.REJECTED):
+        raise HTTPException(status_code=422, detail="审核结果必须为通过或驳回")
+    updated = db.query(CheckIn).filter(
+        CheckIn.id == check_in_id, CheckIn.review_status == ReviewStatus.PENDING,
+    ).update({
+        CheckIn.review_status: request.review_status,
+        CheckIn.reviewer_id: admin.id,
+        CheckIn.review_comment: request.review_comment,
+    }, synchronize_session=False)
+    if not updated:
+        if db.query(CheckIn.id).filter(CheckIn.id == check_in_id).first() is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡记录不存在")
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="只有待审核打卡可以处理"
+            detail="只有待审核打卡可以处理",
         )
-    record.review_status = request.review_status
-    record.reviewer_id = admin.id
-    record.review_comment = request.review_comment
     db.add(AuditLog(
         id=str(uuid.uuid4()),
         user_id=admin.id,
@@ -520,8 +525,7 @@ def review_check_in(
         details={"review_status": request.review_status.value},
     ))
     db.commit()
-    db.refresh(record)
-    return {"id": record.id, "review_status": record.review_status.value}
+    return {"id": check_in_id, "review_status": request.review_status.value}
 
 
 @router.get("/disputes")
@@ -690,43 +694,34 @@ def list_orders(
                 Transaction.id == external_id,
             )
         )
+    pending_withdrawal = and_(
+        Transaction.type == TransactionType.WITHDRAW,
+        Transaction.status == TransactionStatus.PENDING,
+    )
+    stages = {
+        "completed": Transaction.status == TransactionStatus.COMPLETED,
+        "failed": Transaction.status == TransactionStatus.FAILED,
+        "awaiting_webhook": and_(pending_withdrawal, Transaction.external_payment_id.isnot(None)),
+        "payout_pending": and_(
+            pending_withdrawal,
+            Transaction.external_payment_id.is_(None),
+            Transaction.external_transfer_id.isnot(None),
+        ),
+        "transfer_pending": and_(
+            pending_withdrawal,
+            Transaction.external_payment_id.is_(None),
+            Transaction.external_transfer_id.is_(None),
+        ),
+    }
+    if stage and stage not in stages:
+        raise HTTPException(status_code=422, detail="不支持的订单处理阶段")
+    # Use the same predicates for the displayed stage and its query filter.
+    stage_expression = case(*((predicate, name) for name, predicate in stages.items()), else_="pending")
     if stage:
-        stage_filters = {
-            "transfer_pending": and_(
-                Transaction.type == TransactionType.WITHDRAW,
-                Transaction.status == TransactionStatus.PENDING,
-                Transaction.external_transfer_id.is_(None),
-            ),
-            "payout_pending": and_(
-                Transaction.type == TransactionType.WITHDRAW,
-                Transaction.status == TransactionStatus.PENDING,
-                Transaction.external_transfer_id.isnot(None),
-                Transaction.external_payment_id.is_(None),
-            ),
-            "awaiting_webhook": and_(
-                Transaction.type == TransactionType.WITHDRAW,
-                Transaction.status == TransactionStatus.PENDING,
-                Transaction.external_payment_id.isnot(None),
-            ),
-            "completed": Transaction.status == TransactionStatus.COMPLETED,
-            "failed": Transaction.status == TransactionStatus.FAILED,
-        }
-        if stage not in stage_filters:
-            raise HTTPException(status_code=422, detail="不支持的订单处理阶段")
-        query = query.filter(stage_filters[stage])
-    rows = query.order_by(Transaction.created_at.desc()).offset(offset).limit(limit).all()
-    def order_stage(item: Transaction) -> str:
-        if item.type != TransactionType.WITHDRAW:
-            return item.status.value
-        if item.status == TransactionStatus.FAILED:
-            return "failed"
-        if not item.external_transfer_id:
-            return "transfer_pending"
-        if not item.external_payment_id:
-            return "payout_pending"
-        if item.status == TransactionStatus.COMPLETED:
-            return "completed"
-        return "awaiting_webhook"
+        query = query.filter(stages[stage])
+    rows = query.add_columns(stage_expression.label("order_stage")).order_by(
+        Transaction.created_at.desc(),
+    ).offset(offset).limit(limit).all()
 
     return [
         {
@@ -736,7 +731,7 @@ def list_orders(
             "user_nickname": user.nickname if user else None,
             "type": item.type.value,
             "status": item.status.value,
-            "stage": order_stage(item),
+            "stage": order_stage,
             "amount": item.amount,
             "related_plan_id": item.related_plan_id,
             "related_settlement_id": item.related_settlement_id,
@@ -746,7 +741,7 @@ def list_orders(
             "created_at": item.created_at,
             "completed_at": item.completed_at,
         }
-        for item, user in rows
+        for item, user, order_stage in rows
     ]
 
 

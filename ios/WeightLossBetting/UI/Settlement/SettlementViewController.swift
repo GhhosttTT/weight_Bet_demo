@@ -168,6 +168,8 @@ class SettlementViewController: UIViewController {
 
     private func loadSettlementStatus() {
         submitButton.isEnabled = false
+        submitButton.isHidden = true
+        noteLabel.isHidden = true
         setChoiceEnabled(false)
         SettlementService.shared.getSettlementSelectionStatus(planId: planId) { [weak self] result in
             DispatchQueue.main.async {
@@ -191,6 +193,8 @@ class SettlementViewController: UIViewController {
                     } else {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 请确认双方成果"
                         self.setChoiceEnabled(true)
+                        self.submitButton.isHidden = false
+                        self.noteLabel.isHidden = false
                         self.submitButton.isEnabled = true
                     }
                 case .failure:

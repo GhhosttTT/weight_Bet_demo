@@ -2,6 +2,7 @@ import UIKit
 
 final class OneTimeInviteModalViewController: UIViewController {
     private let invitation: InvitationItem
+    private var isClosing = false
     var onDisplayed: (() -> Void)?
     var onDismiss: ((Bool) -> Void)? // true = viewed/opened, false = dismissed without viewing
 
@@ -99,33 +100,24 @@ final class OneTimeInviteModalViewController: UIViewController {
     }
 
     @objc private func viewTapped() {
-        print("🔴 [InviteModal] 用户点击了查看计划按钮")
-        
+        guard !isClosing else { return }
+        isClosing = true
         let planId = invitation.planId
-        // 先发送通知，避免弹窗释放后无法发送
-        print("📢 [InviteModal] 准备发送导航通知...")
-        print("   - 通知名称：navigateToNotificationType")
-        print("   - 类型：invite")
-        print("   - 类型：invite")
-        
-        NotificationCenter.default.post(
-            name: NSNotification.Name(rawValue: "navigateToNotificationType"),
-            object: nil,
-            userInfo: ["type": "invite", "relatedId": planId]
-        )
-        print("✅ [InviteModal] 通知已发送")
-        
-        // 再关闭弹窗
-        dismiss(animated: true) { [weak self] in
-            print("✅ [InviteModal] 弹窗已关闭")
-            self?.onDismiss?(true)
+        let finished = onDismiss
+        dismiss(animated: true) {
+            finished?(true)
+            NotificationCenter.default.post(
+                name: .navigateToNotificationType, object: nil,
+                userInfo: ["type": "invite", "relatedId": planId]
+            )
         }
     }
 
     @objc private func closeTapped() {
-        dismiss(animated: true) { [weak self] in
-            self?.onDismiss?(false)
-        }
+        guard !isClosing else { return }
+        isClosing = true
+        let finished = onDismiss
+        dismiss(animated: true) { finished?(false) }
     }
 }
 

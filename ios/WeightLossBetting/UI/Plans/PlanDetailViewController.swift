@@ -38,8 +38,8 @@ class PlanDetailViewController: UIViewController {
     private var checkInHistoryButton: UIButton! // 查看打卡历史（进行中阶段）
     private var commentsButton: UIButton!   // 查看评论（进行中阶段）
     private var inviteButton: UIButton!     // 邀请好友（创建者待接受阶段）
-    private var shareBarButtonItem: UIBarButtonItem!
-    private var revokeShareBarButtonItem: UIBarButtonItem!
+    private var achievementActions: UIStackView!
+    private var achievementActionsHeight: NSLayoutConstraint!
     private var giveUpButton: UIButton!      // 放弃计划（进行中阶段）
     private var usesRevokeAction = false
     
@@ -57,6 +57,7 @@ class PlanDetailViewController: UIViewController {
     
     init(planId: String, preFillParticipant: (nickname: String, email: String)? = nil) {
         self.viewModel = PlanDetailViewModel(planId: planId)
+        self.planId = planId
         self.preFillParticipant = preFillParticipant
         super.init(nibName: nil, bundle: nil)
     }
@@ -141,9 +142,17 @@ class PlanDetailViewController: UIViewController {
         inviteButton.translatesAutoresizingMaskIntoConstraints = false
         actionButtonsView.addSubview(inviteButton)
 
-        shareBarButtonItem = UIBarButtonItem(title: "分享", style: .plain, target: self, action: #selector(shareTapped))
-        revokeShareBarButtonItem = UIBarButtonItem(title: "关闭分享", style: .plain, target: self, action: #selector(revokeShareTapped))
-        navigationItem.rightBarButtonItems = [shareBarButtonItem, revokeShareBarButtonItem]
+        let shareResult = makeSecondaryActionButton(title: "分享成果", action: #selector(shareTapped))
+        shareResult.accessibilityIdentifier = "plan.achievement.share"
+        let closeShare = makeSecondaryActionButton(title: "关闭成果分享", action: #selector(revokeShareTapped))
+        closeShare.accessibilityIdentifier = "plan.achievement.revoke"
+        achievementActions = UIStackView(arrangedSubviews: [shareResult, closeShare])
+        achievementActions.axis = .vertical
+        achievementActions.distribution = .fillEqually
+        achievementActions.translatesAutoresizingMaskIntoConstraints = false
+        achievementActions.isHidden = true
+        achievementActionsHeight = achievementActions.heightAnchor.constraint(equalToConstant: 0)
+        contentView.addSubview(achievementActions)
 
         cancelButton = UIButton(type: .system)
         cancelButton.setTitle("取消计划", for: .normal)
@@ -363,7 +372,11 @@ class PlanDetailViewController: UIViewController {
             descriptionLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             
             // 表单区域在描述之后，按钮之前
-            acceptPlanFormView.topAnchor.constraint(equalTo: descriptionLabel.bottomAnchor, constant: 16),
+            achievementActions.topAnchor.constraint(equalTo: descriptionLabel.bottomAnchor, constant: 12),
+            achievementActions.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            achievementActions.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            achievementActionsHeight,
+            acceptPlanFormView.topAnchor.constraint(equalTo: achievementActions.bottomAnchor, constant: 4),
             acceptPlanFormView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             acceptPlanFormView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             acceptPlanFormView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -100), // 底部预留100px避免被悬浮按钮遮挡
@@ -565,8 +578,8 @@ class PlanDetailViewController: UIViewController {
         let currentUserAchieved = (isCreator && plan.creatorAchieved == true) ||
             (isParticipant && plan.participantAchieved == true)
         let canShareAchievement = (isCreator || isParticipant) && plan.status == .completed && currentUserAchieved
-        shareBarButtonItem?.isEnabled = canShareAchievement
-        revokeShareBarButtonItem?.isEnabled = canShareAchievement
+        achievementActions.isHidden = !canShareAchievement
+        achievementActionsHeight.constant = canShareAchievement ? 96 : 0
         
         // Status display and button visibility
         switch plan.status {

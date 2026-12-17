@@ -38,6 +38,7 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
     
     // 防止重复弹窗的标志
     private var isShowingInviteModal = false
+    private var shownInviteIDs: Set<String> = []
     private var isShowingDoubleCheckModal = false
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
         guard let navigationController = presentationController.presentedViewController as? UINavigationController,
@@ -86,6 +87,7 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
         settlementDismissalGeneration = UUID()
         latestSettlementDismissal = nil
         isShowingInviteModal = false
+        shownInviteIDs.removeAll()
         isShowingDoubleCheckModal = false
     }
 
@@ -95,10 +97,10 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
         session expected: PresentationSession,
         dismissalGeneration: UUID
     ) async {
-        guard isCurrent(expected) else { return }
+        guard isCurrent(expected), !isShowingInviteModal, !isShowingDoubleCheckModal else { return }
         // Handle invitations first - 与安卓端对齐，不检查 isFirstTime
         if let invitations = response.invitations, invitations.count > 0, !isShowingInviteModal {
-            for invite in invitations {
+            for invite in invitations where !shownInviteIDs.contains(invite.id) {
                 // 只检查本地是否已显示过
                 if await hasLocallySeen(invitationId: invite.id) {
                     continue
@@ -149,11 +151,13 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
     private func presentInviteModal(_ invite: InvitationItem, session expected: PresentationSession) async {
         // 设置标志防止重复弹窗
         isShowingInviteModal = true
-        
+        shownInviteIDs.insert(invite.id)
+
         await MainActor.run {
             guard isCurrent(expected) else { return }
             guard let top = topViewController() else { 
                 isShowingInviteModal = false
+                shownInviteIDs.remove(invite.id)
                 return 
             }
             let vc = OneTimeInviteModalViewController(invitation: invite)
@@ -172,6 +176,7 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
                         await self.markInvitationSeenWithRetry(invitationId: invite.id)
                     }
                 } else {
+                    self.shownInviteIDs.remove(invite.id)
                     // Allow future fetch to show again; remove local mark
                     Task {
                         await self.clearLocalSeen(invitationId: invite.id)

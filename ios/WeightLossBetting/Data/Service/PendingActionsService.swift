@@ -1,11 +1,36 @@
 import Foundation
 import UIKit
 
+extension Notification.Name {
+    static let pendingActionsSessionDidEnd = Notification.Name("PendingActionsSessionDidEnd")
+}
+
+@MainActor
 final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDelegate {
     static let shared = PendingActionsService()
     private override init() {
         super.init()
+        sessionObserver = NotificationCenter.default.addObserver(
+            forName: .pendingActionsSessionDidEnd, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.discardStaleSession()
+            }
+        }
     }
+
+    private var sessionObserver: NSObjectProtocol?
+
+    private struct PresentationSession: Equatable {
+        let userID: String
+        let rootID: ObjectIdentifier
+    }
+
+    private var session: PresentationSession?
+    private var fetchID: UUID?
+    private weak var presentedSettlement: UINavigationController?
+    private var settlementDismissalGeneration = UUID()
+    private var latestSettlementDismissal: (planID: String, until: TimeInterval)?
 
     private lazy var repository = PendingActionsRepository()
     private let maxRetryCount = 3
@@ -14,33 +39,63 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
     // 防止重复弹窗的标志
     private var isShowingInviteModal = false
     private var isShowingDoubleCheckModal = false
-    private var isShowingSettlementModal = false
-
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-        isShowingSettlementModal = false
+        guard let navigationController = presentationController.presentedViewController as? UINavigationController,
+              let vc = navigationController.viewControllers.first as? SettlementViewController else { return }
+        finishSettlementPresentation(navigationController, planID: vc.reminderPlanID)
     }
 
     // MARK: - Public
     func checkAndHandlePendingActions() {
+        discardStaleSession()
+        guard let current = currentSession(), fetchID == nil else { return }
+        session = current
+        let id = UUID()
+        fetchID = id
+        let dismissalGeneration = settlementDismissalGeneration
         Task {
-            await self.fetchAndHandle()
+            defer { if fetchID == id { fetchID = nil } }
+            let result = await repository.fetchPendingActions()
+            guard isCurrent(current), fetchID == id else { return }
+            switch result {
+            case .success(let data):
+                await handlePendingActions(data, session: current, dismissalGeneration: dismissalGeneration)
+            case .failure(let error):
+                print("⚠️ Failed to fetch pending actions: \(error)")
+            case .loading:
+                break
+            }
         }
+    }
+
+    private func currentSession() -> PresentationSession? {
+        guard let userID = AuthRepository.shared.getCurrentUserId(),
+              let root = rootViewController() else { return nil }
+        return PresentationSession(userID: userID, rootID: ObjectIdentifier(root))
+    }
+
+    private func isCurrent(_ expected: PresentationSession) -> Bool {
+        session == expected && currentSession() == expected
+    }
+
+    private func discardStaleSession() {
+        guard session != currentSession() else { return }
+        session = nil
+        fetchID = nil
+        presentedSettlement = nil
+        settlementDismissalGeneration = UUID()
+        latestSettlementDismissal = nil
+        isShowingInviteModal = false
+        isShowingDoubleCheckModal = false
     }
 
     // MARK: - Internal flow
-    private func fetchAndHandle() async {
-        let result = await repository.fetchPendingActions()
-        switch result {
-        case .success(let data):
-            await handlePendingActions(data)
-        case .failure(let error):
-            print("⚠️ Failed to fetch pending actions: \(error)")
-        case .loading:
-            break
-        }
-    }
-
-    private func handlePendingActions(_ response: PendingActionsResponse) async {
+    private func handlePendingActions(
+        _ response: PendingActionsResponse,
+        session expected: PresentationSession,
+        dismissalGeneration: UUID
+    ) async {
+        guard isCurrent(expected) else { return }
         // Handle invitations first - 与安卓端对齐，不检查 isFirstTime
         if let invitations = response.invitations, invitations.count > 0, !isShowingInviteModal {
             for invite in invitations {
@@ -49,7 +104,8 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
                     continue
                 }
 
-                await presentInviteModal(invite)
+                guard isCurrent(expected) else { return }
+                await presentInviteModal(invite, session: expected)
                 // 显示了一个弹窗后，等待它关闭再处理下一个
                 await waitForModalDismiss()
             }
@@ -70,29 +126,29 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
                     continue
                 }
                 
-                await presentDoubleCheckModal(dc)
+                guard isCurrent(expected) else { return }
+                await presentDoubleCheckModal(dc, session: expected)
                 // 显示了一个弹窗后，等待它关闭再处理下一个
                 await waitForModalDismiss()
             }
         }
         
-        // Handle settlements - 与安卓端对齐
-        if let settlements = response.settlements, settlements.count > 0, !isShowingSettlementModal {
-            for settlement in settlements {
-                guard settlement.isPending ?? true else { continue }
-                await presentSettlementModal(settlement)
-                await waitForModalDismiss()
-                break
-            }
+        guard isCurrent(expected), presentedSettlement == nil,
+              dismissalGeneration == settlementDismissalGeneration else { return }
+        if let settlement = response.settlements?.first(where: {
+            ($0.isPending ?? true) && !wasJustDismissed(planID: $0.planId)
+        }) {
+            presentSettlementModal(settlement, session: expected)
         }
     }
 
     // MARK: - Modals
-    private func presentInviteModal(_ invite: InvitationItem) async {
+    private func presentInviteModal(_ invite: InvitationItem, session expected: PresentationSession) async {
         // 设置标志防止重复弹窗
         isShowingInviteModal = true
         
         await MainActor.run {
+            guard isCurrent(expected) else { return }
             guard let top = topViewController() else { 
                 isShowingInviteModal = false
                 return 
@@ -105,7 +161,7 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
                 }
             }
             vc.onDismiss = { [weak self] success in
-                guard let self = self else { return }
+                guard let self = self, self.isCurrent(expected) else { return }
                 // 重置标志
                 self.isShowingInviteModal = false
                 if success {
@@ -124,13 +180,14 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
         }
     }
 
-    private func presentDoubleCheckModal(_ dc: DoubleCheckItem) async {
+    private func presentDoubleCheckModal(_ dc: DoubleCheckItem, session expected: PresentationSession) async {
         let seenId = "double_check_\(dc.planId)"
             
         // 设置标志防止重复弹窗
         isShowingDoubleCheckModal = true
             
         await MainActor.run {
+            guard isCurrent(expected) else { return }
             guard let top = topViewController() else {
                 isShowingDoubleCheckModal = false
                 return
@@ -145,7 +202,7 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
             }
             
             vc.onDismiss = { [weak self] viewed in
-                guard let self = self else { return }
+                guard let self = self, self.isCurrent(expected) else { return }
                 // 重置标志
                 self.isShowingDoubleCheckModal = false
                 Task {
@@ -163,26 +220,41 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
         }
     }
     
-    private func presentSettlementModal(_ settlement: SettlementItem) async {
-        isShowingSettlementModal = true
-        await MainActor.run {
-            guard let top = topViewController() else {
-                isShowingSettlementModal = false
-                return
-            }
+    private func wasJustDismissed(planID: String) -> Bool {
+        guard let latestSettlementDismissal else { return false }
+        return latestSettlementDismissal.planID == planID &&
+            ProcessInfo.processInfo.systemUptime < latestSettlementDismissal.until
+    }
 
-            let vc = SettlementViewController(
-                planId: settlement.planId,
-                opponentName: "对手",
-                planTitle: "对赌计划"
-            )
-            let navigationController = UINavigationController(rootViewController: vc)
-            navigationController.modalPresentationStyle = .pageSheet
-            top.present(navigationController, animated: true) { [weak self] in
-                // 结算页关闭后才允许下一次检查再次展示。
-                guard let self = self else { return }
-                navigationController.presentationController?.delegate = self
-            }
+    private func finishSettlementPresentation(_ controller: UINavigationController, planID: String) {
+        guard presentedSettlement === controller,
+              let session, isCurrent(session) else { return }
+        presentedSettlement = nil
+        settlementDismissalGeneration = UUID()
+        // Do not reopen from a check already in progress as the user closes the sheet.
+        latestSettlementDismissal = (planID, ProcessInfo.processInfo.systemUptime + 2)
+    }
+
+    private func presentSettlementModal(_ settlement: SettlementItem, session expected: PresentationSession) {
+        guard isCurrent(expected), presentedSettlement == nil,
+              let top = topViewController(), !top.isBeingDismissed else { return }
+        let vc = SettlementViewController(
+            planId: settlement.planId,
+            opponentName: "对手",
+            planTitle: "对赌计划"
+        )
+        let navigationController = UINavigationController(rootViewController: vc)
+        navigationController.modalPresentationStyle = .pageSheet
+        presentedSettlement = navigationController
+        vc.onReminderDismissed = { [weak self, weak navigationController] in
+            guard let navigationController else { return }
+            self?.finishSettlementPresentation(navigationController, planID: settlement.planId)
+        }
+        navigationController.presentationController?.delegate = self
+        top.present(navigationController, animated: true) { [weak self, weak navigationController] in
+            guard let self, let navigationController,
+                  self.isCurrent(expected), self.presentedSettlement === navigationController else { return }
+            navigationController.presentationController?.delegate = self
         }
     }
 
@@ -275,18 +347,20 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
     }
 
     // MARK: - Helpers
-    private func topViewController() -> UIViewController? {
-        guard let window = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
-                .first?.windows.first(where: { $0.isKeyWindow }) else { return nil }
+    private func rootViewController() -> UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+    }
 
-        var top = window.rootViewController
+    private func topViewController() -> UIViewController? {
+        var top = rootViewController()
         while let presented = top?.presentedViewController {
             top = presented
         }
         return top
     }
-    
+
     /// Wait for modal to be dismissed before showing next one
     private func waitForModalDismiss() async {
         // Short delay to ensure modal dismissal animation completes

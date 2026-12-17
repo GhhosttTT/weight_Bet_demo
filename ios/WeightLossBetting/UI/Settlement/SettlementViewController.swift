@@ -413,13 +413,18 @@ class SettlementViewController: UIViewController {
         }
     }
 
+    // Used only by the pending-action reminder presenter; closing never re-fetches or submits.
+    var onReminderDismissed: (() -> Void)?
+    var reminderPlanID: String { planId }
+
     @objc private func closeTapped() {
         closeScreen()
     }
 
     private func closeScreen() {
         if navigationController?.presentingViewController != nil {
-            dismiss(animated: true)
+            let onDismissed = onReminderDismissed
+            dismiss(animated: true, completion: onDismissed)
         } else {
             navigationController?.popViewController(animated: true)
         }

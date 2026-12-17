@@ -145,6 +145,7 @@ class AuthRepository {
         
         // Clear all cached data
         cacheManager.invalidateAllCache()
+        NotificationCenter.default.post(name: .pendingActionsSessionDidEnd, object: nil)
     }
     
     // MARK: - Token Management

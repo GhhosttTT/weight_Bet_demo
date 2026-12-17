@@ -16,6 +16,10 @@ interface OfflineCheckInDao {
     @Query("SELECT * FROM offline_check_ins WHERE userId = :userId AND (syncStatus = 'pending' OR syncStatus = 'failed') ORDER BY createdAt ASC")
     suspend fun getPendingCheckIns(userId: String): List<OfflineCheckInEntity>
     
+    // The sync gate ensures there is no active worker for this account here.
+    @Query("UPDATE offline_check_ins SET syncStatus = 'pending' WHERE userId = :userId AND syncStatus = 'syncing'")
+    suspend fun recoverInterruptedCheckIns(userId: String)
+
     /**
      * 观察待同步的打卡记录数量
      */

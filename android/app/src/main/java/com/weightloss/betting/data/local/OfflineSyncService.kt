@@ -121,6 +121,7 @@ class OfflineSyncService @Inject constructor(
         
         val userId = tokenManager.getUserId()
             ?: return SyncResult(false, 0, 0, "请重新登录")
+        offlineCheckInDao.recoverInterruptedCheckIns(userId)
         val pendingCheckIns = offlineCheckInDao.getPendingCheckIns(userId)
         var syncedCount = 0
         var failedCount = 0

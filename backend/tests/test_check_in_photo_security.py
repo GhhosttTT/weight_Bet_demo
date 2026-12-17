@@ -48,12 +48,12 @@ def photo_context(tmp_path, monkeypatch):
     )
     check_in = CheckIn(
         id="photo-check-in", user_id="photo-owner", plan_id=plan.id, weight=79,
-        check_in_date=datetime.utcnow().date(), photo_url="/uploads/checkins/photo.jpg", review_status=ReviewStatus.APPROVED,
+        check_in_date=datetime.utcnow().date(), photo_url="/uploads/checkins/photo-check-in_fixture.jpg", review_status=ReviewStatus.APPROVED,
     )
     db.add_all(users + [plan, check_in])
     db.commit()
     db.close()
-    (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xffphoto")
+    (tmp_path / "photo-check-in_fixture.jpg").write_bytes(b"\xff\xd8\xffphoto")
 
     client = TestClient(app)
     yield client
@@ -92,7 +92,7 @@ def test_rejected_upload_does_not_leave_new_photo(photo_context, tmp_path, monke
         files={"photo": ("new.jpg", b"\xff\xd8\xffphoto", "image/jpeg")},
     )
     assert response.status_code == 404
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["photo.jpg"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["photo-check-in_fixture.jpg"]
 
 
 def test_check_in_rejects_a_different_expected_account(photo_context):
@@ -107,3 +107,13 @@ def test_check_in_rejects_a_different_expected_account(photo_context):
         },
     )
     assert result.status_code == 403
+
+
+
+def test_json_photo_update_cannot_point_at_private_file(photo_context):
+    response = photo_context.post(
+        "/api/check-ins/photo-check-in/photo",
+        headers=headers("photo-owner"),
+        json={"check_in_id": "photo-check-in", "photo_url": "/uploads/checkins/another-record_photo.jpg"},
+    )
+    assert response.status_code == 400

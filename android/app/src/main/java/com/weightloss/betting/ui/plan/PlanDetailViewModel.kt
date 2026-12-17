@@ -57,6 +57,7 @@ sealed class RevokeAchievementShareState {
 @HiltViewModel
 class PlanDetailViewModel @Inject constructor(
     private val bettingPlanRepository: BettingPlanRepository,
+    private val authRepository: com.weightloss.betting.data.repository.AuthRepository,
     private val tokenManager: com.weightloss.betting.data.remote.TokenManager
 ) : ViewModel() {
     
@@ -76,6 +77,21 @@ class PlanDetailViewModel @Inject constructor(
     private val _revokeAchievementShareState = MutableLiveData<RevokeAchievementShareState>(RevokeAchievementShareState.Idle)
     val revokeAchievementShareState: LiveData<RevokeAchievementShareState> = _revokeAchievementShareState
     
+    private val _canOpenSettlement = MutableLiveData(false)
+    val canOpenSettlement: LiveData<Boolean> = _canOpenSettlement
+    private var settlementAvailabilityJob: kotlinx.coroutines.Job? = null
+
+    fun refreshSettlementAvailability(planId: String) {
+        settlementAvailabilityJob?.cancel()
+        settlementAvailabilityJob = viewModelScope.launch {
+            val userId = tokenManager.getUserId() ?: return@launch
+            val result = authRepository.getPendingActions()
+            _canOpenSettlement.value = tokenManager.getUserId() == userId &&
+                result is NetworkResult.Success &&
+                result.data.settlements.any { it.planId == planId }
+        }
+    }
+
     fun getCurrentUserId(): String {
         return kotlinx.coroutines.runBlocking {
             tokenManager.getUserId() ?: ""

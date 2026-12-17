@@ -20,4 +20,12 @@
     <string name="plan_reject_confirm_title">拒绝此计划？</string>
     <string name="plan_reject_confirm_message">拒绝后，此计划不会生效，本次邀请无法恢复。</string>
     <string name="plan_reject_confirm_action">确认拒绝</string>
+    <string name="plan_open_settlement">查看结算</string>
+    <string name="plan_status_awaiting_settlement">已到期 · 待结算</string>
+    <string name="plan_status_in_progress">进行中</string>
+    <string name="plan_confirm_start_title">确认开始这个计划？</string>
+    <string name="plan_confirm_start_message">确认后，双方的目标将生效，计划按设定日期进行。</string>
+    <string name="plan_confirm_start_action">确认开始</string>
+    <string name="coach_retry_recommendation">重新加载推荐</string>
+    <string name="coach_no_recommendation">暂无推荐。稍后可以重新加载。</string>
 </resources>

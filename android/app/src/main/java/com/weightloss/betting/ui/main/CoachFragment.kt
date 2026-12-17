@@ -5,7 +5,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -22,6 +21,7 @@ class CoachFragment : Fragment() {
     private var _binding: FragmentCoachBinding? = null
     private val binding get() = _binding!!
     private val viewModel: CoachViewModel by viewModels()
+    private var hasDisplayedRecommendation = false
     
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -36,7 +36,10 @@ class CoachFragment : Fragment() {
         super.onViewCreated(view, savedInstanceState)
         
         setupObservers()
-        loadRecommendation()
+        binding.btnRetryRecommendation.setOnClickListener {
+            viewModel.loadRecommendation(forceRefresh = true)
+        }
+        viewModel.loadRecommendation()
     }
     
     private fun setupObservers() {
@@ -44,10 +47,12 @@ class CoachFragment : Fragment() {
             when (state) {
                 is CoachState.Loading -> {
                     binding.progressBar.visibility = View.VISIBLE
+                    binding.layoutRecommendationStatus.visibility = View.GONE
                 }
                 is CoachState.Success -> {
                     binding.progressBar.visibility = View.GONE
-                    
+                    binding.layoutRecommendationStatus.visibility = View.GONE
+                    hasDisplayedRecommendation = true
                     val recommendation = state.recommendation
                     
                     binding.tvCalories.text = recommendation.dailyCaloriesTarget?.toString() ?: "--"
@@ -64,31 +69,17 @@ class CoachFragment : Fragment() {
                         binding.cvTips.visibility = View.GONE
                     }
                 }
-                is CoachState.Error -> {
-                    binding.progressBar.visibility = View.GONE
-                    displayPlaceholder()
-                }
-                is CoachState.Empty -> {
-                    binding.progressBar.visibility = View.GONE
-                    displayPlaceholder()
-                }
+                is CoachState.Error -> showRecommendationStatus(state.message)
+                CoachState.Empty -> showRecommendationStatus(getString(R.string.coach_no_recommendation))
             }
         })
     }
     
-    private fun loadRecommendation() {
-        viewModel.loadRecommendation()
-    }
-
-    private fun displayPlaceholder() {
-        binding.tvCalories.text = "--"
-        binding.tvWater.text = "--"
-        binding.tvSleep.text = "--"
-        binding.llExerciseRecommendations.removeAllViews()
-        binding.llDietRecommendations.removeAllViews()
-        binding.cvTips.visibility = View.GONE
-        binding.tvEmptyMessage.text = "AI 推荐服务正在启动中\n请稍后刷新页面"
-        binding.tvEmptyMessage.visibility = View.VISIBLE
+    private fun showRecommendationStatus(message: String) {
+        binding.progressBar.visibility = View.GONE
+        if (!hasDisplayedRecommendation) binding.cvTips.visibility = View.GONE
+        binding.tvEmptyMessage.text = message
+        binding.layoutRecommendationStatus.visibility = View.VISIBLE
     }
     
     private fun displayExerciseRecommendations(recommendations: List<ExerciseRecommendation>) {
@@ -164,6 +155,7 @@ class CoachFragment : Fragment() {
     
     override fun onDestroyView() {
         super.onDestroyView()
+        hasDisplayedRecommendation = false
         _binding = null
     }
 }

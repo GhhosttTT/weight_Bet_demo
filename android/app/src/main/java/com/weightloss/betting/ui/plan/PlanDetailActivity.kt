@@ -15,6 +15,7 @@ import com.weightloss.betting.ui.checkin.CheckInActivity
 import com.weightloss.betting.ui.checkin.ProgressActivity
 import com.weightloss.betting.ui.checkin.CheckInHistoryActivity
 import com.weightloss.betting.ui.social.CommentsActivity
+import com.weightloss.betting.ui.settlement.SettlementActivity
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.SimpleDateFormat
 import java.util.*
@@ -47,6 +48,10 @@ class PlanDetailActivity : BaseActivity() {
         return preferences.getString("anonymous_id", null) ?: UUID.randomUUID().toString().also {
             preferences.edit().putString("anonymous_id", it).apply()
         }
+    }
+
+    private val settlementLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        planId?.let { viewModel.loadPlanDetail(it, forceRefresh = true) }
     }
 
     private val chargeLauncher = registerForActivityResult(
@@ -84,12 +89,18 @@ class PlanDetailActivity : BaseActivity() {
         viewModel.loadPlanDetail(planId!!, forceRefresh = true)
     }
     
+    override fun onResume() {
+        super.onResume()
+        planId?.let(viewModel::refreshSettlementAvailability)
+    }
+
     private fun setupToolbar() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
     }
     
     private fun setupObservers() {
+        viewModel.canOpenSettlement.observe(this, ::renderSettlementActions)
         viewModel.planDetailState.observe(this) { state ->
             when (state) {
                 is PlanDetailState.Loading -> {
@@ -99,8 +110,9 @@ class PlanDetailActivity : BaseActivity() {
                 is PlanDetailState.Success -> {
                     binding.progressBar.visibility = View.GONE
                     binding.layoutContent.visibility = View.VISIBLE
-                    displayPlanDetail(state.plan)
                     planStatus = state.plan.status
+                    displayPlanDetail(state.plan)
+                    renderSettlementActions(viewModel.canOpenSettlement.value == true)
                 }
                 is PlanDetailState.Error -> {
                     binding.progressBar.visibility = View.GONE
@@ -241,6 +253,19 @@ class PlanDetailActivity : BaseActivity() {
         }
     }
     
+    private fun renderSettlementActions(available: Boolean) {
+        val active = planStatus == "active"
+        binding.btnOpenSettlement.visibility = if (active && available) View.VISIBLE else View.GONE
+        if (active) {
+            val duringChallenge = if (available) View.GONE else View.VISIBLE
+            binding.btnCheckIn.visibility = duringChallenge
+            binding.btnAbandonPlan.visibility = duringChallenge
+            binding.tvStatus.text = getString(
+                if (available) R.string.plan_status_awaiting_settlement else R.string.plan_status_in_progress
+            )
+        }
+    }
+
     private fun displayPlanDetail(plan: com.weightloss.betting.data.model.BettingPlan) {
         binding.tvStatus.text = when (plan.status) {
             "pending" -> "待接受"
@@ -406,9 +431,19 @@ class PlanDetailActivity : BaseActivity() {
         }
         
         binding.btnConfirmPlan.setOnClickListener {
-            planId?.let { id ->
-                viewModel.confirmPlan(id)
-            }
+            val id = planId ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle(R.string.plan_confirm_start_title)
+                .setMessage(R.string.plan_confirm_start_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.plan_confirm_start_action) { _, _ ->
+                    viewModel.confirmPlan(id)
+                }
+                .show()
+        }
+        binding.btnOpenSettlement.setOnClickListener {
+            val id = planId ?: return@setOnClickListener
+            settlementLauncher.launch(Intent(this, SettlementActivity::class.java).putExtra("PLAN_ID", id))
         }
         
         binding.btnRejectParticipant.setOnClickListener {

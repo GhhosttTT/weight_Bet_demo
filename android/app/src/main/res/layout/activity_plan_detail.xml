@@ -275,6 +275,15 @@
                 style="@style/Widget.MaterialComponents.Button.TextButton"
                 android:visibility="gone" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOpenSettlement"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:minHeight="48dp"
+                android:text="@string/plan_open_settlement"
+                android:visibility="gone" />
+
             <!-- Check-in Button (for active plans) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCheckIn"

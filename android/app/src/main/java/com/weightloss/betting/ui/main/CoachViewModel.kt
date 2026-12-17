@@ -28,24 +28,27 @@ class CoachViewModel @Inject constructor(
     private val _recommendationState = MutableLiveData<CoachState>()
     val recommendationState: LiveData<CoachState> = _recommendationState
 
-    fun loadRecommendation() {
+    fun loadRecommendation(forceRefresh: Boolean = false) {
+        if (_recommendationState.value == CoachState.Loading) return
         Log.d("CoachViewModel", "Loading recommendation...")
         _recommendationState.value = CoachState.Loading
 
         // 与 iOS 保持一致：有缓存时立即返回缓存，没有缓存时请求后端。
         // 直接读取缓存会让新用户永久停留在空状态。
         viewModelScope.launch {
-            when (val result = recommendationRepository.getRecommendation(useCache = true)) {
+            when (val result = recommendationRepository.getRecommendation(useCache = !forceRefresh)) {
                 is NetworkResult.Success -> {
                     Log.d("CoachViewModel", "Recommendation loaded successfully")
-                    _recommendationState.value = CoachState.Success(result.data)
+                    _recommendationState.value = if (result.data.success) {
+                        CoachState.Success(result.data)
+                    } else CoachState.Empty
                 }
                 is NetworkResult.Error -> {
                     Log.e("CoachViewModel", "Failed to load recommendation", result.exception)
                     val message = when (result.exception) {
                         is NetworkException.NetworkError -> "网络连接失败，请稍后重试"
                         is NetworkException.TimeoutError -> "请求超时，请稍后重试"
-                        else -> result.exception.message ?: "推荐加载失败"
+                        else -> "暂时无法加载推荐，请重试。"
                     }
                     _recommendationState.value = CoachState.Error(message)
                 }

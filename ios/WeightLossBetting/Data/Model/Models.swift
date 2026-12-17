@@ -53,6 +53,7 @@ struct BettingPlan: Codable {
     let participantTargetWeightLoss: Double?
     var creatorAchieved: Bool? = nil
     var participantAchieved: Bool? = nil
+    var invitationState: String? = nil
     let createdAt: Date
     let activatedAt: Date?
     let abandonedBy: String?
@@ -96,6 +97,7 @@ struct BettingPlan: Codable {
         case participantTargetWeightLoss = "participant_target_weight_loss"
         case creatorAchieved = "creator_achieved"
         case participantAchieved = "participant_achieved"
+        case invitationState = "invitation_state"
         case createdAt = "created_at"
         case activatedAt = "activated_at"
         case abandonedBy = "abandoned_by"

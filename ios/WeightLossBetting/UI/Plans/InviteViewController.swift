@@ -181,7 +181,11 @@ class InviteViewController: UIViewController {
     // MARK: - Actions
     
     @objc private func cancelTapped() {
-        dismiss(animated: true)
+        if let navigationController, navigationController.viewControllers.first !== self {
+            navigationController.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
     }
     
     @objc private func searchTapped() {

@@ -96,9 +96,15 @@ class PlanDetailViewController: UIViewController {
         viewModel.loadPlanDetail()
     }
 
+    private var refreshAfterInvitationScreen = false
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         observesCutoffOnScreen = true
+        if refreshAfterInvitationScreen {
+            refreshAfterInvitationScreen = false
+            viewModel.loadPlanDetail()
+        }
         catchUpAtCutoff()
     }
 
@@ -731,8 +737,13 @@ class PlanDetailViewController: UIViewController {
             statusLabel.textColor = AppTheme.Colors.accent
             
             if isCreator {
-                // 创建者：只能取消
-                showCancelOnly(showInvite: plan.participantId == nil)
+                switch plan.invitationState {
+                case "open": statusLabel.text = "已创建邀请，等待对方接受"
+                case "available": statusLabel.text = "尚未邀请参与者"
+                case "closed": statusLabel.text = "当前没有可用邀请"
+                default: statusLabel.text = "暂时无法确认邀请状态"
+                }
+                showCancelOnly(showInvite: plan.invitationState == "available" && plan.participantId == nil)
             } else {
                 // 被邀请者：可以接受或拒绝（强制显示表单，防止身份判断异常）
                 showAcceptRejectForm()
@@ -829,7 +840,9 @@ class PlanDetailViewController: UIViewController {
             finalEmail = preFill.email
         }
         
-        if let nickname = finalNickname, !nickname.isEmpty {
+        if isCreator, plan.status == .pending, plan.participantId == nil {
+            participantInfoLabel.text = "尚无参与者"
+        } else if let nickname = finalNickname, !nickname.isEmpty {
             let participantText = finalEmail != nil ? "\(nickname) (\(finalEmail!))" : nickname
             participantInfoLabel.text = participantText
         } else if let email = finalEmail, !email.isEmpty {
@@ -1022,9 +1035,12 @@ class PlanDetailViewController: UIViewController {
     }
 
     @objc private func inviteTapped() {
-        guard let planId = viewModel.plan?.id else { return }
-        navigationController?.pushViewController(
-            InviteViewController(planId: planId),
+        guard let plan = viewModel.plan, plan.isCreator, plan.status == .pending,
+              plan.participantId == nil, plan.invitationState == "available",
+              let navigationController else { return }
+        refreshAfterInvitationScreen = true
+        navigationController.pushViewController(
+            InviteViewController(planId: plan.id),
             animated: true
         )
     }

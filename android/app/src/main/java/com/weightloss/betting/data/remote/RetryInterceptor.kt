@@ -18,42 +18,32 @@ class RetryInterceptor @Inject constructor() : Interceptor {
     
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        var response: Response? = null
-        var exception: IOException? = null
-        var tryCount = 0
-        
-        while (tryCount < MAX_RETRY_COUNT) {
+        // 超时并不代表服务器未处理请求；不自动重放打卡等写入。
+        if (request.method != "GET" && request.method != "HEAD") {
+            return chain.proceed(request)
+        }
+
+        var attempt = 1
+        while (true) {
+            if (chain.call().isCanceled()) throw IOException("Canceled")
             try {
-                response = chain.proceed(request)
-                
-                // 如果响应成功或者是客户端错误(4xx),不重试
-                if (response.isSuccessful || response.code in 400..499) {
+                val response = chain.proceed(request)
+                // 仅关闭将被替换的响应，最终响应由调用方读取和关闭。
+                if (response.code !in 500..599 || attempt >= MAX_RETRY_COUNT) {
                     return response
                 }
-                
-                // 服务器错误(5xx),关闭响应并准备重试
                 response.close()
-                
-            } catch (e: IOException) {
-                exception = e
-                
-                // 如果不是超时错误,不重试
-                if (e !is SocketTimeoutException) {
-                    throw e
-                }
+            } catch (timeout: SocketTimeoutException) {
+                if (attempt >= MAX_RETRY_COUNT || chain.call().isCanceled()) throw timeout
             }
-            
-            tryCount++
-            
-            // 如果还有重试次数,等待后重试
-            if (tryCount < MAX_RETRY_COUNT) {
-                val backoffTime = INITIAL_BACKOFF_MS * tryCount
-                Thread.sleep(backoffTime)
+
+            try {
+                Thread.sleep(INITIAL_BACKOFF_MS * attempt)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Retry interrupted", interrupted)
             }
+            attempt++
         }
-        
-        // 如果所有重试都失败,抛出异常或返回最后的响应
-        exception?.let { throw it }
-        return response ?: throw IOException("请求失败且无响应")
     }
 }

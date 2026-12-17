@@ -211,6 +211,9 @@ class CreatePlanViewController: UIViewController {
         ])
     }
     
+    private var selectedInviteeID: String?
+    private var isCheckingBalance = false
+
     private func setupBindings() {
         viewModel.onSuccess = { [weak self] plan in
             self?.handlePlanCreated(plan: plan)
@@ -220,9 +223,8 @@ class CreatePlanViewController: UIViewController {
             self?.showError(message)
         }
         
-        // Handle insufficient balance - navigate to charge page
-        viewModel.onInsufficientBalance = { [weak self] amountNeeded in
-            self?.handleInsufficientBalance(amountNeeded: amountNeeded)
+        viewModel.onInsufficientBalance = { [weak self] in
+            self?.showInsufficientBalance()
         }
         
         viewModel.onLoadingChanged = { [weak self] isLoading in
@@ -353,6 +355,7 @@ class CreatePlanViewController: UIViewController {
     }
     
     @objc private func createTapped() {
+        guard !isCheckingBalance, createButton.isEnabled else { return }
         guard let betAmount = betAmountTextField.text, !betAmount.isEmpty else {
             showError("请输入赌金金额")
             return
@@ -391,8 +394,13 @@ class CreatePlanViewController: UIViewController {
         // ✅ 新流程：先验证余额，再邀请好友，最后创建计划
         print("💰 [CreatePlanVC] 开始验证余额...")
         
-        // 使用 Task 调用异步方法
+        isCheckingBalance = true
+        createButton.isEnabled = false
         Task {
+            defer {
+                isCheckingBalance = false
+                createButton.isEnabled = true
+            }
             await checkBalanceAndProceed(
                 betAmount: betAmount,
                 startDate: startDate,
@@ -482,10 +490,12 @@ class CreatePlanViewController: UIViewController {
         print("💵 [CreatePlanVC] 当前余额：¥\(balanceValue), 需要赌金：¥\(betAmountValue)")
         
         await MainActor.run {
-            if balanceValue >= betAmountValue {
-                // ✅ 余额充足，进入邀请好友流程
-                print("✅ [CreatePlanVC] 余额充足，进入邀请好友流程")
-                self.showInvitePage(
+            guard balanceValue >= betAmountValue else {
+                self.showInsufficientBalance()
+                return
+            }
+            let chooseInvitee = { [weak self] in
+                self?.showInvitePage(
                     betAmount: betAmount,
                     startDate: startDate,
                     endDate: endDate,
@@ -493,16 +503,29 @@ class CreatePlanViewController: UIViewController {
                     targetWeight: targetWeight,
                     description: description
                 )
-            } else {
-                // ❌ 余额不足，需要充值
-                let amountNeeded = betAmountValue - balanceValue
-                print("❌ [CreatePlanVC] 余额不足，需要充值：¥\(amountNeeded)")
-                self.handleInsufficientBalance(amountNeeded: amountNeeded)
             }
+            guard let inviteeID = self.selectedInviteeID else {
+                chooseInvitee()
+                return
+            }
+            let alert = UIAlertController(
+                title: "继续使用已选好友？",
+                message: "你可以使用上次选中的好友提交当前表单，或重新选择。",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+            alert.addAction(UIAlertAction(title: "重新选择", style: .default) { _ in chooseInvitee() })
+            alert.addAction(UIAlertAction(title: "确认提交", style: .default) { [weak self] _ in
+                self?.viewModel.createPlan(
+                    betAmount: betAmount, startDate: startDate, endDate: endDate,
+                    initialWeight: initialWeight, targetWeight: targetWeight,
+                    description: description, inviteeId: inviteeID
+                )
+            })
+            self.present(alert, animated: true)
         }
     }
-    
-    /// 显示邀请好友页面
+
     private func showInvitePage(
         betAmount: String,
         startDate: Date,
@@ -515,8 +538,7 @@ class CreatePlanViewController: UIViewController {
         
         let inviteVC = InviteViewController(onInviteSelected: { [weak self] inviteeId in
             guard let self = self else { return }
-            // 用户已选择邀请对象，创建计划
-            print("✅ [CreatePlanVC] 用户已选择邀请对象，开始创建计划...")
+            self.selectedInviteeID = inviteeId
             self.viewModel.createPlan(
                 betAmount: betAmount,
                 startDate: startDate,
@@ -531,74 +553,20 @@ class CreatePlanViewController: UIViewController {
         present(nav, animated: true)
     }
     
-    private func handleInsufficientBalance(amountNeeded: Double) {
-        print("💰 [CreatePlanVC] 余额不足，需要充值：¥\(amountNeeded)")
-        
-        // 显示 Toast 浮窗提示
-        showToast(message: "余额不足，正在跳转到充值页面...")
-        
-        // 延迟 0.5 秒后自动跳转到充值页面，并传入创建计划的参数
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            print("🔄 [CreatePlanVC] 开始跳转到充值页面...")
-            // 从实例变量中获取参数
-            let betAmount = self?.betAmountTextField.text ?? "0"
-            let startDate = self?.startDate
-            let endDate = self?.endDate
-            let initialWeight = self?.initialWeightTextField.text ?? "0"
-            let targetWeight = self?.targetWeightTextField.text ?? "0"
-            let descriptionText = self?.descriptionTextView.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            
-            self?.navigateToChargePage(
-                amount: amountNeeded,
-                betAmount: betAmount,
-                startDate: startDate,
-                endDate: endDate,
-                initialWeight: initialWeight,
-                targetWeight: targetWeight,
-                description: descriptionText.isEmpty ? nil : descriptionText
-            )
-        }
+    private func showInsufficientBalance() {
+        let retained = selectedInviteeID == nil ? "已保留表单内容。" : "已保留表单和已选好友。"
+        let alert = UIAlertController(
+            title: "余额不足，计划未创建",
+            message: retained + "你可以修改金额，或留在当前页。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "留在此页", style: .cancel))
+        alert.addAction(UIAlertAction(title: "修改金额", style: .default) { [weak self] _ in
+            self?.betAmountTextField.becomeFirstResponder()
+        })
+        present(alert, animated: true)
     }
-    
-    private func navigateToChargePage(amount: Double, betAmount: String? = nil, startDate: Date? = nil, endDate: Date? = nil, initialWeight: String? = nil, targetWeight: String? = nil, description: String? = nil) {
-        print("🚀 [CreatePlanVC] 模态弹出充值页面，金额=¥\(amount)")
-        
-        // 直接模态弹出充值页面，不切换到 Payment tab
-        let chargeVC = ChargeViewController()
-        chargeVC.preFillAmount(amount)
-        
-        // 设置充值成功回调：返回后进入邀请好友流程
-        chargeVC.onChargeSuccess = { [weak self] in
-            print("✅ [CreatePlanVC] 充值成功回调，准备进入邀请好友流程")
-            // 充值成功后，清除缓存
-            CacheManager.shared.invalidateAllCache()
-            
-            // 如果提供了创建计划的参数，直接进入邀请流程
-            if let betAmount = betAmount,
-               let startDate = startDate,
-               let endDate = endDate,
-               let initialWeight = initialWeight,
-               let targetWeight = targetWeight {
-                print("✅ [CreatePlanVC] 充值成功，进入邀请好友流程")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    self?.showInvitePage(
-                        betAmount: betAmount,
-                        startDate: startDate,
-                        endDate: endDate,
-                        initialWeight: initialWeight,
-                        targetWeight: targetWeight,
-                        description: description
-                    )
-                }
-            }
-        }
-        
-        // 包装在导航控制器中
-        let navController = UINavigationController(rootViewController: chargeVC)
-        present(navController, animated: true)
-        print("✅ [CreatePlanVC] 充值页面已显示")
-    }
-    
+
     private func showSuccess() {
         // Deprecated: creation no longer directly presents Invite page
     }
@@ -658,27 +626,9 @@ class CreatePlanViewController: UIViewController {
     }
     
     private func showError(_ message: String) {
-        // 对于余额不足的错误，使用 Toast 浮窗并自动跳转
-        if message.contains("余额不足") || message.contains("请先充值") {
-            // Extract amount from message if possible
-            let pattern = "\\d+\\.?\\d*"
-            var amount: Double? = nil
-            if let range = message.range(of: pattern, options: .regularExpression),
-               let extractedAmount = Double(message[range]) {
-                amount = extractedAmount
-            }
-            
-            showToast(message: "余额不足，正在跳转到充值页面...")
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.navigateToChargePage(amount: amount ?? 200.0)
-            }
-        } else {
-            // 其他错误也使用 Toast 提示，不需要用户点击确认
-            showToast(message: message)
-        }
+        showToast(message: message)
     }
-    
+
     private func showToast(message: String, duration: TimeInterval = 2.0) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { self.showToast(message: message, duration: duration) }

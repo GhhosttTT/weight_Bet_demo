@@ -9,7 +9,7 @@ class CreatePlanViewModel {
     var plan: BettingPlan?
     var onSuccess: ((BettingPlan) -> Void)?
     var onError: ((String) -> Void)?
-    var onInsufficientBalance: ((Double) -> Void)?  // 余额不足时触发，传递需要的金额
+    var onInsufficientBalance: (() -> Void)?
     var onLoadingChanged: ((Bool) -> Void)?
     
     // MARK: - Public Methods
@@ -85,11 +85,8 @@ class CreatePlanViewModel {
                     
                 case .failure(let error):
                     print("❌ [CreatePlanVM] 计划创建失败：\(error.localizedDescription)")
-                    // Check if it's an insufficient balance error
-                    if self?.isInsufficientBalanceError(error) == true {
-                        let amountNeeded = self?.extractAmountNeeded(from: error) ?? betAmountValue
-                        print("💰 [CreatePlanVM] 检测到余额不足，需要充值：¥\(amountNeeded)")
-                        self?.onInsufficientBalance?(amountNeeded)
+                    if case .serverError(402, _)? = error as? NetworkError {
+                        self?.onInsufficientBalance?()
                     } else {
                         let errorMessage = self?.parseError(error) ?? error.localizedDescription
                         self?.onError?(errorMessage)
@@ -119,78 +116,6 @@ class CreatePlanViewModel {
         return nil
     }
 
-    private func isInsufficientBalanceError(_ error: Error) -> Bool {
-        let errorString = error.localizedDescription
-        print("🔍 Checking error: \(errorString)")
-        
-        // Check for various insufficient balance indicators
-        if errorString.contains("insufficient") || 
-           errorString.contains("余额不足") || 
-           errorString.contains("402") {
-            print("✅ Detected insufficient balance error")
-            return true
-        }
-        
-        // Try to parse nested error from response body
-        if let networkError = error as? NetworkError {
-            switch networkError {
-            case .serverError(_, let message):
-                if message.contains("余额不足") || message.contains("insufficient") {
-                    print("✅ Detected insufficient balance from server message: \(message)")
-                    return true
-                }
-            case .unknownError(let message):
-                if message.contains("余额不足") {
-                    print("✅ Detected insufficient balance from unknown error: \(message)")
-                    return true
-                }
-            default:
-                break
-            }
-        }
-        
-        return false
-    }
-        
-    private func extractAmountNeeded(from error: Error) -> Double? {
-        print("💰 Trying to extract amount from error...")
-        
-        let pattern = "\\d+\\.?\\d*"
-        
-        // Try to extract from nested NetworkError first
-        if let networkError = error as? NetworkError {
-            switch networkError {
-            case .serverError(_, let message):
-                // Server message contains the actual amount, e.g., "余额不足，需要充值 200.0 元"
-                if let range = message.range(of: pattern, options: .regularExpression),
-                   let amount = Double(message[range]) {
-                    print("✅ Extracted amount from server message: \(amount)")
-                    return amount
-                }
-            case .unknownError(let message):
-                if let range = message.range(of: pattern, options: .regularExpression),
-                   let amount = Double(message[range]) {
-                    print("✅ Extracted amount from unknown error: \(amount)")
-                    return amount
-                }
-            default:
-                break
-            }
-        }
-        
-        // Fallback: try to extract from localizedDescription
-        let errorString = error.localizedDescription
-        print("⚠️ Falling back to localizedDescription: \(errorString)")
-        if let range = errorString.range(of: pattern, options: .regularExpression),
-           let amount = Double(errorString[range]) {
-            print("⚠️ Extracted amount from error string (may be inaccurate): \(amount)")
-            return amount
-        }
-        
-        print("❌ Could not extract amount")
-        return nil
-    }
-        
     private func parseError(_ error: Error) -> String {
         // Parse specific error messages
         let errorString = error.localizedDescription

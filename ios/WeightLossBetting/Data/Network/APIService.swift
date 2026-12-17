@@ -89,6 +89,59 @@ class APIService {
         print("🔧 APIService baseURL: \(baseURL)")
     }
     
+    // Health evidence is never persisted in a URL cache or followed to another host.
+    private let privatePhotoSession: Session = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = 30
+        return Session(configuration: configuration, redirectHandler: Redirector(behavior: .doNotFollow))
+    }()
+
+    @discardableResult
+    func loadPrivateCheckInPhoto(id: String, completion: @escaping (Result<Data, Error>) -> Void) -> (() -> Void)? {
+        guard UUID(uuidString: id) != nil,
+              let token = AuthRepository.shared.getAccessToken() else {
+            completion(.failure(NetworkError.unauthorizedError("登录已过期，请重新登录后查看照片。")))
+            return nil
+        }
+        let request = privatePhotoSession.request(
+            "\(baseURL)/check-ins/\(id)/photo",
+            headers: ["Authorization": "Bearer \(token)", "Cache-Control": "no-store"]
+        )
+        request.validate(statusCode: 200..<201).validate(contentType: ["image/jpeg", "image/png", "image/webp", "application/octet-stream"])
+            .responseData { response in
+                guard AuthRepository.shared.getAccessToken() == token else { return }
+                switch response.result {
+                case .success(let data):
+                    let png = data.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+                    let jpeg = data.starts(with: [0xFF, 0xD8, 0xFF])
+                    let webp = data.starts(with: Data("RIFF".utf8)) &&
+                        data.dropFirst(8).starts(with: Data("WEBP".utf8))
+                    if png || jpeg || webp {
+                        completion(.success(data))
+                    } else {
+                        completion(.failure(NetworkError.unknownError("暂时无法读取这张照片。")))
+                    }
+                case .failure(let error):
+                    switch response.response?.statusCode {
+                    case 401:
+                        completion(.failure(NetworkError.unauthorizedError("登录已过期，请重新登录后查看照片。")))
+                    case 403:
+                        completion(.failure(NetworkError.unknownError("当前账号没有权限查看这张照片。")))
+                    case 404:
+                        completion(.failure(NetworkError.unknownError("这张照片已失效或不存在。打卡记录不受影响。")))
+                    default:
+                        completion(.failure(self.userFacingError(error, response: response.response, data: nil, request: response.request)))
+                    }
+                }
+            }
+        return { request.cancel() }
+    }
+
     // MARK: - Auth Endpoints
     
     func login(email: String, password: String, completion: @escaping (Result<AuthResponse, Error>) -> Void) {

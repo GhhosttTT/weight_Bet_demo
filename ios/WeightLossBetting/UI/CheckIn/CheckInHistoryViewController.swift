@@ -1,5 +1,12 @@
 import UIKit
 
+private extension CheckIn {
+    var hasPrivatePhoto: Bool {
+        userId == AuthRepository.shared.getCurrentUserId() &&
+            UUID(uuidString: id) != nil && photoUrl == "/api/check-ins/\(id)/photo"
+    }
+}
+
 class CheckInHistoryViewController: UIViewController {
     
     // MARK: - Properties
@@ -159,6 +166,103 @@ extension CheckInHistoryViewController: UITableViewDataSource {
 extension CheckInHistoryViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        guard viewModel.checkIns.indices.contains(indexPath.row) else { return }
+        let checkIn = viewModel.checkIns[indexPath.row]
+        guard checkIn.hasPrivatePhoto else { return }
+        navigationController?.pushViewController(
+            PrivateCheckInPhotoViewController(checkInID: checkIn.id), animated: true
+        )
+    }
+}
+
+private final class PrivateCheckInPhotoViewController: UIViewController {
+    private let checkInID: String
+    private let accountID = AuthRepository.shared.getCurrentUserId()
+    private var cancelRequest: (() -> Void)?
+    private let photo = UIImageView()
+    private let feedback = UILabel()
+    private let retry = UIButton(type: .system)
+
+    init(checkInID: String) {
+        self.checkInID = checkInID
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit {
+        cancelRequest?()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "打卡照片"
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sessionEnded), name: .pendingActionsSessionDidEnd, object: nil
+        )
+        view.backgroundColor = AppTheme.Colors.background
+        photo.contentMode = .scaleAspectFit
+        photo.isAccessibilityElement = true
+        photo.accessibilityLabel = "打卡照片预览"
+        photo.isHidden = true
+        feedback.numberOfLines = 0
+        feedback.textAlignment = .center
+        retry.setTitle("重新加载照片", for: .normal)
+        retry.isHidden = true
+        retry.addTarget(self, action: #selector(loadPhoto), for: .touchUpInside)
+        let status = UIStackView(arrangedSubviews: [feedback, retry])
+        status.axis = .vertical
+        status.spacing = 12
+        for item in [photo, status] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(item)
+        }
+        NSLayoutConstraint.activate([
+            photo.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            photo.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
+            photo.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            photo.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            status.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            status.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+        ])
+        loadPhoto()
+    }
+
+    @objc private func sessionEnded() {
+        DispatchQueue.main.async { [weak self] in
+            self?.cancelRequest?()
+            self?.cancelRequest = nil
+            self?.photo.image = nil
+            self?.photo.isHidden = true
+            self?.feedback.text = "登录已过期，请重新登录后查看照片。"
+            self?.retry.isHidden = true
+        }
+    }
+
+    @objc private func loadPhoto() {
+        guard let accountID, AuthRepository.shared.getCurrentUserId() == accountID else { return }
+        cancelRequest?()
+        feedback.text = "正在加载打卡照片…"
+        retry.isHidden = true
+        cancelRequest = APIService.shared.loadPrivateCheckInPhoto(id: checkInID) { [weak self] result in
+            guard let self, AuthRepository.shared.getCurrentUserId() == accountID else { return }
+            switch result {
+            case .success(let data):
+                if let image = UIImage(data: data) {
+                    self.photo.image = image
+                    self.photo.isHidden = false
+                    self.feedback.text = nil
+                } else {
+                    self.feedback.text = "暂时无法读取这张照片。"
+                    self.retry.isHidden = false
+                }
+            case .failure(let error):
+                self.feedback.text = error.localizedDescription
+                self.retry.isHidden = false
+            }
+        }
     }
 }
 
@@ -190,6 +294,15 @@ class CheckInHistoryCell: UITableViewCell {
         return label
     }()
     
+    private let photoLabel: UILabel = {
+        let label = UILabel()
+        label.text = "查看照片 ›"
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.textColor = AppTheme.Colors.primary
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }()
+
     private let statusLabel: UILabel = {
         let label = UILabel()
         label.font = .systemFont(ofSize: 12)
@@ -219,6 +332,7 @@ class CheckInHistoryCell: UITableViewCell {
         contentView.addSubview(weightLabel)
         contentView.addSubview(noteLabel)
         contentView.addSubview(statusLabel)
+        contentView.addSubview(photoLabel)
         
         NSLayoutConstraint.activate([
             dateLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
@@ -233,11 +347,20 @@ class CheckInHistoryCell: UITableViewCell {
             
             statusLabel.topAnchor.constraint(equalTo: noteLabel.bottomAnchor, constant: 8),
             statusLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            statusLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12)
+            statusLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
+            photoLabel.centerYAnchor.constraint(equalTo: statusLabel.centerYAnchor),
+            photoLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
         ])
     }
     
     func configure(with checkIn: CheckIn) {
+        photoLabel.isHidden = !checkIn.hasPrivatePhoto
+        selectionStyle = checkIn.hasPrivatePhoto ? .default : .none
+        if checkIn.hasPrivatePhoto {
+            accessibilityTraits.insert(.button)
+        } else {
+            accessibilityTraits.remove(.button)
+        }
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         dateLabel.text = dateFormatter.string(from: checkIn.checkInDate)

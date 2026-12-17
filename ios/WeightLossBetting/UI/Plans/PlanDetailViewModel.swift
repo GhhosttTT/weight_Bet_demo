@@ -7,11 +7,13 @@ class PlanDetailViewModel {
     private let repository = BettingPlanRepository.shared
     private var planId: String
     private var detailRequestID: UUID?
+    private var acceptingPlan = false
     
     var plan: BettingPlan?
     
     var onPlanLoadStarted: (() -> Void)?
     var onPlanLoadFailed: ((Error) -> Void)?
+    var onAcceptanceNeedsRefresh: ((String) -> Void)?
     var onPlanUpdated: ((BettingPlan) -> Void)?
     var onError: ((String) -> Void)?
     var onLoadingChanged: ((Bool) -> Void)?
@@ -48,6 +50,11 @@ class PlanDetailViewModel {
                 }
                 switch result {
                 case .success(let plan):
+                    if plan.status == .pending, plan.participantId != nil, plan.creatorId != requester {
+                        // A pending row with a participant cannot be accepted again.
+                        self.onPlanLoadFailed?(NetworkError.serverError(409, "这条计划已有参与者，无法从当前邀请继续。"))
+                        return
+                    }
                     self.plan = plan
                     self.onPlanUpdated?(plan)
                 case .failure(let error):
@@ -58,6 +65,9 @@ class PlanDetailViewModel {
     }
 
     func acceptPlan(initialWeight: String, targetWeight: String) {
+        guard !acceptingPlan, let currentUser = AuthRepository.shared.getCurrentUserId(),
+              let existing = plan, existing.status == .pending else { return }
+        let requestedPlan = planId
         // Validate inputs
         guard let initialWeightValue = Double(initialWeight), initialWeightValue.isFinite, initialWeightValue >= 30, initialWeightValue <= 300 else {
             onError?("初始体重必须在 30-300 kg 之间")
@@ -84,43 +94,52 @@ class PlanDetailViewModel {
             "target_weight": targetWeightValue
         ]
         
+        acceptingPlan = true
         onLoadingChanged?(true)
-        
-        repository.acceptBettingPlan(planId: planId, parameters: parameters) { [weak self] result in
+        repository.acceptBettingPlan(planId: requestedPlan, parameters: parameters) { [weak self] result in
             DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
+                guard let self else { return }
+                self.acceptingPlan = false
+                guard self.planId == requestedPlan else { return }
+                self.onLoadingChanged?(false)
+                guard AuthRepository.shared.getCurrentUserId() == currentUser else {
+                    self.plan = nil
+                    self.onPlanLoadFailed?(NetworkError.unauthorizedError("登录状态已变更，请重新登录。"))
+                    return
+                }
+
                 switch result {
-                case .success(let plan):
-                    self?.plan = plan
-                    self?.onActionSuccess?("计划接受成功")
-                    self?.onPlanUpdated?(plan)
-                    
+                case .success(let confirmed) where confirmed.id == requestedPlan &&
+                    confirmed.participantId == currentUser &&
+                    [.pendingConfirmation, .active].contains(confirmed.status):
+                    self.plan = confirmed
+                    self.onPlanUpdated?(confirmed)
+                    self.onActionSuccess?("计划接受成功")
                 case .failure(let error):
-                    // 先获取原始错误消息（不要调用parseError修改）
-                    let rawErrorStr = error.localizedDescription
-                    
-                    // 409错误表示计划已被接受，视为成功
-                    if rawErrorStr.contains("409") || rawErrorStr.contains("已被其他用户接受") {
-                        self?.onActionSuccess?("计划接受成功")
-                        return
+                    switch error as? NetworkError {
+                    case .serverError(402, _)?:
+                        self.onError?(error.localizedDescription)
+                    case .unauthorizedError?:
+                        self.plan = nil
+                        self.onPlanLoadFailed?(error)
+                    case .serverError(400...499, let message)?:
+                        self.plan = nil
+                        self.onAcceptanceNeedsRefresh?("\(message)请重新加载计划确认当前状态。")
+                    default:
+                        self.showUnconfirmedAcceptance()
                     }
-                    
-                    // 402错误表示余额不足，兜底逻辑（预校验已经处理了大部分情况，这里是兜底）
-                    if rawErrorStr.range(of: "402", options: .caseInsensitive) != nil {
-                        let requiredAmount = self?.plan?.betAmount ?? 1.0
-                        self?.onPaymentRequired?(requiredAmount)
-                        return // 直接返回，不弹普通错误提示
-                    }
-                    
-                    // 其他错误调用parseError处理
-                    let errorMessage = self?.parseError(error) ?? rawErrorStr
-                    self?.onError?(errorMessage)
+                default:
+                    self.showUnconfirmedAcceptance()
                 }
             }
         }
     }
-    
+
+    private func showUnconfirmedAcceptance() {
+        plan = nil
+        onAcceptanceNeedsRefresh?("暂未确认是否已接受。请先重新加载计划确认状态，不要重复提交。")
+    }
+
     func confirmPlan() {
         onLoadingChanged?(true)
         

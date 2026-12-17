@@ -508,6 +508,8 @@ class PlanDetailViewController: UIViewController {
             unavailableLabel.text = "这条计划或邀请可能已失效，或不属于当前账号。请返回计划列表。"
         case .serverError(404, _)?:
             unavailableLabel.text = "这条计划或邀请已不可用。请返回计划列表。"
+        case .serverError(409, let message)?:
+            unavailableLabel.text = message
         default:
             unavailableLabel.text = "暂时无法加载计划详情，请重新加载。"
             reloadDetails.isHidden = false
@@ -523,6 +525,14 @@ class PlanDetailViewController: UIViewController {
         }
         viewModel.onPlanLoadFailed = { [weak self] error in
             self?.showPlanUnavailable(error)
+        }
+        viewModel.onAcceptanceNeedsRefresh = { [weak self] message in
+            guard let self else { return }
+            self.scrollView.isHidden = true
+            self.hideAllButtons()
+            self.unavailableLabel.text = message
+            self.reloadDetails.isHidden = false
+            self.unavailableActions.isHidden = false
         }
         viewModel.onPlanUpdated = { [weak self] plan in
             self?.unavailableActions.isHidden = true
@@ -685,7 +695,7 @@ class PlanDetailViewController: UIViewController {
             
         case .pendingConfirmation:
             // 待二次确认阶段
-            statusLabel.text = "待二次确认"
+            statusLabel.text = isParticipant ? "已接受，等待发起人确认" : "待二次确认"
             statusLabel.textColor = AppTheme.Colors.primaryDark
             
             if isCreator {

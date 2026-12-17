@@ -38,6 +38,12 @@ final class AuthInterceptor: RequestInterceptor {
             return
         }
 
+        if let url = request.request?.url, request.request?.httpMethod == "POST",
+           url.lastPathComponent == "accept", url.pathComponents.dropLast(2).last == "betting-plans" {
+            completion(.doNotRetryWithError(error))
+            return
+        }
+
         // Token expired, try to refresh
         refreshTokenSerialized { result in
             switch result {

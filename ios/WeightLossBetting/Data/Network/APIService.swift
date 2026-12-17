@@ -409,6 +409,23 @@ class APIService {
                        encoding: JSONEncoding.default)
             .validate()
             .responseDecodable(of: BettingPlan.self, decoder: decoder) { response in
+                if let status = response.response?.statusCode, [400, 403, 409].contains(status),
+                   let data = response.data,
+                   let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   let detail = payload["detail"] as? String ?? payload["message"] as? String {
+                    let messages = [
+                        "邀请已过期，无法接受该计划": "邀请已过期，未接受计划。",
+                        "该邀请已被处理，无法再次接受": "邀请已被处理，不能再次接受。",
+                        "该计划已有参与者，无法再次接受": "此计划已经有参与者，不能再次接受。",
+                        "该计划已开始，无法再次接受": "计划已开始，不能再次接受。",
+                        "计划状态不允许接受": "目前的计划状态不允许接受。",
+                        "只有被邀请用户可以接受该计划": "当前账号不是这条邀请的受邀人。"
+                    ]
+                    if let message = messages[detail] {
+                        completion(.failure(NetworkError.serverError(status, message)))
+                        return
+                    }
+                }
                 self.handleDirectResponse(response, completion: completion)
             }
     }

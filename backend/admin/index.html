@@ -133,10 +133,10 @@
     function pager(target,key,count,reload){const page=pageState[key],hasNext=count===PAGE_SIZE;return `<div class="pager"><span>第 ${page+1} 页</span><button class="primary" style="background:#74827c" ${page===0?'disabled':''} onclick="${page===0?'':'pageState.'+key+'--;run('+reload+')'}">上一页</button><button class="primary" ${hasNext?'':'disabled'} onclick="${hasNext?'pageState.'+key+'++;run('+reload+')':''}">下一页</button></div>`}
     async function loadDashboard(){const epoch=sessionEpoch;const d=await api('/dashboard');assertSession(epoch);document.getElementById('metrics').innerHTML=[['用户总数',d.users],['进行中计划',d.active_plans],['待审核打卡',d.pending_check_ins],['待处理争议',d.pending_disputes],['待重试出款',d.pending_payouts],['结算记录',d.settlements]].map(x=>`<div class="metric"><span>${x[0]}</span><strong>${x[1]}</strong></div>`).join('')}
     async function loadUsers(){const epoch=sessionEpoch;const d=await api('/users?q='+encodeURIComponent(document.getElementById('user-search').value)+'&limit='+PAGE_SIZE+'&offset='+(pageState.users*PAGE_SIZE));assertSession(epoch);document.getElementById('users-table').innerHTML=table(['昵称','邮箱','角色','注册时间'],d.map(x=>`<tr><td>${esc(x.nickname)}</td><td>${esc(x.email)}</td><td>${x.role==='admin'?tag('resolved'):'用户'}</td><td>${esc((x.created_at||'').slice(0,10))}</td></tr>`))+pager('users-table','users',d.length,'loadUsers')}
-    async function loadPlans(){const status=document.getElementById('plan-status').value;
+    async function loadPlans(){const epoch=sessionEpoch,status=document.getElementById('plan-status').value;
       const params=new URLSearchParams({limit:PAGE_SIZE,offset:pageState.plans*PAGE_SIZE});
       if(status)params.set('status',status);
-      const d=await api('/plans?'+params);document.getElementById('plans-table').innerHTML=table(['计划 ID','状态','赌金','创建者','结束时间'],d.map(x=>`<tr><td><code>${esc(x.id.slice(0,8))}</code><details class="record-detail"><summary>计划详情</summary><div>完整计划号 <code>${esc(x.id)}</code></div><div>发起人 <code>${esc(x.creator_id)}</code></div><div>参与者 <code>${esc(x.participant_id||'尚无参与者')}</code></div><div>开始日期 ${esc((x.start_date||'').slice(0,10)||'—')}</div></details></td><td>${tag(x.status)}</td><td>¥${Number(x.bet_amount).toFixed(2)}</td><td><code>${esc(x.creator_id.slice(0,8))}</code></td><td>${esc((x.end_date||'').slice(0,10))}</td></tr>`))+pager('plans-table','plans',d.length,'loadPlans')}
+      const d=await api('/plans?'+params);assertSession(epoch);document.getElementById('plans-table').innerHTML=table(['计划 ID','状态','赌金','创建者','结束时间'],d.map(x=>`<tr><td><code>${esc(x.id.slice(0,8))}</code><details class="record-detail"><summary>计划详情</summary><div>完整计划号 <code>${esc(x.id)}</code></div><div>发起人 <code>${esc(x.creator_id)}</code></div><div>参与者 <code>${esc(x.participant_id||'尚无参与者')}</code></div><div>开始日期 ${esc((x.start_date||'').slice(0,10)||'—')}</div></details></td><td>${tag(x.status)}</td><td>¥${Number(x.bet_amount).toFixed(2)}</td><td><code>${esc(x.creator_id.slice(0,8))}</code></td><td>${esc((x.end_date||'').slice(0,10))}</td></tr>`))+pager('plans-table','plans',d.length,'loadPlans')}
     const orderTypes = {charge:'充值',withdraw:'提现',freeze:'冻结',unfreeze:'解冻',transfer:'转账',refund:'退款'};
     const orderStages = {completed:'已完成',failed:'失败',awaiting_webhook:'等待支付回执',payout_pending:'等待出款',transfer_pending:'等待转账',pending:'处理中'};
     let orderRequest = 0;
@@ -301,7 +301,7 @@
     async function loadPlatformFees(){const offset=pageState.finance*PAGE_SIZE;const d=await api('/platform-fees?limit='+PAGE_SIZE+'&offset='+offset);document.getElementById('platform-fees-table').innerHTML='<div class="panel-head" style="border:1px solid var(--line);border-radius:14px;margin-top:14px"><div><h3>平台手续费账本</h3><p>按结算记录核对实际平台收入，账本分录由结算事务生成。</p></div></div>'+table(['账本记录','结算记录','金额','类型','入账时间'],d.map(x=>`<tr><td><code>${esc(x.id.slice(0,8))}</code></td><td><code>${esc(x.settlement_id.slice(0,8))}</code></td><td>¥${Number(x.amount).toFixed(2)}</td><td>${esc(x.entry_type)}</td><td>${esc((x.created_at||'').slice(0,19))}</td></tr>`))+pager('platform-fees-table','finance',d.length,'loadPlatformFees')}
     async function retryPayout(id){await api('/payouts/'+id+'/retry',{method:'POST'});await loadFinance();await loadDashboard()}
     async function reconcilePayout(id){await api('/payouts/'+id+'/reconcile',{method:'POST'});await loadFinance();await loadDashboard()}
-    async function loadAudit(){const d=await api('/audit-logs');document.getElementById('audit-table').innerHTML=table(['动作','管理员','资源','详情','时间'],d.map(x=>`<tr><td>${esc(x.action)}</td><td><code>${esc((x.user_id||'').slice(0,8))}</code></td><td>${esc(x.resource_type)} / <code>${esc((x.resource_id||'').slice(0,8))}</code></td><td>${esc(JSON.stringify(x.details||{}))}</td><td>${esc((x.created_at||'').slice(0,19))}</td></tr>`))}
+    async function loadAudit(){const epoch=sessionEpoch;const d=await api('/audit-logs');assertSession(epoch);document.getElementById('audit-table').innerHTML=table(['动作','管理员','资源','详情','时间'],d.map(x=>`<tr><td>${esc(x.action)}</td><td><code>${esc((x.user_id||'').slice(0,8))}</code></td><td>${esc(x.resource_type)} / <code>${esc((x.resource_id||'').slice(0,8))}</code></td><td>${esc(JSON.stringify(x.details||{}))}</td><td>${esc((x.created_at||'').slice(0,19))}</td></tr>`))}
     async function sendNotification(){const r=await fetch('/api/notifications/send',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.token},body:JSON.stringify({user_id:document.getElementById('notification-user-id').value.trim(),notification_type:document.getElementById('notification-type').value,title:document.getElementById('notification-title').value.trim(),body:document.getElementById('notification-body').value.trim()})});const body=await r.json();if(!r.ok)throw Error(body.message||body.detail||'通知发送失败');return body}
     document.getElementById('notification-form').onsubmit=async e=>{
       e.preventDefault();
@@ -335,9 +335,10 @@
       }
     }
     function resetAdminIdentityViews() {
-      pageState.users = 0;
+      pageState.users = pageState.plans = pageState.checkins = 0;
       document.getElementById('user-search').value = '';
-      for (const id of ['metrics', 'users-table', 'admin-email', 'notice']) {
+      document.getElementById('plan-status').value = '';
+      for (const id of ['metrics', 'users-table', 'plans-table', 'checkins-table', 'audit-table', 'admin-email', 'notice']) {
         document.getElementById(id).textContent = '';
       }
       document.getElementById('notice').className = 'notice';

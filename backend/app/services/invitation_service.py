@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 
-from app.models.invitation import Invitation, InvitationStatus
+from app.models.invitation import Invitation, InvitationStatus, invitation_expired
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.user import DELETED_PASSWORD_HASH, User
 from app.services.friend_search_service import FriendSearchService
@@ -36,9 +36,16 @@ class InvitationService:
         ).update({Invitation.status: InvitationStatus.EXPIRED}, synchronize_session=False)
 
     @staticmethod
-    def effective_status(invitation: Invitation) -> InvitationStatus:
-        # Records left behind by an older cancellation must not appear actionable.
-        if (invitation.status in CANCELLABLE_INVITATION_STATUSES and invitation.plan
+    def effective_status(invitation: Invitation, *, now: Optional[datetime] = None) -> InvitationStatus:
+        # Preserve historical decisions. Only unfinished invitations lose their
+        # actionability at expiry or when the plan leaves the invitation window.
+        if invitation.status in ACTIONABLE_INVITATION_STATUSES and (
+            not invitation.plan
+            or invitation.plan.status != PlanStatus.PENDING
+            or invitation_expired(invitation.expires_at, now=now)
+        ):
+            return InvitationStatus.EXPIRED
+        if (invitation.status == InvitationStatus.ACCEPTED and invitation.plan
                 and invitation.plan.status == PlanStatus.CANCELLED):
             return InvitationStatus.EXPIRED
         return invitation.status
@@ -287,7 +294,9 @@ class InvitationService:
     def get_user_invitations(
         db: Session,
         user_id: str,
-        status: Optional[InvitationStatus] = None
+        status: Optional[InvitationStatus] = None,
+        *,
+        now: Optional[datetime] = None
     ) -> List[Invitation]:
         """
         获取用户的邀请列表
@@ -303,19 +312,20 @@ class InvitationService:
         query = db.query(Invitation).join(Invitation.plan).filter(
             Invitation.invitee_id == user_id
         )
-        legacy_cancelled = (
-            (BettingPlan.status == PlanStatus.CANCELLED)
-            & Invitation.status.in_(CANCELLABLE_INVITATION_STATUSES)
-        )
         if status == InvitationStatus.EXPIRED:
-            query = query.filter((Invitation.status == status) | legacy_cancelled)
-        elif status:
-            query = query.filter(Invitation.status == status, ~legacy_cancelled)
-        
+            query = query.filter(Invitation.status.in_((
+                InvitationStatus.EXPIRED, *CANCELLABLE_INVITATION_STATUSES,
+            )))
+        elif status is not None:
+            query = query.filter(Invitation.status == status)
+
         invitations = query.order_by(Invitation.sent_at.desc()).all()
-        
-        return invitations
-    
+        if status is None:
+            return invitations
+
+        as_of = now if now is not None else datetime.now(timezone.utc)
+        return [inv for inv in invitations if InvitationService.effective_status(inv, now=as_of) == status]
+
     @staticmethod
     def update_invitation_status(
         db: Session,

@@ -15,7 +15,7 @@ from app.models.invitation import Invitation, InvitationStatus, invitation_expir
 from app.models.user import User
 from app.models.growth_event import add_growth_event_once
 from app.config import settings
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 
 router = APIRouter()
@@ -187,10 +187,12 @@ def get_user_invitations(
                 detail=f"无效的状态值: {status}"
             )
     
+    as_of = datetime.now(timezone.utc)
     invitations = InvitationService.get_user_invitations(
         db=db,
         user_id=current_user_id,
-        status=invitation_status
+        status=invitation_status,
+        now=as_of,
     )
     
     return {
@@ -201,7 +203,7 @@ def get_user_invitations(
                 "inviter_id": inv.inviter_id,
                 "inviter_name": inv.inviter.nickname if inv.inviter else None,
                 "invitee_email": inv.invitee_email,
-                "status": InvitationService.effective_status(inv).value,
+                "status": InvitationService.effective_status(inv, now=as_of).value,
                 "sent_at": inv.sent_at.isoformat() if inv.sent_at else None,
                 "viewed_at": inv.viewed_at.isoformat() if inv.viewed_at else None,
                 "responded_at": inv.responded_at.isoformat() if inv.responded_at else None,
@@ -290,7 +292,7 @@ def mark_invitation_viewed(
     
     更新 viewed_at 时间戳和状态
     """
-    from datetime import datetime
+    from datetime import datetime, timezone
     from app.models.invitation import Invitation
     
     invitation = db.query(Invitation).filter(Invitation.id == invitation_id).first()

@@ -1,11 +1,11 @@
 from typing import List, Dict
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
 from app.database import get_db
 from app.middleware.auth import get_current_user_id
-from app.models.invitation import Invitation, InvitationStatus
+from app.models.invitation import Invitation, InvitationStatus, invitation_expired
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.settlement import Settlement
 from app.models.settlement_choice import SettlementChoice
@@ -20,11 +20,12 @@ def get_pending_actions(
 ):
     """
     返回当前用户的一次性待处理项：
-    - invitations: 被邀请者尚未查看的邀请（status == pending）
+    - invitations: 被邀请者尚未查看且未到期的邀请（status == pending）
     - doubleChecks: 需要创建者确认的计划（creator 为当前用户, status == waiting_double_check, 有 participant）
     - settlements: 需要用户进行结算的计划（计划已到期，用户是参与者之一，尚未结算）
     """
-    now = datetime.utcnow()
+    as_of = datetime.now(timezone.utc)
+    now = as_of.replace(tzinfo=None)
 
     # invitations for which current user is the invitee and still pending
     invitations = db.query(Invitation).join(Invitation.plan).filter(
@@ -42,7 +43,7 @@ def get_pending_actions(
             "type": "invite",
             "isFirstTime": True
         }
-        for inv in invitations
+        for inv in invitations if not invitation_expired(inv.expires_at, now=as_of)
     ]
 
     # double checks: plans where current user is creator, status is waiting_double_check and a participant exists

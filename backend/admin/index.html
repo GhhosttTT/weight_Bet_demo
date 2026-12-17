@@ -230,8 +230,73 @@
         buttons.forEach(b=>b.disabled=false);
       }
     }
-    async function loadDisputes(){const d=await api('/disputes?limit='+PAGE_SIZE+'&offset='+(pageState.disputes*PAGE_SIZE));document.getElementById('disputes-table').innerHTML=table(['争议','用户','原因 / 描述','状态','管理员备注','处理'],d.map(x=>{const actions=x.status==='pending'?`<button class="primary" onclick="run(()=>updateDispute('${x.id}','under_review'))">接手审核</button> <button class="primary" onclick="run(()=>updateDispute('${x.id}','resolved'))">解决</button> <button class="primary" style="background:#74827c" onclick="run(()=>updateDispute('${x.id}','rejected'))">驳回</button>`:x.status==='under_review'?`<button class="primary" onclick="run(()=>updateDispute('${x.id}','resolved'))">解决</button> <button class="primary" style="background:#74827c" onclick="run(()=>updateDispute('${x.id}','rejected'))">驳回</button>`:'—';return `<tr><td><code>${esc(x.id.slice(0,8))}</code><div class="muted">结算 ${esc(x.settlement_id.slice(0,8))}</div></td><td><code>${esc(x.user_id.slice(0,8))}</code></td><td><strong>${esc(x.reason)}</strong><div class="muted">${esc(x.description||'暂无详细描述')}</div></td><td>${tag(x.status)}</td><td>${esc(x.admin_notes||'—')}</td><td>${actions}</td></tr>`}))+pager('disputes-table','disputes',d.length,'loadDisputes')}
-    async function updateDispute(id,status){const note=status==='under_review'?'已接手，正在核查结算记录':(prompt('填写管理员处理备注（可选）')??'');await api('/disputes/'+id,{method:'PATCH',body:JSON.stringify({status,admin_notes:note})});loadDisputes();loadDashboard()}
+    let disputeRequest = 0;
+    async function loadDisputes() {
+      const panel = document.getElementById('disputes-table'), epoch = sessionEpoch;
+      const request = ++disputeRequest, page = pageState.disputes;
+      const buttons = (x, labels) => labels.map(([next,label])=>
+        `<button class="primary" data-dispute-id="${esc(x.id)}" data-next-status="${next}">${label}</button>`
+      ).join(' ');
+      panel.innerHTML = '<div class="empty" role="status">正在加载争议…</div>';
+      try {
+        const records = await api('/disputes?limit='+PAGE_SIZE+'&offset='+(page*PAGE_SIZE));
+        assertSession(epoch);
+        if (request !== disputeRequest) return;
+        panel.innerHTML = table(['争议','用户','原因 / 描述','状态','管理员备注','处理'],records.map(x=>{
+          const resolutions=[['resolved','解决'],['rejected','驳回']];
+          const actions=x.status==='pending'?buttons(x,[['under_review','接手审核'],...resolutions]):
+            x.status==='under_review'?buttons(x,resolutions):'—';
+          return `<tr><td><code>${esc(x.id.slice(0,8))}</code><div class="muted">结算 ${esc(x.settlement_id.slice(0,8))}</div></td>
+            <td><code>${esc(x.user_id.slice(0,8))}</code></td>
+            <td><strong>${esc(x.reason)}</strong><div class="muted">${esc(x.description||'暂无详细描述')}</div></td>
+            <td>${tag(x.status)}</td><td>${esc(x.admin_notes||'—')}</td><td>${actions}</td></tr>`;
+        }))+pager('disputes-table','disputes',records.length,'loadDisputes');
+        panel.querySelectorAll('[data-dispute-id]').forEach(button=>{
+          button.onclick=()=>run(()=>updateDispute(button.dataset.disputeId,button.dataset.nextStatus));
+        });
+      } catch (error) {
+        if (request === disputeRequest && epoch === sessionEpoch && error.name !== 'AbortError') {
+          panel.innerHTML = '<div class="empty" role="alert">争议列表加载失败。 <button class="primary" onclick="run(loadDisputes)">重试</button></div>';
+        }
+        throw error;
+      }
+    }
+
+    const disputeInFlight = new Set();
+    async function updateDispute(id,status) {
+      const epoch=sessionEpoch, key=epoch+':'+id;
+      if(disputeInFlight.has(key))return;
+      const note=status==='under_review'?'已接手，正在核查结算记录':prompt('填写管理员处理备注（可选）');
+      if(note===null)return;
+      const onDisputes=()=>document.getElementById('disputes').classList.contains('active');
+      disputeInFlight.add(key);
+      const buttons=[...document.querySelectorAll('#disputes-table [data-dispute-id]')].filter(b=>b.dataset.disputeId===id);
+      buttons.forEach(b=>b.disabled=true);
+      let conflict=false;
+      try {
+        try {
+          await api('/disputes/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status,admin_notes:note})});
+        } catch(error) {
+          if(error.status!==409)throw error;
+          conflict=true;
+        }
+        assertSession(epoch);
+        try {
+          await loadDisputes();
+        } catch(error) {
+          assertSession(epoch);
+          if(onDisputes())showNotice(conflict?'这条争议已更新，本次未修改。列表刷新失败，请点击刷新。':'争议操作已保存，但列表刷新失败，请点击刷新。');
+          return;
+        }
+        assertSession(epoch);
+        if(onDisputes())showNotice(conflict?'这条争议已更新，本次未修改。列表已刷新。':
+          status==='under_review'?'已接手审核，列表已刷新。':'争议处理结果已保存，列表已刷新。',!conflict);
+        loadDashboard().catch(()=>{});
+      } finally {
+        disputeInFlight.delete(key);
+        buttons.forEach(b=>b.disabled=false);
+      }
+    }
     async function loadFinance(){const offset=pageState.finance*PAGE_SIZE;const [s,t,b,p]=await Promise.all([api('/settlements?limit='+PAGE_SIZE+'&offset='+offset),api('/transactions?limit='+PAGE_SIZE+'&offset='+offset),api('/balances?limit='+PAGE_SIZE+'&offset='+offset),api('/payouts/pending?limit='+PAGE_SIZE+'&offset='+offset)]);const pendingRows=p.map(x=>`<tr><td><code>${esc(x.id.slice(0,8))}</code></td><td><code>${esc(x.user_id.slice(0,8))}</code></td><td>¥${Number(x.amount).toFixed(2)}</td><td><code>${esc(x.external_transfer_id||'未创建')}</code></td><td>${x.needs_transfer_recovery?'需恢复 Transfer':(x.needs_payout_reconciliation?'需对账 Payout':'处理中')}</td><td>${esc((x.created_at||'').slice(0,19))}</td><td>${x.needs_payout_reconciliation?`<button class="primary" onclick="run(()=>reconcilePayout('${esc(x.id)}'))">对账</button>`:`<button class="primary" onclick="run(()=>retryPayout('${esc(x.id)}'))">重试出款</button>`}</td></tr>`);const financeRows=[...s.map(x=>`<tr><td>结算</td><td><code>${esc(x.plan_id.slice(0,8))}</code></td><td>¥${Number(x.creator_amount+x.participant_amount).toFixed(2)}</td><td>平台费 ¥${Number(x.platform_fee).toFixed(2)}</td><td>${esc((x.settlement_date||'').slice(0,10))}</td></tr>`),...t.map(x=>`<tr><td>流水 · ${esc(x.type)}</td><td><code>${esc(x.user_id.slice(0,8))}</code></td><td>¥${Number(x.amount).toFixed(2)}</td><td>${tag(x.status)}</td><td>${esc((x.created_at||'').slice(0,10))}</td></tr>`),...b.map(x=>`<tr><td>余额</td><td><code>${esc(x.user_id.slice(0,8))}</code></td><td>¥${Number(x.available_balance).toFixed(2)}</td><td>冻结 ¥${Number(x.frozen_balance).toFixed(2)}</td><td>${esc((x.updated_at||'').slice(0,10))}</td></tr>` )];document.getElementById('finance-table').innerHTML='<div class="panel-head" style="border:1px solid var(--line);border-radius:14px;margin-bottom:14px"><div><h3>待恢复出款</h3><p>Transfer 未完成时重试出款；Payout 已创建时执行状态对账。</p></div></div>'+table(['交易','用户','金额','Transfer','阶段','创建时间','操作'],pendingRows)+table(['类型','记录','金额','状态/余额','时间'],financeRows)+pager('finance-table','finance',Math.max(s.length,t.length,b.length,p.length),'loadFinance')}
     async function loadPlatformFees(){const offset=pageState.finance*PAGE_SIZE;const d=await api('/platform-fees?limit='+PAGE_SIZE+'&offset='+offset);document.getElementById('platform-fees-table').innerHTML='<div class="panel-head" style="border:1px solid var(--line);border-radius:14px;margin-top:14px"><div><h3>平台手续费账本</h3><p>按结算记录核对实际平台收入，账本分录由结算事务生成。</p></div></div>'+table(['账本记录','结算记录','金额','类型','入账时间'],d.map(x=>`<tr><td><code>${esc(x.id.slice(0,8))}</code></td><td><code>${esc(x.settlement_id.slice(0,8))}</code></td><td>¥${Number(x.amount).toFixed(2)}</td><td>${esc(x.entry_type)}</td><td>${esc((x.created_at||'').slice(0,19))}</td></tr>`))+pager('platform-fees-table','finance',d.length,'loadPlatformFees')}
     async function retryPayout(id){await api('/payouts/'+id+'/retry',{method:'POST'});await loadFinance();await loadDashboard()}

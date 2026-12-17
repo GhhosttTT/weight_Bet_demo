@@ -6,9 +6,12 @@ class PlanDetailViewModel {
     
     private let repository = BettingPlanRepository.shared
     private var planId: String
+    private var detailRequestID: UUID?
     
     var plan: BettingPlan?
     
+    var onPlanLoadStarted: (() -> Void)?
+    var onPlanLoadFailed: ((Error) -> Void)?
     var onPlanUpdated: ((BettingPlan) -> Void)?
     var onError: ((String) -> Void)?
     var onLoadingChanged: ((Bool) -> Void)?
@@ -27,30 +30,33 @@ class PlanDetailViewModel {
         self.planId = planId
     }
     
-    func loadPlanDetail(forceRefresh: Bool = false) {
+    func loadPlanDetail() {
+        let requestID = UUID()
+        let requester = AuthRepository.shared.getCurrentUserId()
+        detailRequestID = requestID
+        plan = nil
+        onPlanLoadStarted?()
         onLoadingChanged?(true)
-        
-        repository.getBettingPlan(planId: planId, forceRefresh: forceRefresh) { [weak self] result in
+
+        repository.getBettingPlan(planId: planId) { [weak self] result in
             DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
+                guard let self, self.detailRequestID == requestID else { return }
+                self.onLoadingChanged?(false)
+                guard requester != nil && AuthRepository.shared.getCurrentUserId() == requester else {
+                    self.onPlanLoadFailed?(NetworkError.unauthorizedError("登录状态已变更，请重新登录。"))
+                    return
+                }
                 switch result {
                 case .success(let plan):
-                    self?.plan = plan
-                    self?.onPlanUpdated?(plan)
-                    
-                    // 不再单独调用用户接口，直接使用 plan 中的 participantNickname 和 participantEmail
-                    // 后端已在计划详情接口中返回了参与者的昵称和邮箱
-                    
+                    self.plan = plan
+                    self.onPlanUpdated?(plan)
                 case .failure(let error):
-                    self?.onError?(error.localizedDescription)
+                    self.onPlanLoadFailed?(error)
                 }
             }
         }
     }
-    
 
-    
     func acceptPlan(initialWeight: String, targetWeight: String) {
         // Validate inputs
         guard let initialWeightValue = Double(initialWeight), initialWeightValue.isFinite, initialWeightValue >= 30, initialWeightValue <= 300 else {
@@ -146,7 +152,7 @@ class PlanDetailViewModel {
                 switch result {
                 case .success:
                     self?.onActionSuccess?("计划已拒绝")
-                    self?.loadPlanDetail(forceRefresh: true)
+                    self?.loadPlanDetail()
                     
                 case .failure(let error):
                     self?.onError?(error.localizedDescription)
@@ -165,7 +171,7 @@ class PlanDetailViewModel {
                 switch result {
                 case .success:
                     self?.onActionSuccess?("计划已取消，赌金已返还")
-                    self?.loadPlanDetail(forceRefresh: true)
+                    self?.loadPlanDetail()
                     
                 case .failure(let error):
                     self?.onError?(error.localizedDescription)
@@ -183,7 +189,7 @@ class PlanDetailViewModel {
                 switch result {
                 case .success:
                     self?.onActionSuccess?("计划已撤销，赌金已返还")
-                    self?.loadPlanDetail(forceRefresh: true)
+                    self?.loadPlanDetail()
                 case .failure(let error):
                     self?.onError?(error.localizedDescription)
                 }
@@ -201,7 +207,7 @@ class PlanDetailViewModel {
                 switch result {
                 case .success:
                     self?.onActionSuccess?("你已放弃本计划，视为认输")
-                    self?.loadPlanDetail(forceRefresh: true)
+                    self?.loadPlanDetail()
                     
                 case .failure(let error):
                     self?.onError?(error.localizedDescription)
@@ -220,7 +226,7 @@ class PlanDetailViewModel {
                 switch result {
                 case .success(let abandonResult):
                     self?.onActionSuccess?(abandonResult.message)
-                    self?.loadPlanDetail(forceRefresh: true)
+                    self?.loadPlanDetail()
                     
                 case .failure(let error):
                     let errorMessage = self?.parseError(error) ?? error.localizedDescription

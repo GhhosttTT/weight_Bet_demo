@@ -24,32 +24,12 @@ class BettingPlanRepository {
         }
     }
     
-    func getBettingPlan(planId: String, forceRefresh: Bool = false, completion: @escaping (Result<BettingPlan, Error>) -> Void) {
-        // Try cache first if not forcing refresh
-        if !forceRefresh, let cachedPlan = cacheManager.getCachedBettingPlan(id: planId) {
-            completion(.success(cachedPlan))
-            return
-        }
-        
-        // Fetch from API
-        apiService.getBettingPlan(planId: planId) { [weak self] result in
-            switch result {
-            case .success(let plan):
-                // Cache the result
-                self?.cacheManager.cacheBettingPlan(plan)
-                completion(.success(plan))
-                
-            case .failure(let error):
-                // If API fails, try to return cached data
-                if let cachedPlan = self?.cacheManager.getCachedBettingPlan(id: planId) {
-                    completion(.success(cachedPlan))
-                } else {
-                    completion(.failure(error))
-                }
-            }
-        }
+    // Plan details contain current access rights and available actions.
+    // Never resurrect a previously cached detail after a failed authorization or fetch.
+    func getBettingPlan(planId: String, completion: @escaping (Result<BettingPlan, Error>) -> Void) {
+        apiService.getBettingPlan(planId: planId, completion: completion)
     }
-    
+
     func getUserBettingPlans(userId: String, status: String? = nil, forceRefresh: Bool = false, completion: @escaping (Result<[BettingPlan], Error>) -> Void) {
         // Try cache first if not forcing refresh
         if !forceRefresh, let cachedPlans = cacheManager.getCachedBettingPlans(userId: userId) {

@@ -7,6 +7,9 @@ class PlanDetailViewController: UIViewController {
     private let viewModel: PlanDetailViewModel
     private var scrollView: UIScrollView!
     private var contentView: UIView!
+    private let unavailableLabel = UILabel()
+    private let unavailableActions = UIStackView()
+    private let reloadDetails = UIButton(type: .system)
     
     // Public property to set plan ID from notification navigation
     var planId: String? {
@@ -76,9 +79,10 @@ class PlanDetailViewController: UIViewController {
         view.backgroundColor = AppTheme.Colors.background
         
         setupUI()
+        setupUnavailableState()
         setupBindings()
         setupKeyboardHandling()
-        viewModel.loadPlanDetail(forceRefresh: true) // 每次进入详情页都拉取最新数据，避免缓存过期
+        viewModel.loadPlanDetail()
     }
     
     // MARK: - Setup
@@ -460,8 +464,69 @@ class PlanDetailViewController: UIViewController {
         scrollView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 120, right: 0)
     }
     
+    private func setupUnavailableState() {
+        unavailableLabel.numberOfLines = 0
+        unavailableLabel.textAlignment = .center
+        unavailableLabel.font = .preferredFont(forTextStyle: .body)
+        unavailableLabel.adjustsFontForContentSizeCategory = true
+        reloadDetails.setTitle("重新加载", for: .normal)
+        reloadDetails.addTarget(self, action: #selector(retryPlanDetails), for: .touchUpInside)
+        let returnButton = UIButton(type: .system)
+        returnButton.setTitle("返回计划列表", for: .normal)
+        returnButton.addTarget(self, action: #selector(returnFromUnavailablePlan), for: .touchUpInside)
+        unavailableActions.axis = .vertical
+        unavailableActions.spacing = 16
+        [unavailableLabel, reloadDetails, returnButton].forEach { unavailableActions.addArrangedSubview($0) }
+        unavailableActions.translatesAutoresizingMaskIntoConstraints = false
+        unavailableActions.isHidden = true
+        view.addSubview(unavailableActions)
+        NSLayoutConstraint.activate([
+            unavailableActions.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            unavailableActions.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            unavailableActions.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor)
+        ])
+    }
+
+    @objc private func retryPlanDetails() { viewModel.loadPlanDetail() }
+
+    @objc private func returnFromUnavailablePlan() {
+        if let navigationController, navigationController.viewControllers.count > 1 {
+            navigationController.popToRootViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+
+    private func showPlanUnavailable(_ error: Error) {
+        scrollView.isHidden = true
+        hideAllButtons()
+        reloadDetails.isHidden = true
+        switch error as? NetworkError {
+        case .unauthorizedError?:
+            unavailableLabel.text = "登录已过期，请重新登录后查看计划。"
+        case .serverError(403, _)?:
+            unavailableLabel.text = "这条计划或邀请可能已失效，或不属于当前账号。请返回计划列表。"
+        case .serverError(404, _)?:
+            unavailableLabel.text = "这条计划或邀请已不可用。请返回计划列表。"
+        default:
+            unavailableLabel.text = "暂时无法加载计划详情，请重新加载。"
+            reloadDetails.isHidden = false
+        }
+        unavailableActions.isHidden = false
+    }
+
     private func setupBindings() {
+        viewModel.onPlanLoadStarted = { [weak self] in
+            self?.scrollView.isHidden = true
+            self?.hideAllButtons()
+            self?.unavailableActions.isHidden = true
+        }
+        viewModel.onPlanLoadFailed = { [weak self] error in
+            self?.showPlanUnavailable(error)
+        }
         viewModel.onPlanUpdated = { [weak self] plan in
+            self?.unavailableActions.isHidden = true
+            self?.scrollView.isHidden = false
             self?.displayPlanDetail(plan)
         }
         

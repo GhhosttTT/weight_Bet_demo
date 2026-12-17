@@ -93,10 +93,17 @@ class CheckInActivity : BaseActivity() {
                 is CheckInState.Success -> {
                     binding.progressBar.visibility = View.GONE
                     val queued = state.checkIn.id.startsWith("offline-")
-                    val message = if (queued) {
-                        "打卡已存本机。联网并登录本账号后自动补传，补传后才会计入。"
-                    } else "打卡成功"
-                    Toast.makeText(this, message, if (queued) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+                    val pendingReview = state.checkIn.reviewStatus.equals("pending", ignoreCase = true)
+                    val message = when {
+                        queued -> "打卡已存本机。联网并登录本账号后自动补传，补传后才会计入。"
+                        pendingReview -> getString(R.string.check_in_saved_pending_review)
+                        else -> "打卡成功"
+                    }
+                    Toast.makeText(
+                        this,
+                        message,
+                        if (queued || pendingReview) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                    ).show()
                     finish()
                 }
                 is CheckInState.PlanExpired -> {

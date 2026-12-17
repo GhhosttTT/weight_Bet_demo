@@ -11,9 +11,9 @@ from fastapi import HTTPException, status
 from app.models.user import DELETED_PASSWORD_HASH, User
 from app.models.achievement_share import AchievementShare
 from app.models.invitation import Invitation, InvitationStatus
-from app.models.betting_plan import BettingPlan
+from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.check_in import CheckIn
-from app.models.transaction import Transaction
+from app.models.transaction import Transaction, TransactionStatus, TransactionType
 from app.models.balance import Balance
 from app.models.settlement import Settlement
 from app.models.refresh_token import RefreshToken
@@ -368,25 +368,39 @@ class UserService:
         # 检查是否有活跃的对赌计划
         active_plans = db.query(BettingPlan).filter(
             ((BettingPlan.creator_id == user_id) | (BettingPlan.participant_id == user_id)),
-            BettingPlan.status.in_(["pending", "active"])
+            BettingPlan.status.in_((PlanStatus.PENDING, PlanStatus.WAITING_DOUBLE_CHECK, PlanStatus.ACTIVE))
         ).count()
         
         if active_plans > 0:
             logger.warning("Cannot delete user {}: has {} active plans", user_id, active_plans)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="无法删除账户: 存在进行中的对赌计划,请等待计划完成或取消"
+                detail="账户还有未结束的计划，请先完成或取消计划，再注销账户。"
             )
         
-        # 检查是否有冻结余额
         balance = db.query(Balance).filter(Balance.user_id == user_id).first()
         if balance and balance.frozen_balance > 0:
-            logger.warning("Cannot delete user {}: has frozen balance {}", user_id, balance.frozen_balance)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="无法删除账户: 存在冻结资金,请等待结算完成"
+                detail="账户还有冻结资金，请等待结算完成后再注销。",
             )
-        
+        if balance and (balance.available_balance != 0 or balance.frozen_balance != 0):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="账户余额还未处理，请先处理余额；如果余额有误，请联系支持。",
+            )
+
+        pending_payment = db.query(Transaction.id).filter(
+            Transaction.user_id == user_id,
+            Transaction.status == TransactionStatus.PENDING,
+            Transaction.type.in_((TransactionType.CHARGE, TransactionType.WITHDRAW)),
+        ).first()
+        if pending_payment:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="账户还有待处理的到账或出款交易，请等待处理完成后再注销。",
+            )
+
         now = datetime.utcnow()
         db.query(AchievementShare).filter(
             AchievementShare.user_id == user_id,
@@ -424,13 +438,6 @@ class UserService:
             check_in.photo_url = None
             check_in.note = None
         
-        # 清空余额 (如果还有可用余额,应该先提现)
-        if balance:
-            if balance.available_balance > 0:
-                logger.warning("User {} has available balance {}, will be cleared", user_id, balance.available_balance)
-            balance.available_balance = 0
-            balance.frozen_balance = 0
-
         # 账户删除后立即终止所有登录会话，并撤销推送目标，避免匿名化账户仍可被旧令牌访问。
         db.query(RefreshToken).filter(RefreshToken.user_id == user_id).update(
             {RefreshToken.revoked_at: datetime.utcnow()}, synchronize_session=False

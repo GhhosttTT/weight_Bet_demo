@@ -213,7 +213,7 @@ class TestAccountDeletion:
         
         balance = Balance(
             user_id=user.id,
-            available_balance=50.0,
+            available_balance=0.0,
             frozen_balance=0.0
         )
         db.add(balance)
@@ -242,7 +242,7 @@ class TestAccountDeletion:
         assert deleted_user.password_hash == "DELETED"
         assert deleted_user.payment_method_id is None
         
-        # 验证余额已清空
+        # 验证已有的零余额没有变化
         deleted_balance = db.query(Balance).filter(Balance.user_id == user.id).first()
         assert deleted_balance.available_balance == 0.0
         assert deleted_balance.frozen_balance == 0.0
@@ -332,7 +332,7 @@ class TestAccountDeletion:
             )
         
         assert exc_info.value.status_code == 400
-        assert "进行中的对赌计划" in exc_info.value.detail
+        assert "未结束的计划" in exc_info.value.detail
     
     def test_delete_with_frozen_balance(self, db: Session):
         """测试有冻结余额时无法删除"""

@@ -3,7 +3,7 @@
 """
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, timezone
 from app.models.betting_plan import PlanStatus
 
 
@@ -51,6 +51,15 @@ class CreatePlanRequest(BaseModel):
     invitee_email: Optional[EmailStr] = None
     referral_code: Optional[str] = Field(None, max_length=100)
     
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def normalize_plan_time(cls, value: datetime) -> datetime:
+        # Naive values have historically meant UTC. Store explicit offsets as
+        # the same UTC instant so SQLite does not lose the offset at write time.
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
     @field_validator('end_date')
     @classmethod
     def validate_dates(cls, v, info: ValidationInfo):

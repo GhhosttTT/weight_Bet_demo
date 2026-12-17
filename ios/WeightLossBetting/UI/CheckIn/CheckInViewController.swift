@@ -325,10 +325,12 @@ class CheckInViewController: UIViewController {
                 guard let self else { return }
                 self.loadingIndicator.stopAnimating()
                 self.submitButton.isEnabled = false
-                let message = hasUnsubmittedPhoto
-                    ? "该计划当天已有打卡。本次选中的照片未上传，也不会覆盖现有照片。"
-                    : "该计划当天已有打卡，无需再次提交。"
-                let alert = UIAlertController(title: "已查到当天打卡", message: message, preferredStyle: .alert)
+                self.weightTextField.isEnabled = false
+                self.noteTextView.isEditable = false
+                self.selectPhotoButton.isEnabled = false
+                let baseMessage = "同一计划每天只保留一条打卡，本次提交不会覆盖原记录。请在打卡历史查看审核状态。"
+                let message = hasUnsubmittedPhoto ? baseMessage + "\n本次选中的照片未上传。" : baseMessage
+                let alert = UIAlertController(title: "当天已有打卡", message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "查看打卡历史", style: .default) { [weak self] _ in
                     guard let self else { return }
                     self.navigationController?.pushViewController(CheckInHistoryViewController(planId: self.plan.id), animated: true)

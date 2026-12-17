@@ -248,6 +248,8 @@ class CheckInViewModel {
                 case .failure(let error):
                     if case .planEnded? = error as? CheckInWriteError {
                         self.checkInState = .planEnded
+                    } else if case .alreadyRecorded? = error as? CheckInWriteError {
+                        self.showExistingRecord()
                     } else if self.requiresHistoryCheck(error) {
                         self.unresolvedAttempt = attempt
                         self.checkInState = .needsHistoryCheck("暂未确认打卡是否已保存，请先核对打卡记录，不要重复提交。")
@@ -278,13 +280,8 @@ class CheckInViewModel {
                         CheckInRepository.dateKey($0.checkInDate, timeZone: dateZone) == attempt.date
                     }
                     if exists {
-                        self.foundExistingRecord = true
                         self.unresolvedAttempt = nil
-                        let hadPhoto = self.pendingPhotoData != nil
-                        // History cannot establish which request created the row. Never
-                        // attach a staged photo to an existing row in this recovery path.
-                        self.pendingPhotoData = nil
-                        self.checkInState = .existingRecord(hasUnsubmittedPhoto: hadPhoto)
+                        self.showExistingRecord()
                     } else {
                         self.checkInState = .needsHistoryCheck("暂未查到这条打卡，原请求可能仍在处理。请稍后再次核对。")
                     }
@@ -300,8 +297,15 @@ class CheckInViewModel {
             AuthRepository.shared.getCurrentUserId() == attempt.userID
     }
 
+    private func showExistingRecord() {
+        foundExistingRecord = true
+        let hadPhoto = pendingPhotoData != nil
+        // Neither a duplicate rejection nor history proves this request created the row.
+        pendingPhotoData = nil
+        checkInState = .existingRecord(hasUnsubmittedPhoto: hadPhoto)
+    }
+
     private func requiresHistoryCheck(_ error: Error) -> Bool {
-        if case .alreadyRecorded? = error as? CheckInWriteError { return true }
         switch error as? NetworkError {
         case .timeoutError?, .networkError?, .unknownError?, .serverError(500...599, _)?:
             return true

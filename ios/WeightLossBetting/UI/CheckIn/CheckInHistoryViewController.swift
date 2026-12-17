@@ -382,7 +382,7 @@ class CheckInHistoryCell: UITableViewCell {
             statusLabel.text = "已通过"
             statusLabel.textColor = AppTheme.Colors.success
         case .rejected:
-            statusLabel.text = "已拒绝"
+            statusLabel.text = "已拒绝 · 不计入进度"
             statusLabel.textColor = AppTheme.Colors.error
         }
     }

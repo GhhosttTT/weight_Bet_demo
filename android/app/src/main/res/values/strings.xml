@@ -57,4 +57,5 @@
     <string name="check_in_duplicate_not_overwritten">今天已有一条打卡记录，本次未保存，也不会覆盖原记录。</string>
     <string name="create_plan_result_unknown">暂时无法确认计划是否已创建。请先查看我的计划，不要重复提交。</string>
     <string name="create_plan_verify_list">查看我的计划</string>
+    <string name="create_plan_insufficient_balance">余额不足，计划未创建。可调整金额后手动提交。</string>
 </resources>

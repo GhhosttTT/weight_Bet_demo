@@ -11,7 +11,6 @@ import com.google.android.material.datepicker.MaterialDatePicker
 import com.weightloss.betting.R
 import com.weightloss.betting.databinding.ActivityCreatePlanBinding
 import com.weightloss.betting.ui.base.BaseActivity
-import com.weightloss.betting.ui.payment.ChargeActivity
 import dagger.hilt.android.AndroidEntryPoint
 import java.text.SimpleDateFormat
 import java.util.*
@@ -29,9 +28,6 @@ class CreatePlanActivity : BaseActivity() {
     private var endDate: Date? = null
     private var pendingInviteeId: String? = null
     
-    companion object {
-        private const val REQUEST_CODE_CHARGE = 1001
-    }
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,10 +76,7 @@ class CreatePlanActivity : BaseActivity() {
                 is CreatePlanState.PaymentRequired -> {
                     binding.progressBar.visibility = View.GONE
                     binding.btnCreate.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                    val intent = Intent(this, ChargeActivity::class.java)
-                    intent.putExtra("required_amount", state.requiredAmount)
-                    startActivityForResult(intent, REQUEST_CODE_CHARGE)
+                    showCreateStatus(getString(R.string.create_plan_insufficient_balance))
                 }
                 CreatePlanState.OutcomeUnknown -> {
                     binding.progressBar.visibility = View.GONE
@@ -187,14 +180,5 @@ class CreatePlanActivity : BaseActivity() {
     override fun onSupportNavigateUp(): Boolean {
         finish()
         return true
-    }
-    
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CODE_CHARGE && resultCode == RESULT_OK) {
-            // 充值成功后自动重试创建计划
-            Toast.makeText(this, "充值成功,正在重新创建计划...", Toast.LENGTH_SHORT).show()
-            createPlan()
-        }
     }
 }

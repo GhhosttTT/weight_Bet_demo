@@ -24,6 +24,7 @@ from pathlib import Path
 # Add the parent directory to the path so we can import app
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.alembic_version_table import ensure_postgresql_version_table
 from app.database import Base
 from app.models import user, betting_plan, balance, transaction, check_in, settlement, badge, comment, dispute, audit_log, device_token, invitation, refresh_token, platform_ledger, auth_handoff, notification_delivery
 
@@ -76,11 +77,13 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    with connectable.connect() as connection:
+    with connectable.begin() as connection:
+        is_empty = not inspect(connection).get_table_names()
+        ensure_postgresql_version_table(connection)
         # 历史链从 001 开始时默认业务表已经存在，空库直接升级会在
         # invitations 外键和 betting_plans 字段处失败。空库使用当前完整
         # metadata 建立初始结构，再记录当前 head；已有库仍按历史迁移顺序升级。
-        if not inspect(connection).get_table_names():
+        if is_empty:
             Base.metadata.create_all(bind=connection)
             context.configure(connection=connection, target_metadata=target_metadata)
             with context.begin_transaction():

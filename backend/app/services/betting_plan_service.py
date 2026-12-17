@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from datetime import datetime
 
 from app.models.betting_plan import BettingPlan, PlanStatus
+from app.middleware.plan_access import visible_plan_filter
 from app.models.settlement import Settlement
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse
 from app.services.payment_service import PaymentService
@@ -580,21 +581,11 @@ class BettingPlanService:
         3. 用户被邀请的计划（待接受）
         """
         from sqlalchemy.orm import joinedload
-        from app.models.invitation import Invitation, InvitationStatus
-        
-        # 子查询：获取用户作为被邀请人的所有计划ID（所有状态都显示，包括已拒绝的）
-        invited_plan_ids = db.query(Invitation.plan_id).filter(
-            Invitation.invitee_id == user_id
-        ).subquery()
-        
+
         query = db.query(BettingPlan).options(
             joinedload(BettingPlan.creator),
-            joinedload(BettingPlan.participant)
-        ).filter(
-            (BettingPlan.creator_id == user_id) | 
-            (BettingPlan.participant_id == user_id) |
-            (BettingPlan.id.in_(invited_plan_ids))
-        )
+            joinedload(BettingPlan.participant),
+        ).filter(visible_plan_filter(user_id))
         if status_filter:
             query = query.filter(BettingPlan.status == status_filter)
         plans = query.order_by(BettingPlan.created_at.desc()).limit(limit).offset(offset).all()

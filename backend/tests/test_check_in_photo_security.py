@@ -2,12 +2,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.api.check_ins import UPLOAD_ROOT, _matches_image_signature
+from app.api.check_ins import CheckInService, _matches_image_signature
 from app.database import Base, get_db
 from app.main import app
 from app.models import BettingPlan, CheckIn, Gender, PlanStatus, ReviewStatus, User
@@ -67,7 +68,9 @@ def headers(user_id):
 
 def test_photo_file_requires_plan_access(photo_context):
     client = photo_context
-    assert client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-owner")).status_code == 200
+    owner_photo = client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-owner"))
+    assert owner_photo.status_code == 200
+    assert owner_photo.headers["Cache-Control"] == "private, no-store"
     assert client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-participant")).status_code == 200
     assert client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-outsider")).status_code == 403
 
@@ -76,3 +79,17 @@ def test_upload_signature_rejects_content_type_spoofing():
     assert _matches_image_signature(b"\xff\xd8\xff...", "image/jpeg")
     assert _matches_image_signature(b"<script>alert(1)</script>", "image/jpeg") is False
     assert _matches_image_signature(b"\x89PNG\r\n\x1a\n...", "image/png")
+
+
+def test_rejected_upload_does_not_leave_new_photo(photo_context, tmp_path, monkeypatch):
+    def reject(*_):
+        raise HTTPException(status_code=404, detail="打卡记录不存在")
+
+    monkeypatch.setattr(CheckInService, "upload_photo", staticmethod(reject))
+    response = photo_context.post(
+        "/api/check-ins/photo-check-in/photo/upload",
+        headers=headers("photo-owner"),
+        files={"photo": ("new.jpg", b"\xff\xd8\xffphoto", "image/jpeg")},
+    )
+    assert response.status_code == 404
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["photo.jpg"]

@@ -124,10 +124,21 @@ async def upload_photo_file(
 
     UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
     filename = f"{check_in_id}_{uuid.uuid4().hex}{extension}"
-    (UPLOAD_ROOT / filename).write_bytes(content)
-    return _public_photo_url(CheckInService.upload_photo(
-        db, current_user_id, check_in_id, f"/uploads/checkins/{filename}"
-    ))
+    photo_path = UPLOAD_ROOT / filename
+    try:
+        photo_path.write_bytes(content)
+    except OSError:
+        photo_path.unlink(missing_ok=True)
+        raise
+    try:
+        result = CheckInService.upload_photo(
+            db, current_user_id, check_in_id, f"/uploads/checkins/{filename}"
+        )
+    except HTTPException:
+        # The service rejected the upload before changing the database.
+        photo_path.unlink(missing_ok=True)
+        raise
+    return _public_photo_url(result)
 
 
 @router.get("/check-ins/{check_in_id}/photo")
@@ -157,7 +168,11 @@ def get_photo_file(
     if UPLOAD_ROOT.resolve() not in photo_path.parents or not photo_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
     media_type = ALLOWED_PHOTO_TYPES.get(photo_path.suffix.lower(), "application/octet-stream")
-    return FileResponse(photo_path, media_type=media_type)
+    return FileResponse(
+        photo_path,
+        media_type=media_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.post("/check-ins/{check_in_id}/review", response_model=CheckInResponse)

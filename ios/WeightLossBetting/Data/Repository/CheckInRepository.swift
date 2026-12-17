@@ -64,7 +64,7 @@ class CheckInRepository {
             
             // Create a temporary check-in object for UI
             let tempCheckIn = CheckIn(
-                id: UUID().uuidString,
+                id: "offline-" + UUID().uuidString,
                 userId: userId,
                 planId: planId,
                 weight: weight,

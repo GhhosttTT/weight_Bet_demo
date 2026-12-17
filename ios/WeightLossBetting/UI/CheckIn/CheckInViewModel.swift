@@ -4,6 +4,7 @@ enum CheckInState {
     case idle
     case loading
     case success(CheckIn)
+    case savedWithPhotoError(String)
     case error(String)
 }
 
@@ -34,7 +35,7 @@ class CheckInViewModel {
         }
     }
     
-    private var uploadedPhotoUrl: String?
+    private var savedCheckInAwaitingPhoto: CheckIn?
     private var pendingPhotoData: Data?
     private var currentPlanId: String?  // 当前进行中的计划 ID
     
@@ -58,12 +59,11 @@ class CheckInViewModel {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let photoUrl):
-                    self?.uploadedPhotoUrl = photoUrl
-                    self?.photoUploadState = .success(photoUrl)
+                    self?.photoUploadState = completion == nil ? .success(photoUrl) : .idle
                     completion?(.success(photoUrl))
                     
                 case .failure(let error):
-                    self?.photoUploadState = .error(error.localizedDescription)
+                    self?.photoUploadState = completion == nil ? .error(error.localizedDescription) : .idle
                     completion?(.failure(error))
                 }
             }
@@ -195,6 +195,10 @@ class CheckInViewModel {
     }
     
     func createCheckIn(planId: String, weight: Double, note: String?) {
+        if savedCheckInAwaitingPhoto != nil {
+            retrySavedPhoto()
+            return
+        }
         // Validate weight
         guard weight.isFinite && weight >= 30 && weight <= 300 else {
             checkInState = .error("体重必须在30-300kg之间")
@@ -212,25 +216,15 @@ class CheckInViewModel {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let checkIn):
-                    guard let self = self, let imageData = self.pendingPhotoData else {
-                        self?.checkInState = .success(checkIn)
-                        self?.refreshRecommendation()
-                        return
+                    guard let self = self else { return }
+                    if checkIn.id.hasPrefix("offline-") || self.pendingPhotoData == nil {
+                        self.checkInState = .success(checkIn)
+                    } else {
+                        self.savedCheckInAwaitingPhoto = checkIn
+                        self.retrySavedPhoto()
                     }
+                    self.refreshRecommendation()
 
-                    // 图片上传完成后再向页面报告最终成功状态。
-                    self.uploadPhoto(imageData: imageData, checkInId: checkIn.id) { [weak self] uploadResult in
-                        guard let self = self else { return }
-                        switch uploadResult {
-                        case .success:
-                            self.pendingPhotoData = nil
-                            self.checkInState = .success(checkIn)
-                            self.refreshRecommendation()
-                        case .failure(let error):
-                            self.checkInState = .error("打卡已成功，但照片上传失败：\(error.localizedDescription)")
-                        }
-                    }
-                    
                 case .failure(let error):
                     let errorMessage = self?.parseErrorMessage(error) ?? "打卡失败"
                     self?.checkInState = .error(errorMessage)
@@ -239,6 +233,22 @@ class CheckInViewModel {
         }
     }
     
+    func retrySavedPhoto() {
+        guard let record = savedCheckInAwaitingPhoto, let image = pendingPhotoData else { return }
+        checkInState = .loading
+        uploadPhoto(imageData: image, checkInId: record.id) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .success:
+                self.pendingPhotoData = nil
+                self.savedCheckInAwaitingPhoto = nil
+                self.checkInState = .success(record)
+            case .failure(let error):
+                self.checkInState = .savedWithPhotoError(error.localizedDescription)
+            }
+        }
+    }
+
     /// Refresh recommendation after check-in
     private func refreshRecommendation() {
         print("🔵 [CheckInVM] Refreshing recommendation after check-in...")
@@ -262,7 +272,7 @@ class CheckInViewModel {
         } else if errorString.contains("balance") || errorString.contains("余额") {
             return "账户余额不足"
         } else {
-            return "打卡失败: \(errorString)"
+            return errorString
         }
     }
 }

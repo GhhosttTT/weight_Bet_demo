@@ -150,7 +150,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -240,7 +240,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -253,7 +253,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -265,8 +265,12 @@ class APIService {
         session.request(url, method: .get)
             .validate()
             .responseData { response in
+                if let error = response.error {
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
+                    return
+                }
                 guard let data = response.data else {
-                    completion(.failure(response.error ?? NSError(domain: "APIService", code: -1, userInfo: [NSLocalizedDescriptionKey: "No data received"])))
+                    completion(.failure(NetworkError.unknownError("没有收到用户信息，请稍后重试。")))
                     return
                 }
 
@@ -282,15 +286,7 @@ class APIService {
                     return
                 }
 
-                // 3. Fallback: error
-                let errorMessage: String
-                if let apiResponse = try? self.decoder.decode(APIResponse<UserPreview>.self, from: data) {
-                    errorMessage = apiResponse.error ?? apiResponse.message ?? "Unknown error"
-                } else {
-                    errorMessage = "Failed to decode user info"
-                }
-                let error = NSError(domain: "APIService", code: -1, userInfo: [NSLocalizedDescriptionKey: errorMessage])
-                completion(.failure(error))
+                completion(.failure(NetworkError.unknownError("无法读取用户信息，请稍后重试。")))
             }
     }
     
@@ -357,7 +353,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -370,7 +366,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -383,7 +379,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -397,7 +393,7 @@ class APIService {
             .validate()
             .responseDecodable(of: [String: String].self) { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(response.value?["share_url"] ?? ""))
                 }
@@ -413,7 +409,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -535,11 +531,11 @@ class APIService {
                     completion(.success(photoUrl))
                 } else {
                     let error = NSError(domain: "APIError", code: -1,
-                                      userInfo: [NSLocalizedDescriptionKey: "Photo upload response did not include a URL"])
+                                      userInfo: [NSLocalizedDescriptionKey: "照片上传结果无法确认，请重试上传照片。"])
                     completion(.failure(error))
                 }
             case .failure(let error):
-                completion(.failure(error))
+                completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
             }
         }
     }
@@ -550,7 +546,7 @@ class APIService {
             .validate()
             .responseDecodable(of: [String: Bool].self) { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(response.value?["revoked"] ?? false))
                 }
@@ -597,7 +593,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -743,7 +739,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -822,7 +818,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -837,7 +833,7 @@ class APIService {
             .validate()
             .response { response in
                 if let error = response.error {
-                    completion(.failure(error))
+                    completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {
                     completion(.success(()))
                 }
@@ -899,96 +895,104 @@ class APIService {
     }
     
     private func parseError(from response: HTTPURLResponse?, message: String) -> NetworkError {
-        guard let statusCode = response?.statusCode else {
-            return .unknownError(message)
-        }
-        
-        switch statusCode {
-        case 401:
-            return .unauthorizedError(message)
-        case 402:
-            // Payment Required - Insufficient balance
-            return .serverError(statusCode, message)
-        case 400, 422:
-            return .validationError(message)
-        case 502:
-            // Bad Gateway - 后端服务器问题
-            return .serverError(statusCode, message)
-        case 503:
-            // Service Unavailable
-            return .serverError(statusCode, "服务暂时不可用，请稍后再试")
-        case 504:
-            // Gateway Timeout
-            return .timeoutError("服务器响应超时，请检查网络连接")
-        case 500...599:
-            return .serverError(statusCode, message)
-        default:
-            return .unknownError(message)
-        }
+        return friendlyHTTPError(response?.statusCode, path: response?.url?.path ?? "", data: nil, fallback: message)
     }
-    
+
     private func handleAFError(_ error: AFError, response: HTTPURLResponse?) -> NetworkError {
-        if let underlyingError = error.underlyingError as? URLError {
-            switch underlyingError.code {
-            case .timedOut:
-                return .timeoutError("Request timed out. Please check your network connection.")
-            case .notConnectedToInternet, .networkConnectionLost:
-                return .networkError("No internet connection. Please check your network settings.")
-            default:
-                return .networkError(underlyingError.localizedDescription)
-            }
-        }
-        
-        if let statusCode = response?.statusCode {
-            switch statusCode {
-            case 401:
-                return .unauthorizedError("Unauthorized. Please login again.")
-            case 402:
-                // Payment Required - Insufficient balance
-                return .serverError(statusCode, error.localizedDescription)
-            case 400, 422:
-                return .validationError("Invalid request data.")
-            case 500...599:
-                return .serverError(statusCode, "Server error occurred.")
-            default:
-                return .unknownError(error.localizedDescription)
-            }
-        }
-        
-        return .unknownError(error.localizedDescription)
+        userFacingError(error, response: response, data: nil, request: nil)
     }
-    
+
+    private func userFacingError(
+        _ error: AFError, response: HTTPURLResponse?, data: Data?, request: URLRequest?
+    ) -> NetworkError {
+        if let status = response?.statusCode, !(200...299).contains(status) {
+            return friendlyHTTPError(status, path: request?.url?.path ?? response?.url?.path ?? "", data: data)
+        }
+        var cause: Error? = error
+        for _ in 0..<6 {
+            guard let current = cause else { break }
+            if let urlError = current as? URLError {
+                switch urlError.code {
+                case .timedOut:
+                    return .timeoutError("请求超时，请稍后重试。")
+                case .notConnectedToInternet, .networkConnectionLost:
+                    return .networkError("网络未连接，请检查 Wi-Fi 或移动网络后重试。")
+                case .cannotFindHost, .cannotConnectToHost:
+                    return .networkError("暂时无法连接服务，请稍后重试。")
+                default:
+                    break
+                }
+            }
+            cause = (current as? AFError)?.underlyingError
+                ?? (current as NSError).userInfo[NSUnderlyingErrorKey] as? Error
+        }
+        if let status = response?.statusCode, (200...299).contains(status) {
+            return .unknownError("服务返回的数据暂时无法读取，请稍后重试。")
+        }
+        return .unknownError("操作未完成，请稍后重试。")
+    }
+
+    private func friendlyHTTPError(_ status: Int?, path: String, data: Data?, fallback: String? = nil) -> NetworkError {
+        let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+        let detail = json?["detail"] as? String ?? json?["message"] as? String ?? fallback
+        // Show only messages with known business meaning, never raw response or exception text.
+        let recognized: [String: String] = [
+            "今日已打卡": "今天已经打卡，可在打卡历史查看记录。",
+            "打卡日期不在计划期间内": "今天不在这个计划的打卡日期范围内。",
+            "账户余额不足": "账户可用余额不足，请核对金额。",
+            "余额不足": "账户可用余额不足，请核对金额。",
+            "登录账号已变更，请重新提交": "登录账号已变更，请返回后重试。"
+        ]
+        let fieldNames = ["email": "邮箱", "password": "密码", "nickname": "昵称", "gender": "性别",
+                          "age": "年龄", "height": "身高", "weight": "体重", "current_weight": "当前体重",
+                          "target_weight": "目标体重", "note": "备注", "content": "评论内容",
+                          "check_in_date": "打卡日期", "photo": "照片", "amount": "金额"]
+        switch status ?? 0 {
+        case 401 where path.hasSuffix("/auth/login"):
+            return .unauthorizedError("邮箱或密码不正确，请检查后重新登录。")
+        case 401:
+            return .unauthorizedError("登录已过期，请重新登录。")
+        case 402:
+            return .serverError(402, "账户可用余额不足，请核对金额。")
+        case 403:
+            return .serverError(403, detail.flatMap { recognized[$0] } ?? "你没有权限执行此操作，请确认登录账号。")
+        case 404:
+            return .serverError(404, "未找到这条记录，请返回列表刷新。")
+        case 409:
+            return .serverError(409, detail.flatMap { recognized[$0] } ?? "记录状态已变化，请刷新后重试。")
+        case 413:
+            return .validationError(path.hasSuffix("/photo/upload") ? "照片不能超过 5 MB，请选择更小的照片。" : "提交的内容太大，请缩小后重试。")
+        case 415:
+            return .validationError("照片格式不受支持，请重新选择照片。")
+        case 400, 422:
+            if let known = detail.flatMap({ recognized[$0] }) { return .validationError(known) }
+            if path.hasSuffix("/photo/upload") { return .validationError("这张照片未能上传，请换一张照片后重试。") }
+            if let issues = json?["detail"] as? [[String: Any]],
+               let location = issues.first?["loc"] as? [Any],
+               let field = location.compactMap({ $0 as? String }).last,
+               let name = fieldNames[field] {
+                return .validationError("请检查「" + name + "」的格式或取值后重试。")
+            }
+            return .validationError("提交的信息不符合要求，请检查页面中的输入后重试。")
+        case 429:
+            return .serverError(429, "操作太频繁，请稍等一会儿再试。")
+        case 504:
+            return .timeoutError("服务器响应超时，请稍后重试。")
+        case 500...599:
+            return .serverError(status ?? 500, "服务暂时不可用，请稍后重试。")
+        default:
+            return .unknownError("操作未完成，请稍后重试。")
+        }
+    }
+
     // MARK: - Helper Methods for Direct Response (no APIResponse wrapper)
-    
+
     private func handleDirectResponse<T: Codable>(_ response: DataResponse<T, AFError>, completion: @escaping (Result<T, Error>) -> Void) {
         switch response.result {
         case .success(let value):
             completion(.success(value))
         case .failure(let error):
-            print("❌ API request failed (HTTP \(response.response?.statusCode ?? -1))")
-            
-            if let statusCode = response.response?.statusCode {
-                // Try to parse error message from response body
-                var errorMessage = "HTTP \(statusCode): \(error.localizedDescription)"
-                
-                // 针对 502 错误提供更友好的提示
-                if statusCode == 502 {
-                    errorMessage = "服务器暂时无法访问，请检查：\n1. 后端服务是否正在运行\n2. 网络连接是否正常\n3. 服务器地址是否正确 (\(baseURL))"
-                }
-                
-                if let data = response.data,
-                   let errorResponse = try? JSONDecoder().decode(ErrorResponse.self, from: data),
-                   let message = errorResponse.message ?? errorResponse.detail ?? errorResponse.error {
-                    errorMessage = message
-                }
-                
-                let networkError = parseError(from: response.response, message: errorMessage)
-                completion(.failure(networkError))
-            } else {
-                let networkError = handleAFError(error, response: response.response)
-                completion(.failure(networkError))
-            }
+            completion(.failure(userFacingError(error, response: response.response, data: response.data, request: response.request)))
         }
     }
 }
-

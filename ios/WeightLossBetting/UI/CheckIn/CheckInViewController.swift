@@ -247,6 +247,8 @@ class CheckInViewController: UIViewController {
         view.addGestureRecognizer(tapGesture)
     }
     
+    private var retryPhotoOnly = false
+
     private func setupBindings() {
         viewModel.onPhotoUploadStateChanged = { [weak self] state in
             switch state {
@@ -258,8 +260,9 @@ class CheckInViewController: UIViewController {
                 
             case .success(let photoUrl):
                 self?.photoProgressView.stopAnimating()
-                let message = photoUrl == "pending" ? "照片已选择，提交打卡后上传" : "照片上传成功"
-                self?.showAlert(title: "成功", message: message)
+                if photoUrl != "pending" {
+                    self?.showAlert(title: "照片已上传", message: "照片已添加到打卡记录。")
+                }
                 
             case .error(let message):
                 self?.photoProgressView.stopAnimating()
@@ -277,13 +280,27 @@ class CheckInViewController: UIViewController {
                 self?.loadingIndicator.startAnimating()
                 self?.submitButton.isEnabled = false
                 
-            case .success:
+            case .success(let record):
+                self?.retryPhotoOnly = false
                 self?.loadingIndicator.stopAnimating()
-                self?.submitButton.isEnabled = true
-                self?.showAlert(title: "成功", message: "打卡成功") {
+                self?.submitButton.isEnabled = false
+                let offline = record.id.hasPrefix("offline-")
+                let title = offline ? "已存本机，待同步" : "打卡已保存"
+                let message = offline ? "联网后会同步体重记录；照片尚未上传。" :
+                    (record.reviewStatus == .pending ? "记录待审核，通过后会计入进度。" : "可在打卡历史查看这条记录。")
+                self?.showAlert(title: title, message: message) {
                     self?.navigationController?.popViewController(animated: true)
                 }
-                
+
+            case .savedWithPhotoError(let message):
+                self?.retryPhotoOnly = true
+                self?.loadingIndicator.stopAnimating()
+                self?.submitButton.setTitle("重试上传照片", for: .normal)
+                self?.submitButton.isEnabled = true
+                self?.weightTextField.isEnabled = false
+                self?.noteTextView.isEditable = false
+                self?.showAlert(title: "打卡已保存，照片未上传", message: message + "\n无需重新打卡。")
+
             case .error(let message):
                 self?.loadingIndicator.stopAnimating()
                 self?.submitButton.isEnabled = true
@@ -327,6 +344,11 @@ class CheckInViewController: UIViewController {
     }
     
     @objc private func submitTapped() {
+        view.endEditing(true)
+        if retryPhotoOnly {
+            viewModel.retrySavedPhoto()
+            return
+        }
         guard let weightText = weightTextField.text, !weightText.isEmpty else {
             showAlert(title: "错误", message: "请输入体重")
             return

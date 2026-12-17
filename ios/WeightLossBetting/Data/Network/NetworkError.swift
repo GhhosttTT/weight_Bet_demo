@@ -10,7 +10,7 @@ enum NetworkResult<T> {
 
 // MARK: - Network Error
 
-enum NetworkError: Error {
+enum NetworkError: LocalizedError {
     case networkError(String)
     case serverError(Int, String)
     case unauthorizedError(String)
@@ -18,7 +18,7 @@ enum NetworkError: Error {
     case timeoutError(String)
     case unknownError(String)
     
-    var localizedDescription: String {
+    var errorDescription: String? {
         switch self {
         case .networkError(let message):
             return message

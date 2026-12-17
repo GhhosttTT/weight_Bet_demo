@@ -82,33 +82,28 @@ class CheckInRepository {
     }
     
     func getCheckInHistory(planId: String, userId: String? = nil, forceRefresh: Bool = false, completion: @escaping (Result<[CheckIn], Error>) -> Void) {
-        // Try cache first if not forcing refresh
-        if !forceRefresh, let cachedCheckIns = cacheManager.getCachedCheckIns(planId: planId) {
-            let filteredCheckIns = userId != nil ? cachedCheckIns.filter { $0.userId == userId } : cachedCheckIns
-            completion(.success(filteredCheckIns))
+        // Authorization and approval state are evaluated by the server, not by the
+        // device-wide plan cache. Never fall back to that cache on 401/403 or offline.
+        guard let session = RecommendationCacheManager.currentSessionKey(),
+              let viewer = AuthRepository.shared.getCurrentUserId() else {
+            completion(.failure(historySessionError))
             return
         }
-        
-        // Fetch from API
-        apiService.getCheckInHistory(planId: planId, userId: userId) { [weak self] result in
-            switch result {
-            case .success(let checkIns):
-                // Cache the results
-                self?.cacheManager.cacheCheckIns(checkIns, planId: planId)
-                completion(.success(checkIns))
-                
-            case .failure(let error):
-                // If API fails, try to return cached data
-                if let cachedCheckIns = self?.cacheManager.getCachedCheckIns(planId: planId) {
-                    let filteredCheckIns = userId != nil ? cachedCheckIns.filter { $0.userId == userId } : cachedCheckIns
-                    completion(.success(filteredCheckIns))
-                } else {
-                    completion(.failure(error))
-                }
+
+        apiService.getCheckInHistory(planId: planId, userId: userId ?? viewer) { result in
+            guard RecommendationCacheManager.currentSessionKey() == session else {
+                completion(.failure(self.historySessionError))
+                return
             }
+            completion(result)
         }
     }
-    
+
+    private var historySessionError: NSError {
+        NSError(domain: "CheckInRepository", code: 401,
+                userInfo: [NSLocalizedDescriptionKey: "登录状态已变更，请重试"])
+    }
+
     func getProgress(planId: String, userId: String, completion: @escaping (Result<ProgressStats, Error>) -> Void) {
         apiService.getProgress(planId: planId, userId: userId, completion: completion)
     }

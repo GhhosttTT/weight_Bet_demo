@@ -336,14 +336,14 @@
     }
     function resetAdminIdentityViews() {
       pageState.users = pageState.plans = pageState.checkins = pageState.disputes = pageState.finance = 0;
-      for (const id of ['user-search', 'plan-status', 'growth-event', 'growth-source']) {
+      for (const id of ['user-search', 'plan-status', 'growth-event', 'growth-source', 'invitation-delivery', 'invitation-email']) {
         document.getElementById(id).value = '';
       }
       document.getElementById('notification-form').reset();
       for (const id of [
         'metrics', 'users-table', 'plans-table', 'checkins-table', 'audit-table',
         'growth-table', 'growth-events-table', 'disputes-table', 'finance-table',
-        'platform-fees-table', 'admin-email', 'notice',
+        'platform-fees-table', 'invitations-table', 'admin-email', 'notice',
       ]) {
         document.getElementById(id).textContent = '';
       }
@@ -366,7 +366,7 @@
     const invitationDeliveryLabels={link_generated:'已生成链接',pending_delivery:'待投递',sent:'已发送',in_app:'应用内',failed:'失败'};
     const invitationStatusLabels={pending:'待处理',accepted:'已接受',expired:'已过期',cancelled:'已取消'};
     const invitationTag=(value,labels)=>`<span class='tag ${value==='failed'||value==='expired'?'alert':value==='pending_delivery'||value==='pending'?'warn':''}'>${esc(labels[value]||value||'—')}</span>`;
-    async function loadInvitations(){const delivery=document.getElementById('invitation-delivery').value,email=document.getElementById('invitation-email').value.trim();const query='?delivery_status='+encodeURIComponent(delivery)+'&invitee_email='+encodeURIComponent(email)+'&limit=50&offset=0';const data=await api('/invitations'+query);document.getElementById('invitations-table').innerHTML=table(['邀请邮箱','邀请状态','投递状态','错误','创建时间','最近尝试'],data.map(x=>`<tr><td>${esc(x.invitee_email||'—')}</td><td>${invitationTag(x.status,invitationStatusLabels)}</td><td>${invitationTag(x.delivery_status,invitationDeliveryLabels)}</td><td>${esc(x.delivery_error||'—')}</td><td>${esc((x.created_at||'').slice(0,19))}</td><td>${esc((x.delivery_attempted_at||'—').slice(0,19))}</td></tr>`))}
+    async function loadInvitations(){const epoch=sessionEpoch,delivery=document.getElementById('invitation-delivery').value,email=document.getElementById('invitation-email').value.trim();const query='?delivery_status='+encodeURIComponent(delivery)+'&invitee_email='+encodeURIComponent(email)+'&limit=50&offset=0';const data=await api('/invitations'+query);assertSession(epoch);document.getElementById('invitations-table').innerHTML=table(['邀请邮箱','邀请状态','投递状态','错误','创建时间','最近尝试'],data.map(x=>`<tr><td>${esc(x.invitee_email||'—')}</td><td>${invitationTag(x.status,invitationStatusLabels)}</td><td>${invitationTag(x.delivery_status,invitationDeliveryLabels)}</td><td>${esc(x.delivery_error||'—')}</td><td>${esc((x.created_at||'').slice(0,19))}</td><td>${esc((x.delivery_attempted_at||'—').slice(0,19))}</td></tr>`))}
     const baseShow=show;
     show=function(name, options){if(name!=='invitations'){baseShow(name, options);return}document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===name));document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===name));document.getElementById('title').textContent='邀请投递';run(loadInvitations)};
     invitationButton.onclick=()=>show('invitations');

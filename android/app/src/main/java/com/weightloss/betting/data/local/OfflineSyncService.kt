@@ -11,6 +11,7 @@ import com.weightloss.betting.data.model.CreateCheckInRequest
 import com.weightloss.betting.data.remote.TokenManager
 import com.weightloss.betting.data.remote.ApiService
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.NetworkException
 import com.weightloss.betting.data.repository.BaseRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Calendar
 import java.util.Date
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -81,7 +83,7 @@ class OfflineSyncService @Inject constructor(
         checkInDate: Date,
         photoUrl: String?,
         note: String?
-    ): Long {
+    ): Boolean {
         val offlineCheckIn = OfflineCheckInEntity(
             userId = userId,
             planId = planId,
@@ -93,7 +95,16 @@ class OfflineSyncService @Inject constructor(
             syncStatus = "pending",
             syncAttempts = 0
         )
-        return offlineCheckInDao.insertOfflineCheckIn(offlineCheckIn)
+        val day = Calendar.getInstance().apply {
+            time = checkInDate
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val startMillis = day.timeInMillis
+        day.add(Calendar.DAY_OF_YEAR, 1)
+        return offlineCheckInDao.enqueueOnceForDay(offlineCheckIn, startMillis, day.timeInMillis)
     }
     
     /**
@@ -109,7 +120,7 @@ class OfflineSyncService @Inject constructor(
      */
     suspend fun syncPendingCheckIns(): SyncResult = syncGate.run { syncQueue() }
 
-    private suspend fun syncQueue(): SyncResult {
+    private suspend fun syncQueue(expectedUserId: String? = null): SyncResult {
         if (!isNetworkAvailable()) {
             return SyncResult(
                 success = false,
@@ -121,6 +132,9 @@ class OfflineSyncService @Inject constructor(
         
         val userId = tokenManager.getUserId()
             ?: return SyncResult(false, 0, 0, "请重新登录")
+        if (expectedUserId != null && expectedUserId != userId) {
+            return SyncResult(false, 0, 0, "登录状态已变更，请重新登录")
+        }
         offlineCheckInDao.recoverInterruptedCheckIns(userId)
         val pendingCheckIns = offlineCheckInDao.getPendingCheckIns(userId)
         var syncedCount = 0
@@ -164,19 +178,36 @@ class OfflineSyncService @Inject constructor(
                     syncedCount++
                 }
                 is NetworkResult.Error -> {
-                    // 同步失败
+                    if (tokenManager.getUserId() != userId ||
+                        result.exception is NetworkException.UnauthorizedError
+                    ) {
+                        offlineCheckInDao.updateOfflineCheckIn(offlineCheckIn.copy(syncStatus = "pending"))
+                        return SyncResult(false, syncedCount, failedCount, "登录状态已变更，请重新登录后补传")
+                    }
+                    val error = result.exception
+                    val rejected = error is NetworkException.ValidationError ||
+                        (error is NetworkException.ServerError && error.code in listOf(400, 403, 404, 409, 410))
                     val newAttempts = offlineCheckIn.syncAttempts + 1
-                    val newStatus = if (newAttempts >= 3) "failed" else "pending"
-                    
+                    val newStatus = when {
+                        rejected -> "rejected"
+                        newAttempts >= 3 -> "failed"
+                        else -> "pending"
+                    }
+                    val message = when (error) {
+                        is NetworkException.ValidationError -> "日期或提交数据不被接受，请核对计划与打卡记录。"
+                        is NetworkException.ServerError -> if (rejected) {
+                            error.message?.takeIf { it.isNotBlank() } ?: "服务器未接受这条打卡"
+                        } else "服务器暂时不可用，记录仍保存在本机"
+                        else -> error.message
+                    }
                     offlineCheckInDao.updateOfflineCheckIn(
                         offlineCheckIn.copy(
                             syncStatus = newStatus,
                             syncAttempts = newAttempts,
                             lastSyncAttempt = Date(),
-                            errorMessage = result.exception.message
+                            errorMessage = message
                         )
                     )
-                    
                     failedCount++
                 }
                 is NetworkResult.Loading -> {
@@ -203,8 +234,12 @@ class OfflineSyncService @Inject constructor(
     /**
      * 手动触发同步
      */
-    suspend fun manualSync(): SyncResult {
-        return syncPendingCheckIns()
+    suspend fun manualSync(): SyncResult = syncGate.run {
+        val userId = tokenManager.getUserId()
+            ?: return@run SyncResult(false, 0, 0, "请重新登录")
+        if (!isNetworkAvailable()) return@run SyncResult(false, 0, 0, "仍未联网，记录保存在本机")
+        offlineCheckInDao.retryTransientFailures(userId)
+        syncQueue(expectedUserId = userId)
     }
     
     /**

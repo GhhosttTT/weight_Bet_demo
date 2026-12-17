@@ -83,7 +83,11 @@ class CheckInActivity : BaseActivity() {
                 }
                 is CheckInState.Success -> {
                     binding.progressBar.visibility = View.GONE
-                    Toast.makeText(this, "打卡成功", Toast.LENGTH_SHORT).show()
+                    val queued = state.checkIn.id.startsWith("offline-")
+                    val message = if (queued) {
+                        "打卡已存本机。联网并登录本账号后自动补传，补传后才会计入。"
+                    } else "打卡成功"
+                    Toast.makeText(this, message, if (queued) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                     finish()
                 }
                 is CheckInState.Error -> {

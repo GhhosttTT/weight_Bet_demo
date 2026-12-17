@@ -13,6 +13,7 @@ import androidx.fragment.app.Fragment
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.weightloss.betting.R
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.local.OfflineSyncService
 import com.weightloss.betting.data.repository.AuthRepository
 import com.weightloss.betting.data.repository.BettingPlanRepository
 import com.weightloss.betting.data.repository.NotificationRepository
@@ -57,6 +58,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var notificationRepository: NotificationRepository
+
+    @Inject
+    lateinit var offlineSyncService: OfflineSyncService
     
     private lateinit var binding: ActivityMainBinding
     private lateinit var prefs: SharedPreferences
@@ -100,6 +104,9 @@ class MainActivity : AppCompatActivity() {
         // 与 iOS 前台恢复行为一致：返回主页面时重新拉取待处理操作，
         // 避免用户在弹窗处理后仍看不到下一条邀请或结算提醒。
         checkPendingActions()
+        // Network may already be available when switching back to the owner
+        // of queued records. Do not depend exclusively on a new network event.
+        lifecycleScope.launch { offlineSyncService.syncPendingCheckIns() }
     }
 
     override fun onPause() {

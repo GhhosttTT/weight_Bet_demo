@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import com.weightloss.betting.R
+import com.weightloss.betting.data.local.entity.OfflineCheckInEntity
 import com.weightloss.betting.data.remote.NetworkResult
 import com.weightloss.betting.data.remote.TokenManager
 import com.weightloss.betting.data.model.BettingPlan
@@ -21,6 +23,7 @@ import com.weightloss.betting.ui.plan.PlanListActivity
 import com.weightloss.betting.data.repository.UserRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -43,6 +46,7 @@ class HomeFragment : Fragment() {
     
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
+    private var localCheckIns = emptyList<OfflineCheckInEntity>()
     
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -56,9 +60,26 @@ class HomeFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         setupListeners()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val userId = tokenManager.getUserId() ?: return@launch
+            checkInRepository.observeOfflineCheckIns(userId).collectLatest { entries ->
+                val currentBinding = _binding ?: return@collectLatest
+                localCheckIns = if (tokenManager.getUserId() == userId) {
+                    entries.filterNot { it.syncStatus == "synced" }
+                } else emptyList()
+                val pending = localCheckIns.count { it.syncStatus in listOf("pending", "syncing", "failed") }
+                val rejected = localCheckIns.count { it.syncStatus == "rejected" }
+                currentBinding.layoutLocalCheckIns.visibility = if (localCheckIns.isEmpty()) View.GONE else View.VISIBLE
+                currentBinding.tvLocalCheckIns.text = listOfNotNull(
+                    getString(R.string.checkin_local_pending_count, pending).takeIf { pending > 0 },
+                    getString(R.string.checkin_local_rejected_count, rejected).takeIf { rejected > 0 }
+                ).joinToString("；")
+            }
+        }
     }
     
     private fun setupListeners() {
+        binding.btnLocalCheckIns.setOnClickListener { showLocalCheckIns() }
         binding.btnCreatePlan.setOnClickListener {
             startActivity(Intent(requireContext(), CreatePlanActivity::class.java))
         }
@@ -72,6 +93,39 @@ class HomeFragment : Fragment() {
         }
     }
     
+    private fun showLocalCheckIns() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val userId = tokenManager.getUserId() ?: return@launch
+            val records = localCheckIns.filter { it.userId == userId }
+            if (records.isEmpty()) return@launch
+            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+            val summary = records.joinToString("\n\n") { record ->
+                val status = when (record.syncStatus) {
+                    "rejected" -> getString(R.string.checkin_local_rejected_reason,
+                        record.errorMessage ?: getString(R.string.checkin_local_unknown_rejection))
+                    "failed" -> getString(R.string.checkin_local_retryable)
+                    "syncing" -> getString(R.string.checkin_local_syncing)
+                    else -> getString(R.string.checkin_local_waiting)
+                }
+                getString(R.string.checkin_local_record, dateFormat.format(record.checkInDate), record.weight, status)
+            }
+            val dialog = AlertDialog.Builder(requireContext())
+                .setTitle(R.string.checkin_local_title)
+                .setMessage(summary)
+                .setNegativeButton(android.R.string.cancel, null)
+            if (records.any { it.syncStatus in listOf("pending", "failed") }) {
+                dialog.setPositiveButton(R.string.checkin_local_retry) { _, _ ->
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        if (tokenManager.getUserId() != userId) return@launch
+                        val result = checkInRepository.syncOfflineCheckIns()
+                        Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            dialog.show()
+        }
+    }
+
     private fun checkIn() {
         viewLifecycleOwner.lifecycleScope.launch {
             val userId = tokenManager.getUserId()
@@ -193,6 +247,7 @@ class HomeFragment : Fragment() {
     
     override fun onDestroyView() {
         super.onDestroyView()
+        localCheckIns = emptyList()
         _binding = null
     }
 }

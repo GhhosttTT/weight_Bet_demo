@@ -19,7 +19,7 @@ data class OfflineCheckInEntity(
     val photoUrl: String?,
     val note: String?,
     val createdAt: Date,
-    val syncStatus: String, // pending, syncing, synced, failed
+    val syncStatus: String, // pending, syncing, synced, failed (可重试), rejected (不再发送)
     val syncAttempts: Int = 0,
     val lastSyncAttempt: Date? = null,
     val errorMessage: String? = null

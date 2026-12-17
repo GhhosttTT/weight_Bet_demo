@@ -28,4 +28,14 @@
     <string name="plan_confirm_start_action">确认开始</string>
     <string name="coach_retry_recommendation">重新加载推荐</string>
     <string name="coach_no_recommendation">暂无推荐。稍后可以重新加载。</string>
+    <string name="checkin_local_title">查看本机打卡记录</string>
+    <string name="checkin_local_pending_count">有 %1$d 条打卡还未补传</string>
+    <string name="checkin_local_rejected_count">有 %1$d 条打卡未被服务器接受</string>
+    <string name="checkin_local_rejected_reason">未计入打卡：%1$s</string>
+    <string name="checkin_local_unknown_rejection">服务器拒绝了这条记录</string>
+    <string name="checkin_local_retryable">补传未成功，可以手动重试。</string>
+    <string name="checkin_local_syncing">正在补传</string>
+    <string name="checkin_local_waiting">待补传，尚未计入打卡</string>
+    <string name="checkin_local_record">%1$s · %2$.1f kg\n%3$s</string>
+    <string name="checkin_local_retry">重试补传</string>
 </resources>

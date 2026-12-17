@@ -41,7 +41,7 @@ class CheckInRepository @Inject constructor(
             if (data.userId.isBlank()) {
                 return NetworkResult.Error(NetworkException.ValidationError("离线打卡需要用户 ID"))
             }
-            offlineSyncService.addOfflineCheckIn(
+            val queued = offlineSyncService.addOfflineCheckIn(
                 userId = data.userId,
                 planId = data.planId,
                 weight = data.weight,
@@ -49,6 +49,11 @@ class CheckInRepository @Inject constructor(
                 photoUrl = null,
                 note = data.note
             )
+            if (!queued) {
+                return NetworkResult.Error(
+                    NetworkException.ValidationError("当天已有一条本机打卡待补传，未重复保存")
+                )
+            }
             val localCheckIn = CheckIn(
                 id = "offline-${UUID.randomUUID()}",
                 userId = data.userId,
@@ -122,9 +127,9 @@ class CheckInRepository @Inject constructor(
     /**
      * 手动触发同步
      */
-    suspend fun syncOfflineCheckIns() {
-        offlineSyncService.manualSync()
-    }
+    fun observeOfflineCheckIns(userId: String) = offlineSyncService.getOfflineCheckIns(userId)
+
+    suspend fun syncOfflineCheckIns() = offlineSyncService.manualSync()
     
     /**
      * 清除打卡缓存

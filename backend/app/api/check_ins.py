@@ -68,6 +68,7 @@ def create_check_in(
     if request.user_id is not None and request.user_id != current_user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="登录账号已变更，请重新提交")
 
+    _reject_internal_photo_reference(request.photo_url)
     had_check_in = db.query(CheckIn.id).filter(CheckIn.user_id == current_user_id).first() is not None
     result = CheckInService.create_check_in(db, current_user_id, request)
     if not had_check_in:
@@ -85,6 +86,14 @@ def create_check_in(
     return _public_photo_url(result)
 
 
+def _reject_internal_photo_reference(photo_url: str | None) -> None:
+    if photo_url and photo_url.startswith("/uploads/checkins/"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="私密照片必须通过文件上传接口上传",
+        )
+
+
 @router.post("/check-ins/{check_in_id}/photo", response_model=CheckInResponse)
 def upload_photo(
     check_in_id: str,
@@ -98,6 +107,7 @@ def upload_photo(
     - **check_in_id**: 打卡记录 ID
     - **photo_url**: 照片 URL
     """
+    _reject_internal_photo_reference(request.photo_url)
     return _public_photo_url(CheckInService.upload_photo(db, current_user_id, check_in_id, request.photo_url))
 
 
@@ -165,7 +175,7 @@ def get_photo_file(
     if not check_in.photo_url.startswith(prefix):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
     filename = check_in.photo_url[len(prefix):]
-    if not filename or Path(filename).name != filename:
+    if not filename.startswith(f"{check_in.id}_") or Path(filename).name != filename:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
     photo_path = (UPLOAD_ROOT / filename).resolve()
     if UPLOAD_ROOT.resolve() not in photo_path.parents or not photo_path.is_file():

@@ -1,7 +1,7 @@
 package com.weightloss.betting.data.local
 
 import android.content.Context
-import com.google.gson.Gson
+import android.os.SystemClock
 import com.weightloss.betting.data.model.RecommendationResponse
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -9,27 +9,31 @@ import javax.inject.Singleton
 
 @Singleton
 class RecommendationCacheManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext context: Context
 ) {
-    private val prefs = context.getSharedPreferences("recommendation_cache", Context.MODE_PRIVATE)
-    private val gson = Gson()
-    private val KEY_RECOMMENDATION = "cached_recommendation"
+    private val cache = SessionCache<RecommendationResponse>(SystemClock::elapsedRealtime)
 
-    fun cacheRecommendation(recommendation: RecommendationResponse) {
-        val json = gson.toJson(recommendation)
-        prefs.edit().putString(KEY_RECOMMENDATION, json).apply()
+    init {
+        // Delete the previous device-wide cache; its owner cannot be verified.
+        context.getSharedPreferences("recommendation_cache", Context.MODE_PRIVATE)
+            .edit().remove("cached_recommendation").apply()
     }
 
-    fun getCachedRecommendation(): RecommendationResponse? {
-        val json = prefs.getString(KEY_RECOMMENDATION, null) ?: return null
-        return try {
-            gson.fromJson(json, RecommendationResponse::class.java)
-        } catch (e: Exception) {
-            null
-        }
+    internal fun put(session: String, recommendation: RecommendationResponse) =
+        cache.put(session, recommendation)
+
+    internal fun get(session: String): RecommendationResponse? = cache.get(session)
+}
+
+internal class SessionCache<T>(private val now: () -> Long) {
+    private data class Entry<T>(val session: String, val data: T, val storedAt: Long)
+
+    @Volatile private var entry: Entry<T>? = null
+
+    fun put(session: String, data: T) {
+        entry = Entry(session, data, now())
     }
 
-    fun clearCache() {
-        prefs.edit().remove(KEY_RECOMMENDATION).apply()
-    }
+    fun get(session: String): T? =
+        entry?.takeIf { it.session == session && now() - it.storedAt in 0L until 3_600_000L }?.data
 }

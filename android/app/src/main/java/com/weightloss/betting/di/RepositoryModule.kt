@@ -76,8 +76,9 @@ object RepositoryModule {
     @Singleton
     fun provideRecommendationRepository(
         apiService: ApiService,
-        cacheManager: RecommendationCacheManager
+        cacheManager: RecommendationCacheManager,
+        tokenManager: TokenManager
     ): RecommendationRepository {
-        return RecommendationRepository(apiService, cacheManager)
+        return RecommendationRepository(apiService, cacheManager, tokenManager)
     }
 }

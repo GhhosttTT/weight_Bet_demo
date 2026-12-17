@@ -5,93 +5,63 @@ import com.weightloss.betting.data.local.RecommendationCacheManager
 import com.weightloss.betting.data.model.RecommendationResponse
 import com.weightloss.betting.data.remote.ApiService
 import com.weightloss.betting.data.remote.NetworkResult
-import kotlinx.coroutines.GlobalScope
+import com.weightloss.betting.data.remote.TokenManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class RecommendationRepository @Inject constructor(
     private val apiService: ApiService,
-    private val cacheManager: RecommendationCacheManager
+    private val cacheManager: RecommendationCacheManager,
+    private val tokenManager: TokenManager
 ) : BaseRepository() {
 
-    suspend fun getRecommendation(useCache: Boolean = true): NetworkResult<RecommendationResponse> {
-        if (useCache) {
-            cacheManager.getCachedRecommendation()?.let {
-                return NetworkResult.Success(it)
-            }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private suspend fun sessionKey(): String? =
+        tokenManager.getAccessToken()?.takeIf { it.isNotBlank() }?.let {
+            MessageDigest.getInstance("SHA-256").digest(it.toByteArray())
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         }
-        val result = safeApiCall { apiService.getRecommendation(useCache) }
-        if (result is NetworkResult.Success) {
-            cacheRecommendation(result.data)
+
+    suspend fun getRecommendation(useCache: Boolean = true): NetworkResult<RecommendationResponse> {
+        val session = sessionKey()
+        if (useCache && session != null) {
+            cacheManager.get(session)?.let { return NetworkResult.Success(it) }
+        }
+        return storeForSession(session, safeApiCall { apiService.getRecommendation(useCache) })
+    }
+
+    suspend fun refreshRecommendation(): NetworkResult<RecommendationResponse> {
+        val session = sessionKey()
+        return storeForSession(session, safeApiCall { apiService.refreshRecommendation() })
+    }
+
+    private suspend fun storeForSession(
+        session: String?,
+        result: NetworkResult<RecommendationResponse>
+    ): NetworkResult<RecommendationResponse> {
+        if (result is NetworkResult.Success && session != null && session == sessionKey()) {
+            cacheManager.put(session, result.data)
         }
         return result
     }
 
-    suspend fun refreshRecommendation(): NetworkResult<RecommendationResponse> {
-        return safeApiCall { apiService.refreshRecommendation() }
-    }
+    fun fetchAndCacheRecommendationAsync() = launchRecommendation { getRecommendation(useCache = false) }
 
-    fun cacheRecommendation(recommendation: RecommendationResponse) {
-        cacheManager.cacheRecommendation(recommendation)
-    }
+    fun refreshAndCacheRecommendationAsync() = launchRecommendation { refreshRecommendation() }
 
-    fun getCachedRecommendation(): RecommendationResponse? {
-        return cacheManager.getCachedRecommendation()
-    }
-
-    fun fetchAndCacheRecommendationAsync() {
-        Log.d("RecommendationRepository", "fetchAndCacheRecommendationAsync() started")
-        GlobalScope.launch {
-            try {
-                Log.d("RecommendationRepository", "Calling getRecommendation(useCache = false)")
-                withTimeout(30000) {
-                    when (val result = getRecommendation(useCache = false)) {
-                        is NetworkResult.Success -> {
-                            Log.d("RecommendationRepository", "Recommendation fetched successfully!")
-                            Log.d("RecommendationRepository", "Caching recommendation...")
-                            cacheRecommendation(result.data)
-                            Log.d("RecommendationRepository", "Recommendation cached successfully!")
-                        }
-                        is NetworkResult.Error -> {
-                            Log.e("RecommendationRepository", "Failed to fetch recommendation: ${result.exception.message}")
-                        }
-                        else -> {
-                            Log.d("RecommendationRepository", "Recommendation result is something else")
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("RecommendationRepository", "Exception while fetching recommendation", e)
-            }
-        }
-    }
-
-    fun refreshAndCacheRecommendationAsync() {
-        Log.d("RecommendationRepository", "refreshAndCacheRecommendationAsync() started")
-        GlobalScope.launch {
-            try {
-                Log.d("RecommendationRepository", "Calling refreshRecommendation()")
-                withTimeout(30000) {
-                    when (val result = refreshRecommendation()) {
-                        is NetworkResult.Success -> {
-                            Log.d("RecommendationRepository", "Recommendation refreshed successfully!")
-                            Log.d("RecommendationRepository", "Caching recommendation...")
-                            cacheRecommendation(result.data)
-                            Log.d("RecommendationRepository", "Recommendation cached successfully!")
-                        }
-                        is NetworkResult.Error -> {
-                            Log.e("RecommendationRepository", "Failed to refresh recommendation: ${result.exception.message}")
-                        }
-                        else -> {
-                            Log.d("RecommendationRepository", "Recommendation result is something else")
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("RecommendationRepository", "Exception while refreshing recommendation", e)
+    private fun launchRecommendation(fetch: suspend () -> NetworkResult<RecommendationResponse>) {
+        scope.launch {
+            val result = withTimeoutOrNull(30_000L) { fetch() }
+            if (result == null || result is NetworkResult.Error) {
+                Log.w("RecommendationRepository", "Background recommendation request did not succeed")
             }
         }
     }

@@ -185,7 +185,9 @@ class PaymentService:
         db: Session,
         user_id: str,
         plan_id: str,
-        amount: float
+        amount: float,
+        *,
+        commit: bool = True
     ) -> FreezeResult:
         """
         冻结用户资金 (带重试机制)
@@ -195,6 +197,7 @@ class PaymentService:
             user_id: 用户 ID
             plan_id: 计划 ID
             amount: 冻结金额
+            commit: 由本方法提交；False 时由调用方统一管理事务
             
         Returns:
             FreezeResult: 冻结结果
@@ -255,17 +258,25 @@ class PaymentService:
                 )
                 db.add(transaction)
                 
-                db.commit()
-                
-                logger.info("Funds frozen successfully: user={}, amount={}, plan={}", user_id, amount, plan_id)
+                if commit:
+                    db.commit()
+                    logger.info("Funds frozen successfully: user={}, amount={}, plan={}", user_id, amount, plan_id)
+                else:
+                    db.flush()
                 
                 return FreezeResult(success=True, transaction_id=transaction_id, error=None)
                 
             except Exception as e:
-                db.rollback()
+                if commit:
+                    db.rollback()
                 logger.error("Failed to freeze funds: {}", str(e))
                 raise
-        
+
+        # A retry would need to restart the caller's entire transaction,
+        # including the new parent plan, rather than roll back just this step.
+        if not commit:
+            return _freeze()
+
         # 使用重试机制执行冻结操作
         try:
             return PaymentService._retry_with_exponential_backoff(_freeze)

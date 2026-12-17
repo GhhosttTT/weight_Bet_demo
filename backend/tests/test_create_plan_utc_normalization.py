@@ -19,7 +19,7 @@ END = datetime(2026, 12, 20, 16, tzinfo=timezone.utc)
 def no_payment(monkeypatch):
     calls = []
     monkeypatch.setattr(PaymentService, "freeze_funds", staticmethod(
-        lambda *_: calls.append("synthetic") or SimpleNamespace(success=True)
+        lambda *_, **__: calls.append("synthetic") or SimpleNamespace(success=True)
     ))
     return calls
 

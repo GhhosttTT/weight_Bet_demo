@@ -57,26 +57,36 @@ class BettingPlanService:
             created_at=datetime.utcnow(),
         )
 
-        # freeze creator funds
-        freeze_result = PaymentService.freeze_funds(db, creator_id, plan_id, bet_amount)
-        if not freeze_result.success:
-            logger.warning("Failed to freeze funds for user %s: %s", creator_id, freeze_result.error)
-            if "余额不足" in (freeze_result.error or ""):
-                raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=f"余额不足，需要充值 {bet_amount} 元")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"资金冻结失败: {freeze_result.error}")
-
         try:
+            # The freeze ledger references the plan. Flush its parent row first
+            # without exposing an unfunded plan in a separate transaction.
             db.add(plan)
+            db.flush()
+            freeze_result = PaymentService.freeze_funds(db, creator_id, plan_id, bet_amount, commit=False)
+            if not freeze_result.success:
+                logger.warning("Failed to freeze funds for user {}: {}", creator_id, freeze_result.error)
+                if "余额不足" in (freeze_result.error or ""):
+                    raise HTTPException(
+                        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                        detail=f"余额不足，需要充值 {bet_amount} 元",
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"资金冻结失败: {freeze_result.error}",
+                )
             db.commit()
-            db.refresh(plan)
+        except HTTPException:
+            db.rollback()
+            raise
         except Exception as e:
-            try:
-                PaymentService.unfreeze_funds(db, creator_id, plan_id)
-            except Exception:
-                logger.error("Failed to unfreeze funds after DB error for user %s: %s", creator_id, str(e))
-            logger.error("DB error when saving plan %s: %s", plan_id, str(e))
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="创建计划失败，请稍后重试")
+            db.rollback()
+            logger.error("DB error when saving plan {}: {}", plan_id, str(e))
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="创建计划失败，请稍后重试",
+            ) from e
 
+        db.refresh(plan)
         invitee = None
         invitation = None
         invitation_email = str(request.invitee_email) if request.invitee_email else None

@@ -108,9 +108,89 @@ class PlanDetailViewModel @Inject constructor(
     }
     
     private var planDetailJob: Job? = null
+    private var cancellationSubmitting = false
+    private var cancellationActorId: String? = null
+
+    fun isCheckingCancellation(): Boolean = cancellationSubmitting || cancellationActorId != null
+
+    fun cancelUnstartedPlan(planId: String) {
+        if (isCheckingCancellation() || _confirmPlanState.value is ConfirmPlanState.Loading) return
+        val plan = (_planDetailState.value as? PlanDetailState.Success)?.plan ?: return
+        if (plan.id != planId || plan.status != "waiting_double_check") return
+        cancellationSubmitting = true
+        planDetailJob?.cancel()
+        _planDetailState.value = PlanDetailState.Loading
+        viewModelScope.launch {
+            val actorId = tokenManager.getUserId()
+            if (actorId.isNullOrBlank() || actorId != plan.creatorId) {
+                cancellationSubmitting = false
+                _planDetailState.value = PlanDetailState.Error("当前账号无权取消这个计划，请返回。", false)
+                return@launch
+            }
+            val result = bettingPlanRepository.cancelPlan(planId)
+            ensureActive()
+            cancellationSubmitting = false
+            if (tokenManager.getUserId() != actorId) {
+                _planDetailState.value = PlanDetailState.Error("登录状态已变更，请返回后重新登录。", false)
+                return@launch
+            }
+            cancellationActorId = actorId
+            val httpError = (result as? NetworkResult.Error)?.exception as? NetworkException.ServerError
+            if (result is NetworkResult.Success || httpError?.code in setOf(400, 403, 404, 409)) {
+                verifyCancellation(planId)
+            } else {
+                _planDetailState.value = PlanDetailState.Error(
+                    "未能确认计划是否已取消。请先查询最新状态，不要重复提交。",
+                    true
+                )
+            }
+        }
+    }
+
+    /** A cancellation check is read-only and never replays the previous request. */
+    fun verifyCancellation(planId: String) {
+        val actorId = cancellationActorId ?: return
+        planDetailJob?.cancel()
+        planDetailJob = viewModelScope.launch {
+            _planDetailState.value = PlanDetailState.Loading
+            val result = bettingPlanRepository.getPlanDetails(planId, forceRefresh = true)
+            ensureActive()
+            if (tokenManager.getUserId() != actorId) {
+                _planDetailState.value = PlanDetailState.Error("登录状态已变更，请返回后重新登录。", false)
+                return@launch
+            }
+            when (result) {
+                is NetworkResult.Success -> {
+                    val plan = result.data
+                    if (plan.id != planId || plan.creatorId != actorId) {
+                        _planDetailState.value = PlanDetailState.Error("当前账号无权查看这个计划，请返回。", false)
+                    } else if (plan.status in setOf("waiting_double_check", "pending")) {
+                        _planDetailState.value = PlanDetailState.Error(
+                            "最新状态显示计划仍未取消。可稍后再查，或返回计划列表。",
+                            true
+                        )
+                    } else {
+                        cancellationActorId = null
+                        _planDetailState.value = PlanDetailState.Success(plan)
+                    }
+                }
+                is NetworkResult.Error -> {
+                    val error = result.exception
+                    _planDetailState.value = if (error is NetworkException.UnauthorizedError ||
+                        (error is NetworkException.ServerError && error.code in setOf(403, 404))
+                    ) {
+                        PlanDetailState.Error("找不到这个计划，或当前账号没有查看权限。请返回。", false)
+                    } else {
+                        PlanDetailState.Error("暂时查不到最新状态，请检查网络后再查，或返回。", true)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
 
     fun loadPlanDetail(planId: String, forceRefresh: Boolean = false) {
-        if (_acceptPlanState.value is AcceptPlanState.VerifyAcceptance) return
+        if (_acceptPlanState.value is AcceptPlanState.VerifyAcceptance || isCheckingCancellation()) return
         planDetailJob?.cancel()
         planDetailJob = viewModelScope.launch {
             _planDetailState.value = PlanDetailState.Loading
@@ -359,6 +439,7 @@ class PlanDetailViewModel @Inject constructor(
     }
     
     fun confirmPlan(planId: String) {
+        if (isCheckingCancellation()) return
         viewModelScope.launch {
             _confirmPlanState.value = ConfirmPlanState.Loading
             

@@ -142,7 +142,9 @@ class PlanDetailActivity : BaseActivity() {
                         state.message
                     }
                     binding.btnRetryPlanDetail.visibility = if (state.canRetry) View.VISIBLE else View.GONE
-                    binding.btnRetryPlanDetail.text = if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance) {
+                    binding.btnRetryPlanDetail.text = if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance ||
+                        viewModel.isCheckingCancellation()
+                    ) {
                         "查询最新状态"
                     } else {
                         getString(R.string.plan_retry_loading)
@@ -421,7 +423,9 @@ class PlanDetailActivity : BaseActivity() {
         binding.btnBackFromPlanError.setOnClickListener { finish() }
         binding.btnRetryPlanDetail.setOnClickListener {
             planId?.let {
-                if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance) {
+                if (viewModel.isCheckingCancellation()) {
+                    viewModel.verifyCancellation(it)
+                } else if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance) {
                     viewModel.verifyAcceptance(it)
                 } else {
                     viewModel.loadPlanDetail(it, forceRefresh = true)
@@ -501,7 +505,15 @@ class PlanDetailActivity : BaseActivity() {
         }
         
         binding.btnRejectParticipant.setOnClickListener {
-            confirmRejection()
+            val id = planId ?: return@setOnClickListener
+            AlertDialog.Builder(this)
+                .setTitle(R.string.plan_cancel_before_start_title)
+                .setMessage(R.string.plan_cancel_before_start_message)
+                .setNegativeButton(R.string.plan_keep_before_start, null)
+                .setPositiveButton(R.string.plan_cancel_before_start_action) { _, _ ->
+                    viewModel.cancelUnstartedPlan(id)
+                }
+                .show()
         }
         
         binding.btnAccept.setOnClickListener {

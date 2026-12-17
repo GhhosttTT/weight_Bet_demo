@@ -41,6 +41,11 @@
     <string name="plan_view_comments">查看评论</string>
     <string name="plan_view_archived_comments">查看历史评论</string>
     <string name="plan_no_archived_comments">暂无历史评论</string>
+    <string name="plan_not_start_action">不开始</string>
+    <string name="plan_cancel_before_start_title">取消这个计划？</string>
+    <string name="plan_cancel_before_start_message">取消后，这个计划不会开始，无法恢复。你也可以返回，保留待确认状态。</string>
+    <string name="plan_keep_before_start">返回不取消</string>
+    <string name="plan_cancel_before_start_action">确认取消计划</string>
     <string name="plan_retry_loading">重新加载计划</string>
     <string name="plan_back_from_error">返回上一页</string>
     <string name="leaderboard_unavailable">榜单暂未开放</string>

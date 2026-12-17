@@ -27,9 +27,10 @@ def get_pending_actions(
     now = datetime.utcnow()
 
     # invitations for which current user is the invitee and still pending
-    invitations = db.query(Invitation).filter(
+    invitations = db.query(Invitation).join(Invitation.plan).filter(
         Invitation.invitee_id == current_user_id,
-        Invitation.status == InvitationStatus.PENDING
+        Invitation.status == InvitationStatus.PENDING,
+        BettingPlan.status == PlanStatus.PENDING
     ).order_by(Invitation.sent_at.desc()).all()
 
     invitations_payload = [

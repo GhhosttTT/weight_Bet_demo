@@ -396,9 +396,12 @@ def doublecheck_plan(
         _record_plan_activation_for_members(db, plan_id, current_user_id)
         db.commit()
         return plan
-    elif action in ["cancel", "reject"]:
-        # 使用 reject_plan 做撤销/拒绝处理
-        return BettingPlanService.reject_plan(db, plan_id, current_user_id)
+    elif action == "cancel":
+        BettingPlanService.cancel_plan(db, plan_id, current_user_id)
+        return BettingPlanService.get_plan_details(db, plan_id)
+    elif action == "reject":
+        BettingPlanService.reject_plan(db, plan_id, current_user_id)
+        return BettingPlanService.get_plan_details(db, plan_id)
     else:
         from fastapi import HTTPException, status as http_status
         raise HTTPException(status_code=http_status.HTTP_400_BAD_REQUEST, detail="未知的 action 值")

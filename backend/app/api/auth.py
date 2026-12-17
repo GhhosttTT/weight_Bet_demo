@@ -9,6 +9,7 @@ from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult, RefreshT
 from app.services.auth_service import AuthService
 from app.middleware.auth import get_current_user
 from app.models.user import User
+from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.invitation import Invitation, InvitationStatus
 from datetime import datetime, timezone
 from app.config import settings
@@ -22,7 +23,8 @@ router = APIRouter()
 @router.post("/handoff", response_model=HandoffResponse)
 def create_handoff(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     code = AuthService.create_handoff(db, current_user)
-    pending_invitation = db.query(Invitation).filter(
+    pending_invitation = db.query(Invitation).join(Invitation.plan).filter(
+        BettingPlan.status == PlanStatus.PENDING,
         Invitation.invitee_id == current_user.id,
         Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED]),
         Invitation.expires_at > datetime.now(timezone.utc),

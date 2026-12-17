@@ -313,13 +313,17 @@ class TestReviewCheckIn:
     
     def test_review_check_in_success(self, db, active_plan):
         """测试成功审核打卡记录"""
-        # user1 创建打卡记录
+        # 先记一天作基准；次日超过阈值才会真正进入待审核。
+        CheckInService.create_check_in(db, "user1", CreateCheckInRequest(
+            plan_id="plan1", weight=82.0, check_in_date=date.today() - timedelta(days=1)
+        ))
         request = CreateCheckInRequest(
             plan_id="plan1",
             weight=79.0,
             check_in_date=date.today()
         )
         check_in = CheckInService.create_check_in(db, "user1", request)
+        assert check_in.review_status == ReviewStatus.PENDING
         
         # user2 审核
         review_request = ReviewCheckInRequest(
@@ -334,13 +338,17 @@ class TestReviewCheckIn:
     
     def test_review_check_in_reject(self, db, active_plan):
         """测试拒绝打卡记录"""
-        # user1 创建打卡记录
+        # 先记一天作基准；次日超过阈值才会真正进入待审核。
+        CheckInService.create_check_in(db, "user1", CreateCheckInRequest(
+            plan_id="plan1", weight=82.0, check_in_date=date.today() - timedelta(days=1)
+        ))
         request = CreateCheckInRequest(
             plan_id="plan1",
             weight=79.0,
             check_in_date=date.today()
         )
         check_in = CheckInService.create_check_in(db, "user1", request)
+        assert check_in.review_status == ReviewStatus.PENDING
         
         # user2 拒绝
         review_request = ReviewCheckInRequest(

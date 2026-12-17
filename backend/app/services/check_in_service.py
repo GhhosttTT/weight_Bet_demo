@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 from datetime import datetime, date
 from typing import List, Optional
+from app.models.audit_log import AuditLog
 from app.models.check_in import CheckIn, ReviewStatus
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.schemas.check_in import (
@@ -240,11 +241,28 @@ class CheckInService:
                 detail="打卡记录与计划不匹配"
             )
         
-        # 更新审核状态
-        check_in.review_status = request.review_status
-        check_in.reviewer_id = reviewer_id
-        check_in.review_comment = request.review_comment
-        
+        if request.review_status not in (ReviewStatus.APPROVED, ReviewStatus.REJECTED):
+            raise HTTPException(status_code=422, detail="审核结果必须为通过或驳回")
+
+        # Both review entry points may compete for the same pending row.
+        updated = db.query(CheckIn).filter(
+            CheckIn.id == check_in_id,
+            CheckIn.review_status == ReviewStatus.PENDING,
+        ).update({
+            CheckIn.review_status: request.review_status,
+            CheckIn.reviewer_id: reviewer_id,
+            CheckIn.review_comment: request.review_comment,
+        }, synchronize_session=False)
+        if not updated:
+            raise HTTPException(status_code=409, detail="只有待审核打卡可以处理")
+        db.add(AuditLog(
+            id=str(uuid.uuid4()),
+            user_id=reviewer_id,
+            action="participant.review_check_in",
+            resource_type="check_in",
+            resource_id=check_in_id,
+            details={"review_status": request.review_status.value},
+        ))
         db.commit()
         db.refresh(check_in)
         

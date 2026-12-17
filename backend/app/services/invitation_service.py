@@ -20,9 +20,41 @@ from app.logger import get_logger
 logger = get_logger()
 
 
+ACTIONABLE_INVITATION_STATUSES = (InvitationStatus.PENDING, InvitationStatus.VIEWED)
+CANCELLABLE_INVITATION_STATUSES = (*ACTIONABLE_INVITATION_STATUSES, InvitationStatus.ACCEPTED)
+
+
 class InvitationService:
     """邀请服务类"""
     
+    @staticmethod
+    def expire_for_cancelled_plan(db: Session, plan_id: str) -> None:
+        """Expire the matching invitation in the caller's cancellation transaction."""
+        db.query(Invitation).filter(
+            Invitation.plan_id == plan_id,
+            Invitation.status.in_(CANCELLABLE_INVITATION_STATUSES),
+        ).update({Invitation.status: InvitationStatus.EXPIRED}, synchronize_session=False)
+
+    @staticmethod
+    def effective_status(invitation: Invitation) -> InvitationStatus:
+        # Records left behind by an older cancellation must not appear actionable.
+        if (invitation.status in CANCELLABLE_INVITATION_STATUSES and invitation.plan
+                and invitation.plan.status == PlanStatus.CANCELLED):
+            return InvitationStatus.EXPIRED
+        return invitation.status
+
+    @staticmethod
+    def lock_pending_plan(db: Session, invitation: Invitation) -> BettingPlan:
+        # Cancellation locks the plan first. Refresh the invite after taking the same
+        # lock so an older view/claim cannot write back over a newer cancellation.
+        plan = db.query(BettingPlan).filter(
+            BettingPlan.id == invitation.plan_id
+        ).populate_existing().with_for_update().first()
+        if not plan or plan.status != PlanStatus.PENDING:
+            raise HTTPException(status_code=409, detail="计划已关闭，无法处理此邀请")
+        db.refresh(invitation)
+        return plan
+
     @staticmethod
     def create_invitation(
         db: Session,
@@ -46,7 +78,7 @@ class InvitationService:
             HTTPException: 各种验证失败的情况
         """
         # 步骤 1: 验证计划
-        plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).first()
+        plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).with_for_update().first()
         if not plan:
             logger.warning("Plan not found: {}", plan_id)
             raise HTTPException(
@@ -237,12 +269,17 @@ class InvitationService:
         Returns:
             List[Invitation]: 邀请列表
         """
-        query = db.query(Invitation).filter(
+        query = db.query(Invitation).join(Invitation.plan).filter(
             Invitation.invitee_id == user_id
         )
-        
-        if status:
-            query = query.filter(Invitation.status == status)
+        legacy_cancelled = (
+            (BettingPlan.status == PlanStatus.CANCELLED)
+            & Invitation.status.in_(CANCELLABLE_INVITATION_STATUSES)
+        )
+        if status == InvitationStatus.EXPIRED:
+            query = query.filter((Invitation.status == status) | legacy_cancelled)
+        elif status:
+            query = query.filter(Invitation.status == status, ~legacy_cancelled)
         
         invitations = query.order_by(Invitation.sent_at.desc()).all()
         

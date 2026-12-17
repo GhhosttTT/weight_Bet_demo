@@ -390,7 +390,7 @@ class BettingPlanService:
             Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED])
         ).first()
         
-        if invitation and plan.participant_id is None:
+        if invitation and plan.status == PlanStatus.PENDING and plan.participant_id is None:
             # 更新邀请状态
             invitation.status = InvitationStatus.REJECTED
             invitation.responded_at = datetime.utcnow()
@@ -507,6 +507,8 @@ class BettingPlanService:
                     db, refund_user_id, plan_id, commit=False
                 ):
                     raise RuntimeError("资金解冻失败: {}".format(refund_user_id))
+            from app.services.invitation_service import InvitationService
+            InvitationService.expire_for_cancelled_plan(db, plan_id)
             db.commit()
         except Exception as e:
             db.rollback()
@@ -548,6 +550,8 @@ class BettingPlanService:
                 db, plan.creator_id, plan_id, commit=False
             ):
                 raise RuntimeError("资金解冻失败: {}".format(plan.creator_id))
+            from app.services.invitation_service import InvitationService
+            InvitationService.expire_for_cancelled_plan(db, plan_id)
             db.commit()
         except Exception as e:
             db.rollback()

@@ -11,23 +11,14 @@ from app.middleware.auth import get_current_user_id
 from app.services.invitation_service import ACTIONABLE_INVITATION_STATUSES, InvitationService
 from app.models.betting_plan import PlanStatus
 from app.services.invitation_email_service import InvitationEmailService
-from app.models.invitation import Invitation, InvitationStatus
+from app.models.invitation import Invitation, InvitationStatus, invitation_expired
 from app.models.user import User
 from app.models.growth_event import add_growth_event_once
 from app.config import settings
-from datetime import datetime, timezone
+from datetime import datetime
 import uuid
 
 router = APIRouter()
-
-
-def _invitation_expired(expires_at: Optional[datetime]) -> bool:
-    """统一处理 SQLite 返回 naive datetime、PostgreSQL 返回 aware datetime 的差异。"""
-    if expires_at is None:
-        return True
-    if expires_at.tzinfo is not None:
-        return expires_at <= datetime.now(timezone.utc)
-    return expires_at <= datetime.utcnow()
 
 
 class InviteFriendRequest(BaseModel):
@@ -107,7 +98,7 @@ def invite_friend_to_plan(
 @router.get("/invite/{invite_token}", response_class=HTMLResponse, include_in_schema=False)
 def public_invitation(invite_token: str, db: Session = Depends(get_db)):
     invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
-    if (not invitation or _invitation_expired(invitation.expires_at)
+    if (not invitation or invitation_expired(invitation.expires_at)
             or InvitationService.has_deleted_party(invitation)
             or invitation.status not in ACTIONABLE_INVITATION_STATUSES
             or not invitation.plan or invitation.plan.status != PlanStatus.PENDING):
@@ -134,7 +125,7 @@ def resend_invitation(
     plan = InvitationService.lock_pending_plan(db, invitation)
     if invitation.invitee_id is not None:
         raise HTTPException(status_code=409, detail="已注册用户请通过应用内通知查看邀请")
-    if invitation.status != InvitationStatus.PENDING or _invitation_expired(invitation.expires_at):
+    if invitation.status != InvitationStatus.PENDING or invitation_expired(invitation.expires_at):
         raise HTTPException(status_code=409, detail="邀请已处理或已过期")
     inviter = db.query(User).filter(User.id == current_user_id).first()
     delivery_status, delivery_error = InvitationEmailService.deliver(invitation, plan, inviter)
@@ -158,7 +149,7 @@ def claim_invitation(
 ):
     invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
     user = db.query(User).filter(User.id == current_user_id).first()
-    if not invitation or not user or _invitation_expired(invitation.expires_at):
+    if not invitation or not user or invitation_expired(invitation.expires_at):
         raise HTTPException(status_code=404, detail="邀请不存在或已过期")
     InvitationService.lock_invitation_claim(db, invitation, current_user_id)
     if invitation.status != InvitationStatus.PENDING:
@@ -318,7 +309,7 @@ def mark_invitation_viewed(
         )
     
     InvitationService.lock_pending_plan(db, invitation)
-    if invitation.status not in ACTIONABLE_INVITATION_STATUSES or _invitation_expired(invitation.expires_at):
+    if invitation.status not in ACTIONABLE_INVITATION_STATUSES or invitation_expired(invitation.expires_at):
         raise HTTPException(status_code=409, detail="邀请已处理或已过期")
     if invitation.status == InvitationStatus.VIEWED:
         return {

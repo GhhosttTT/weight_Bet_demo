@@ -1,5 +1,5 @@
 from base64 import b64decode
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -125,6 +125,7 @@ def test_plan_comments_follow_plan_access(photo_context):
     payload = {"content": "Private plan comment"}
     assert photo_context.get(path).status_code in (401, 403)
     assert photo_context.post(path, json=payload).status_code in (401, 403)
+    assert photo_context.get("/api/betting-plans/photo-plan", headers=headers("photo-outsider")).status_code == 403
     assert photo_context.get(path, headers=headers("photo-outsider")).status_code == 403
     assert photo_context.post(path, headers=headers("photo-outsider"), json=payload).status_code == 403
     assert photo_context.post(path, headers=headers("photo-owner"), json=payload).status_code == 200
@@ -133,22 +134,65 @@ def test_plan_comments_follow_plan_access(photo_context):
     assert [row["content"] for row in rows.json()] == [payload["content"]]
 
 
-@pytest.mark.parametrize("invitation_status,expected", [("pending", 200), ("viewed", 200), ("expired", 403)])
-def test_plan_comments_match_invitation_visibility(photo_context, invitation_status, expected):
-    from app.models.invitation import Invitation, InvitationStatus
+@pytest.mark.parametrize(("plan_status", "invite_status", "hours_until_expiry", "expected"), [
+    (PlanStatus.PENDING, "pending", 1, 200),
+    (PlanStatus.PENDING, "viewed", 1, 200),
+    (PlanStatus.PENDING, "pending", -1, 403),
+    (PlanStatus.PENDING, "pending", 0, 403),
+    (PlanStatus.PENDING, "viewed", -1, 403),
+    (PlanStatus.PENDING, "expired", 1, 403),
+    (PlanStatus.PENDING, "rejected", 1, 403),
+    (PlanStatus.CANCELLED, "pending", 1, 403),
+    (PlanStatus.ACTIVE, "viewed", 1, 403),
+    (PlanStatus.WAITING_DOUBLE_CHECK, "pending", 1, 403),
+    (PlanStatus.COMPLETED, "pending", 1, 403),
+])
+def test_plan_comments_match_invitation_visibility(
+    photo_context, monkeypatch, plan_status, invite_status, hours_until_expiry, expected
+):
+    from app.models.invitation import Invitation, InvitationStatus, invitation_expired
 
-    with Session() as db:
+    clock = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        "app.middleware.plan_access.invitation_expired",
+        lambda expires_at: invitation_expired(expires_at, now=clock),
+    )
+    with Session.begin() as db:
+        db.get(BettingPlan, "photo-plan").status = plan_status
         db.add(Invitation(
             id="comment-invite", plan_id="photo-plan", inviter_id="photo-owner",
             invitee_id="photo-outsider", invitee_email="outsider@example.com",
-            status=InvitationStatus(invitation_status),
+            status=InvitationStatus(invite_status),
+            expires_at=clock + timedelta(hours=hours_until_expiry),
         ))
-        db.commit()
+
+    detail = "/api/betting-plans/photo-plan"
+    comments = "/api/social/plans/photo-plan/comments"
     auth = headers("photo-outsider")
-    assert photo_context.get("/api/betting-plans/photo-plan", headers=auth).status_code == expected
-    path = "/api/social/plans/photo-plan/comments"
-    assert photo_context.get(path, headers=auth).status_code == expected
-    assert photo_context.post(path, headers=auth, json={"content": "Invite response"}).status_code == expected
+    responses = (
+        photo_context.get(detail, headers=auth),
+        photo_context.get(comments, headers=auth),
+        photo_context.post(comments, headers=auth, json={"content": "Invite response"}),
+    )
+    assert tuple(response.status_code for response in responses) == (expected,) * 3
+
+    # Access from true membership is not dependent on an invitation's state or expiry.
+    for user in ("photo-owner", "photo-participant"):
+        member = headers(user)
+        assert photo_context.get(detail, headers=member).status_code == 200
+        assert photo_context.get(comments, headers=member).status_code == 200
+
+
+def test_invitation_expiration_uses_the_same_utc_instant_for_naive_and_aware_values():
+    from app.models.invitation import invitation_expired
+
+    now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
+    offset = timezone(timedelta(hours=8))
+    assert invitation_expired(None, now=now)
+    assert invitation_expired(now.replace(tzinfo=None), now=now)
+    assert invitation_expired(now.astimezone(offset), now=now)
+    assert not invitation_expired((now + timedelta(microseconds=1)).astimezone(offset), now=now)
+    assert invitation_expired((now - timedelta(microseconds=1)).replace(tzinfo=None), now=now)
 
 
 # Real, synthetic one-pixel images. No image library is required to run the tests.

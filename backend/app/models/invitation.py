@@ -4,11 +4,19 @@
 from sqlalchemy import Column, String, DateTime, Enum as SQLEnum, ForeignKey, CheckConstraint
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import enum
 import secrets
-from datetime import timedelta, timezone
 from app.database import Base
+
+
+def invitation_expired(expires_at: datetime | None, *, now: datetime | None = None) -> bool:
+    """Treat naive persisted SQLite values as UTC; compare PG instants directly."""
+    if expires_at is None:
+        return True
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at <= (now if now is not None else datetime.now(timezone.utc))
 
 
 class InvitationStatus(str, enum.Enum):

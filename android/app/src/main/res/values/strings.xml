@@ -43,4 +43,5 @@
     <string name="plan_no_archived_comments">暂无历史评论</string>
     <string name="plan_retry_loading">重新加载计划</string>
     <string name="plan_back_from_error">返回上一页</string>
+    <string name="leaderboard_unavailable">榜单暂未开放</string>
 </resources>

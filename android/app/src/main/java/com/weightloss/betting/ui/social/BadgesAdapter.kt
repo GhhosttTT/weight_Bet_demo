@@ -34,7 +34,7 @@ class BadgesAdapter : ListAdapter<Badge, BadgesAdapter.BadgeViewHolder>(BadgeDif
         fun bind(badge: Badge) {
             binding.tvBadgeName.text = badge.name
             binding.tvBadgeDescription.text = badge.description
-            binding.tvAwardedAt.text = "获得于: ${dateFormat.format(badge.awardedAt)}"
+            binding.tvAwardedAt.text = badge.awardedAt?.let { "获得于: ${dateFormat.format(it)}" }.orEmpty()
             
             // 根据勋章名称显示不同的图标
             binding.tvBadgeIcon.text = when (badge.name) {

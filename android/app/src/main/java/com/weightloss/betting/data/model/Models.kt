@@ -330,12 +330,12 @@ data class Comment(
 
 data class Badge(
     val id: String,
+    @SerializedName(value = "badge_name", alternate = ["name"])
     val name: String,
+    @SerializedName(value = "badge_description", alternate = ["description"])
     val description: String,
-    @SerializedName("icon_url")
-    val iconUrl: String?,
-    @SerializedName("awarded_at")
-    val awardedAt: Date
+    @SerializedName(value = "earned_at", alternate = ["awarded_at"])
+    val awardedAt: Date?
 )
 
 // ==================== 邀请相关 ====================

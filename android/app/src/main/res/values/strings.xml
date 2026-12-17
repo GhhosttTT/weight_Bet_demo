@@ -49,4 +49,6 @@
     <string name="plan_retry_loading">重新加载计划</string>
     <string name="plan_back_from_error">返回上一页</string>
     <string name="leaderboard_unavailable">榜单暂未开放</string>
+    <string name="plan_status_recheck">计划状态待确认</string>
+    <string name="plan_refresh_status">查询最新状态</string>
 </resources>

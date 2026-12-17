@@ -1,5 +1,6 @@
 package com.weightloss.betting.data.model
 
+import com.google.gson.annotations.JsonAdapter
 import com.google.gson.annotations.SerializedName
 import java.util.Date
 
@@ -139,6 +140,7 @@ data class BettingPlan(
     @SerializedName("start_date")
     val startDate: Date,
     @SerializedName("end_date")
+    @JsonAdapter(PlanDeadlineDeserializer::class)
     val endDate: Date,
     val description: String?,
     @SerializedName("creator_initial_weight")

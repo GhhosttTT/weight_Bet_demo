@@ -7,6 +7,10 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.weightloss.betting.R
 import com.weightloss.betting.databinding.ActivityPlanDetailBinding
 import com.weightloss.betting.databinding.DialogAchievementShareBinding
@@ -37,6 +41,10 @@ class PlanDetailActivity : BaseActivity() {
     private var planId: String? = null
     private var planStatus: String? = null
     private var isPlanMember = false
+    private var detailResumed = false
+    private var deadlineAtMillis: Long? = null
+    private var deadlineRefresh: Job? = null
+    private var abandonDialog: AlertDialog? = null
     private var pendingInitialWeight: String? = null
     private var pendingTargetWeight: String? = null
 
@@ -99,13 +107,45 @@ class PlanDetailActivity : BaseActivity() {
     
     override fun onResume() {
         super.onResume()
+        detailResumed = true
         planId?.let { id ->
+            renderSettlementActions(viewModel.canOpenSettlement.value == true)
+            scheduleDeadlineRefresh()
             viewModel.refreshSettlementAvailability(id)
             if (showingPendingInvitation && viewModel.acceptPlanState.value !is AcceptPlanState.Loading) {
                 viewModel.loadPlanDetail(id, forceRefresh = true)
             }
         }
     }
+
+    override fun onPause() {
+        detailResumed = false
+        deadlineRefresh?.cancel()
+        viewModel.cancelSettlementAvailabilityRefresh()
+        super.onPause()
+    }
+
+    private fun scheduleDeadlineRefresh() {
+        deadlineRefresh?.cancel()
+        if (planStatus != "active" || !isPlanMember ||
+            !detailResumed ||
+            viewModel.canOpenSettlement.value == true
+        ) return
+        val remaining = (deadlineAtMillis ?: return) - System.currentTimeMillis()
+        if (remaining <= 0) return
+        deadlineRefresh = lifecycleScope.launch {
+            delay(remaining + 150L)
+            // A device clock can only hide outdated actions. Opening settlement still
+            // requires the server to confirm that this participant can start it.
+            renderSettlementActions(viewModel.canOpenSettlement.value == true)
+            planId?.let(viewModel::refreshSettlementAvailability)
+        }
+    }
+
+    private fun mayShowActiveActions(): Boolean =
+        planStatus == "active" && isPlanMember &&
+            viewModel.canOpenSettlement.value != true &&
+            deadlineAtMillis?.let { System.currentTimeMillis() < it } == true
 
     private fun setupToolbar() {
         setSupportActionBar(binding.toolbar)
@@ -122,14 +162,18 @@ class PlanDetailActivity : BaseActivity() {
                     binding.layoutPlanError.visibility = View.GONE
                     planStatus = null
                     isPlanMember = false
+                    deadlineAtMillis = null
+                    deadlineRefresh?.cancel()
                 }
                 is PlanDetailState.Success -> {
                     binding.progressBar.visibility = View.GONE
                     binding.layoutContent.visibility = View.VISIBLE
                     binding.layoutPlanError.visibility = View.GONE
                     planStatus = state.plan.status
+                    deadlineAtMillis = state.plan.endDate.time
                     displayPlanDetail(state.plan)
                     renderSettlementActions(viewModel.canOpenSettlement.value == true)
+                    scheduleDeadlineRefresh()
                 }
                 is PlanDetailState.Error -> {
                     binding.progressBar.visibility = View.GONE
@@ -280,13 +324,20 @@ class PlanDetailActivity : BaseActivity() {
     
     private fun renderSettlementActions(available: Boolean) {
         val active = planStatus == "active" && isPlanMember
+        val actionsAllowed = active && mayShowActiveActions()
         binding.btnOpenSettlement.visibility = if (active && available) View.VISIBLE else View.GONE
+        binding.btnRefreshPlanStatus.visibility =
+            if (active && !available && !actionsAllowed) View.VISIBLE else View.GONE
+        binding.btnCheckIn.visibility = if (actionsAllowed) View.VISIBLE else View.GONE
+        binding.btnAbandonPlan.visibility = if (actionsAllowed) View.VISIBLE else View.GONE
+        if (!actionsAllowed) abandonDialog?.dismiss()
         if (active) {
-            val duringChallenge = if (available) View.GONE else View.VISIBLE
-            binding.btnCheckIn.visibility = duringChallenge
-            binding.btnAbandonPlan.visibility = duringChallenge
             binding.tvStatus.text = getString(
-                if (available) R.string.plan_status_awaiting_settlement else R.string.plan_status_in_progress
+                when {
+                    available -> R.string.plan_status_awaiting_settlement
+                    actionsAllowed -> R.string.plan_status_in_progress
+                    else -> R.string.plan_status_recheck
+                }
             )
         }
     }
@@ -412,7 +463,18 @@ class PlanDetailActivity : BaseActivity() {
                 }
             }
         }
+        binding.btnRefreshPlanStatus.setOnClickListener {
+            planId?.let { id ->
+                viewModel.loadPlanDetail(id, forceRefresh = true)
+                viewModel.refreshSettlementAvailability(id)
+            }
+        }
         binding.btnCheckIn.setOnClickListener {
+            if (!mayShowActiveActions()) {
+                renderSettlementActions(viewModel.canOpenSettlement.value == true)
+                planId?.let(viewModel::refreshSettlementAvailability)
+                return@setOnClickListener
+            }
             planId?.let { id ->
                 val intent = Intent(this, CheckInActivity::class.java)
                 intent.putExtra("PLAN_ID", id)
@@ -455,10 +517,11 @@ class PlanDetailActivity : BaseActivity() {
         }
             
         binding.btnAbandonPlan.setOnClickListener {
-            planId?.let { id ->
-                planStatus?.let { status ->
-                    showAbandonConfirmation(status)
-                }
+            if (mayShowActiveActions()) {
+                planStatus?.let(::showAbandonConfirmation)
+            } else {
+                renderSettlementActions(viewModel.canOpenSettlement.value == true)
+                planId?.let(viewModel::refreshSettlementAvailability)
             }
         }
         
@@ -480,6 +543,7 @@ class PlanDetailActivity : BaseActivity() {
                 .show()
         }
         binding.btnOpenSettlement.setOnClickListener {
+            if (viewModel.canOpenSettlement.value != true) return@setOnClickListener
             val id = planId ?: return@setOnClickListener
             settlementLauncher.launch(Intent(this, SettlementActivity::class.java).putExtra("PLAN_ID", id))
         }
@@ -588,17 +652,23 @@ class PlanDetailActivity : BaseActivity() {
             "确定要放弃这个进行中的计划吗？\n\n警告：放弃后您将失去赌金，对方将获得全部赌金！"
         }
         
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("确认放弃计划")
             .setMessage(message)
             .setIcon(android.R.drawable.ic_dialog_alert)
             .setNegativeButton("取消", null)
             .setPositiveButton("确定放弃") { _, _ ->
-                planId?.let { id ->
-                    abandonViewModel.abandonPlan(id, confirmation = true)
+                if (mayShowActiveActions()) {
+                    planId?.let { id -> abandonViewModel.abandonPlan(id, confirmation = true) }
+                } else {
+                    renderSettlementActions(viewModel.canOpenSettlement.value == true)
+                    planId?.let(viewModel::refreshSettlementAvailability)
                 }
             }
-            .show()
+            .create()
+        abandonDialog = dialog
+        dialog.setOnDismissListener { if (abandonDialog === dialog) abandonDialog = null }
+        dialog.show()
     }
     
     /**

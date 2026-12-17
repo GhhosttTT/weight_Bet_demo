@@ -81,11 +81,16 @@ class PlanDetailViewModel @Inject constructor(
     val canOpenSettlement: LiveData<Boolean> = _canOpenSettlement
     private var settlementAvailabilityJob: kotlinx.coroutines.Job? = null
 
-    fun refreshSettlementAvailability(planId: String) {
+    fun cancelSettlementAvailabilityRefresh() {
         settlementAvailabilityJob?.cancel()
+    }
+
+    fun refreshSettlementAvailability(planId: String) {
+        cancelSettlementAvailabilityRefresh()
         settlementAvailabilityJob = viewModelScope.launch {
             val userId = tokenManager.getUserId() ?: return@launch
             val result = authRepository.getPendingActions()
+            ensureActive()
             _canOpenSettlement.value = tokenManager.getUserId() == userId &&
                 result is NetworkResult.Success &&
                 result.data.settlements.any { it.planId == planId }

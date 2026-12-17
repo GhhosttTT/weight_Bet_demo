@@ -231,6 +231,19 @@ class TestCreateCheckIn:
         assert exc_info.value.status_code == 400
         assert "今日已打卡" in exc_info.value.detail
     
+    def test_concurrent_duplicate_preserves_existing_error_contract(self, db, active_plan, monkeypatch):
+        request = CreateCheckInRequest(plan_id="plan1", weight=79.0, check_in_date=date.today())
+        CheckInService.create_check_in(db, "user1", request)
+        lookup = CheckInService._same_day_check_in
+        results = iter((None, lookup(db, "user1", request)))
+        monkeypatch.setattr(CheckInService, "_same_day_check_in", staticmethod(lambda *_: next(results)))
+
+        with pytest.raises(HTTPException) as error:
+            CheckInService.create_check_in(db, "user1", request)
+
+        assert (error.value.status_code, error.value.detail) == (400, "今日已打卡")
+        assert db.query(CheckIn).count() == 1
+
     def test_create_check_in_abnormal_weight_change(self, db, active_plan):
         """测试异常体重变化标记为待审核"""
         # 第一次打卡

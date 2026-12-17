@@ -4,6 +4,7 @@
 import uuid
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
+from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 from datetime import datetime, date
 from typing import List, Optional
@@ -72,21 +73,10 @@ class CheckInService:
                 detail="打卡日期不在计划期间内"
             )
         
-        # 检查是否重复打卡
-        existing_check_in = db.query(CheckIn).filter(
-            and_(
-                CheckIn.user_id == user_id,
-                CheckIn.plan_id == request.plan_id,
-                CheckIn.check_in_date == request.check_in_date
-            )
-        ).first()
-        
-        if existing_check_in:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="今日已打卡"
-            )
-        
+        duplicate = CheckInService._same_day_check_in(db, user_id, request)
+        if duplicate:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="今日已打卡")
+
         # 验证体重变化合理性
         review_status = ReviewStatus.APPROVED
         previous_check_ins = db.query(CheckIn).filter(
@@ -124,7 +114,14 @@ class CheckInService:
         )
         
         db.add(check_in)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            # A concurrent request can win after the initial lookup.
+            if CheckInService._same_day_check_in(db, user_id, request):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="今日已打卡")
+            raise
         db.refresh(check_in)
         
         logger.info(
@@ -134,6 +131,14 @@ class CheckInService:
         
         return CheckInResponse.model_validate(check_in)
     
+    @staticmethod
+    def _same_day_check_in(db: Session, user_id: str, request: CreateCheckInRequest):
+        return db.query(CheckIn.id).filter(
+            CheckIn.user_id == user_id,
+            CheckIn.plan_id == request.plan_id,
+            CheckIn.check_in_date == request.check_in_date,
+        ).first()
+
     @staticmethod
     def upload_photo(
         db: Session,

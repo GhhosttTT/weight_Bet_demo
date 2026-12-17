@@ -600,6 +600,13 @@ class APIService {
                        encoding: JSONEncoding.default)
             .validate()
             .responseDecodable(of: CheckIn.self, decoder: decoder) { response in
+                if let status = response.response?.statusCode, [400, 409].contains(status),
+                   let data = response.data,
+                   let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   (payload["detail"] as? String ?? payload["message"] as? String) == "今日已打卡" {
+                    completion(.failure(CheckInWriteError.alreadyRecorded))
+                    return
+                }
                 self.handleDirectResponse(response, completion: completion)
             }
     }
@@ -612,7 +619,9 @@ class APIService {
         }
         
         session.request("\(baseURL)/check-ins/plan/\(planId)/user/\(userId)",
-                       method: .get)
+                       method: .get,
+                       headers: ["Cache-Control": "no-store, no-cache"],
+                       requestModifier: { $0.cachePolicy = .reloadIgnoringLocalCacheData })
             .validate()
             .responseDecodable(of: [CheckIn].self, decoder: decoder) { response in
                 self.handleDirectResponse(response, completion: completion)

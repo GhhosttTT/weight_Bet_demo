@@ -251,6 +251,7 @@ class CheckInViewController: UIViewController {
     }
     
     private var retryPhotoOnly = false
+    private var historyCheckOnly = false
 
     private func setupBindings() {
         viewModel.onPhotoUploadStateChanged = { [weak self] state in
@@ -305,6 +306,34 @@ class CheckInViewController: UIViewController {
                 self?.noteTextView.isEditable = false
                 self?.showAlert(title: "打卡已保存，照片未上传", message: message + "\n无需重新打卡。")
 
+            case .needsHistoryCheck(let message):
+                guard let self else { return }
+                self.historyCheckOnly = true
+                self.loadingIndicator.stopAnimating()
+                self.submitButton.setTitle("核对打卡记录", for: .normal)
+                self.submitButton.isEnabled = true
+                self.weightTextField.isEnabled = false
+                self.noteTextView.isEditable = false
+                self.selectPhotoButton.isEnabled = false
+                self.showAlert(title: "暂未确认保存结果", message: message)
+
+            case .existingRecord(let hasUnsubmittedPhoto):
+                guard let self else { return }
+                self.loadingIndicator.stopAnimating()
+                self.submitButton.isEnabled = false
+                let message = hasUnsubmittedPhoto
+                    ? "该计划当天已有打卡。本次选中的照片未上传，也不会覆盖现有照片。"
+                    : "该计划当天已有打卡，无需再次提交。"
+                let alert = UIAlertController(title: "已查到当天打卡", message: message, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "查看打卡历史", style: .default) { [weak self] _ in
+                    guard let self else { return }
+                    self.navigationController?.pushViewController(CheckInHistoryViewController(planId: self.plan.id), animated: true)
+                })
+                alert.addAction(UIAlertAction(title: "完成", style: .cancel) { [weak self] _ in
+                    self?.navigationController?.popViewController(animated: true)
+                })
+                self.present(alert, animated: true)
+
             case .error(let message):
                 self?.loadingIndicator.stopAnimating()
                 self?.submitButton.isEnabled = true
@@ -353,6 +382,10 @@ class CheckInViewController: UIViewController {
 
     @objc private func submitTapped() {
         view.endEditing(true)
+        if historyCheckOnly {
+            viewModel.recheckSubmittedHistory()
+            return
+        }
         if retryPhotoOnly {
             viewModel.retrySavedPhoto()
             return

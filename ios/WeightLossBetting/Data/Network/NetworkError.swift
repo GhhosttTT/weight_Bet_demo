@@ -56,3 +56,10 @@ struct ErrorResponse: Codable {
         case statusCode = "status_code"
     }
 }
+
+
+enum CheckInWriteError: LocalizedError {
+    case alreadyRecorded
+
+    var errorDescription: String? { "今天已经打卡，可在打卡历史查看记录。" }
+}

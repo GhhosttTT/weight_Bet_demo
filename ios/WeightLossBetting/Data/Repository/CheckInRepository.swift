@@ -11,22 +11,26 @@ class CheckInRepository {
     
     // MARK: - Check-In Operations
     
-    func createCheckIn(planId: String, weight: Double, note: String?, photoUrl: String?, completion: @escaping (Result<CheckIn, Error>) -> Void) {
+    static func dateKey(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = timeZone
+        return formatter.string(from: date)
+    }
+
+    func createCheckIn(planId: String, weight: Double, note: String?, photoUrl: String?, submittedDate: String = CheckInRepository.dateKey(Date()), completion: @escaping (Result<CheckIn, Error>) -> Void) {
         guard let userId = AuthRepository.shared.getCurrentUserId() else {
             completion(.failure(NSError(domain: "CheckInRepository", code: -1, userInfo: [NSLocalizedDescriptionKey: "User not logged in"])))
             return
         }
         
-        // Format date as yyyy-MM-dd (exact date, no time)
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateFormatter.timeZone = TimeZone.current
-        
         var parameters: [String: Any] = [
             "user_id": userId,
             "plan_id": planId,
             "weight": weight,
-            "check_in_date": dateFormatter.string(from: Date())
+            "check_in_date": submittedDate
         ]
         
         if let note = note {

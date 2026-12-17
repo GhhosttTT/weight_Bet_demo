@@ -44,6 +44,11 @@ final class AuthInterceptor: RequestInterceptor {
             return
         }
 
+        if request.request?.httpMethod == "POST", request.request?.url?.lastPathComponent == "check-ins" {
+            completion(.doNotRetryWithError(error))
+            return
+        }
+
         // Token expired, try to refresh
         refreshTokenSerialized { result in
             switch result {

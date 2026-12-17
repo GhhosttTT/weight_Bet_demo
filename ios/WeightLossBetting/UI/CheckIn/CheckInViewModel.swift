@@ -5,6 +5,8 @@ enum CheckInState {
     case loading
     case success(CheckIn)
     case savedWithPhotoError(String)
+    case needsHistoryCheck(String)
+    case existingRecord(hasUnsubmittedPhoto: Bool)
     case error(String)
 }
 
@@ -35,6 +37,15 @@ class CheckInViewModel {
         }
     }
     
+    private struct Attempt {
+        let planID: String
+        let userID: String
+        let date: String
+        let session: String
+    }
+
+    private var unresolvedAttempt: Attempt?
+    private var foundExistingRecord = false
     private var savedCheckInAwaitingPhoto: CheckIn?
     private var pendingPhotoData: Data?
     private var currentPlanId: String?  // 当前进行中的计划 ID
@@ -195,28 +206,37 @@ class CheckInViewModel {
     }
     
     func createCheckIn(planId: String, weight: Double, note: String?) {
+        if case .loading = checkInState { return }
+        guard !foundExistingRecord else { return }
+        if unresolvedAttempt != nil {
+            recheckSubmittedHistory()
+            return
+        }
         if savedCheckInAwaitingPhoto != nil {
             retrySavedPhoto()
             return
         }
-        // Validate weight
         guard weight.isFinite && weight >= 30 && weight <= 300 else {
             checkInState = .error("体重必须在30-300kg之间")
             return
         }
-        
+        guard let userID = AuthRepository.shared.getCurrentUserId(),
+              let session = RecommendationCacheManager.currentSessionKey() else {
+            checkInState = .error("请先登录")
+            return
+        }
+
+        let attempt = Attempt(planID: planId, userID: userID,
+                              date: CheckInRepository.dateKey(Date()), session: session)
         checkInState = .loading
-        
         checkInRepository.createCheckIn(
-            planId: planId,
-            weight: weight,
-            note: note,
-            photoUrl: nil
+            planId: planId, weight: weight, note: note, photoUrl: nil, submittedDate: attempt.date
         ) { [weak self] result in
             DispatchQueue.main.async {
+                guard let self else { return }
+                guard self.isCurrent(attempt) else { return }
                 switch result {
                 case .success(let checkIn):
-                    guard let self = self else { return }
                     if checkIn.id.hasPrefix("offline-") || self.pendingPhotoData == nil {
                         self.checkInState = .success(checkIn)
                     } else {
@@ -224,15 +244,69 @@ class CheckInViewModel {
                         self.retrySavedPhoto()
                     }
                     self.refreshRecommendation()
-
                 case .failure(let error):
-                    let errorMessage = self?.parseErrorMessage(error) ?? "打卡失败"
-                    self?.checkInState = .error(errorMessage)
+                    if self.requiresHistoryCheck(error) {
+                        self.unresolvedAttempt = attempt
+                        self.checkInState = .needsHistoryCheck("暂未确认打卡是否已保存，请先核对打卡记录，不要重复提交。")
+                    } else {
+                        self.checkInState = .error(self.parseErrorMessage(error))
+                    }
                 }
             }
         }
     }
-    
+
+    func recheckSubmittedHistory() {
+        if case .loading = checkInState { return }
+        guard let attempt = unresolvedAttempt, isCurrent(attempt) else {
+            checkInState = .needsHistoryCheck("登录状态已变化，请返回后重新登录。")
+            return
+        }
+
+        checkInState = .loading
+        checkInRepository.getCheckInHistory(planId: attempt.planID, userId: attempt.userID, forceRefresh: true) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.isCurrent(attempt) else { return }
+                switch result {
+                case .success(let records):
+                    let dateZone = TimeZone(secondsFromGMT: 0)!
+                    let exists = records.contains {
+                        $0.planId == attempt.planID && $0.userId == attempt.userID &&
+                        CheckInRepository.dateKey($0.checkInDate, timeZone: dateZone) == attempt.date
+                    }
+                    if exists {
+                        self.foundExistingRecord = true
+                        self.unresolvedAttempt = nil
+                        let hadPhoto = self.pendingPhotoData != nil
+                        // History cannot establish which request created the row. Never
+                        // attach a staged photo to an existing row in this recovery path.
+                        self.pendingPhotoData = nil
+                        self.checkInState = .existingRecord(hasUnsubmittedPhoto: hadPhoto)
+                    } else {
+                        self.checkInState = .needsHistoryCheck("暂未查到这条打卡，原请求可能仍在处理。请稍后再次核对。")
+                    }
+                case .failure:
+                    self.checkInState = .needsHistoryCheck("暂时无法查询打卡记录，不能确认是否已保存。请稍后再次核对。")
+                }
+            }
+        }
+    }
+
+    private func isCurrent(_ attempt: Attempt) -> Bool {
+        RecommendationCacheManager.currentSessionKey() == attempt.session &&
+            AuthRepository.shared.getCurrentUserId() == attempt.userID
+    }
+
+    private func requiresHistoryCheck(_ error: Error) -> Bool {
+        if error is CheckInWriteError { return true }
+        switch error as? NetworkError {
+        case .timeoutError?, .networkError?, .unknownError?, .serverError(500...599, _)?:
+            return true
+        default:
+            return false
+        }
+    }
+
     func retrySavedPhoto() {
         guard let record = savedCheckInAwaitingPhoto, let image = pendingPhotoData else { return }
         checkInState = .loading

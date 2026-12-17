@@ -1,7 +1,7 @@
 """
 用户相关的 Pydantic 模式
 """
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from typing import Optional
 from datetime import datetime
 from app.models.user import Gender
@@ -31,6 +31,15 @@ class UserUpdate(BaseModel):
     height: Optional[float] = Field(None, ge=100.0, le=250.0)
     current_weight: Optional[float] = Field(None, ge=30.0, le=300.0)
     target_weight: Optional[float] = Field(None, ge=30.0, le=300.0)
+
+
+    @field_validator("nickname", "gender", "age", "height", "current_weight")
+    @classmethod
+    def reject_explicit_null(cls, value):
+        # Omitted fields remain unchanged; explicit null would violate database constraints.
+        if value is None:
+            raise ValueError("此字段不能为 null；不更新时请省略")
+        return value
 
 
 class UserResponse(UserBase):

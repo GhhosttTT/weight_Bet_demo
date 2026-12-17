@@ -57,6 +57,9 @@ class PlanDetailViewController: UIViewController {
     private var preFillParticipant: (nickname: String, email: String)? // 创建计划时预填充的参与者信息
     
     private var loadingIndicator: UIActivityIndicatorView!
+    private var cutoffTimer: Timer?
+    private var observesCutoffOnScreen = false
+    private var showsEndedPlan = false
     
     // MARK: - Initialization
     
@@ -82,7 +85,49 @@ class PlanDetailViewController: UIViewController {
         setupUnavailableState()
         setupBindings()
         setupKeyboardHandling()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(catchUpAtCutoff),
+            name: UIApplication.didBecomeActiveNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(stopCutoffTimer),
+            name: UIApplication.willResignActiveNotification, object: nil
+        )
         viewModel.loadPlanDetail()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        observesCutoffOnScreen = true
+        catchUpAtCutoff()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        observesCutoffOnScreen = false
+        stopCutoffTimer()
+        super.viewWillDisappear(animated)
+    }
+
+    @objc private func stopCutoffTimer() {
+        cutoffTimer?.invalidate()
+        cutoffTimer = nil
+    }
+
+    @objc private func catchUpAtCutoff() {
+        stopCutoffTimer()
+        guard observesCutoffOnScreen, UIApplication.shared.applicationState == .active,
+              let plan = viewModel.plan, plan.status == .active else { return }
+        let secondsRemaining = plan.endDate.timeIntervalSinceNow
+        if secondsRemaining <= 0 {
+            if !showsEndedPlan { displayPlanDetail(plan) }
+            return
+        }
+        // One local boundary event, not polling. A paused timer is recreated when visible.
+        let timer = Timer(timeInterval: secondsRemaining, repeats: false) { [weak self] _ in
+            self?.catchUpAtCutoff()
+        }
+        cutoffTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
     
     // MARK: - Setup
@@ -519,6 +564,7 @@ class PlanDetailViewController: UIViewController {
 
     private func setupBindings() {
         viewModel.onPlanLoadStarted = { [weak self] in
+            self?.stopCutoffTimer()
             self?.scrollView.isHidden = true
             self?.hideAllButtons()
             self?.unavailableActions.isHidden = true
@@ -528,6 +574,7 @@ class PlanDetailViewController: UIViewController {
         }
         viewModel.onPlanActionNeedsRefresh = { [weak self] message in
             guard let self else { return }
+            self.stopCutoffTimer()
             self.scrollView.isHidden = true
             self.hideAllButtons()
             self.unavailableLabel.text = message
@@ -538,6 +585,7 @@ class PlanDetailViewController: UIViewController {
             self?.unavailableActions.isHidden = true
             self?.scrollView.isHidden = false
             self?.displayPlanDetail(plan)
+            self?.catchUpAtCutoff()
         }
         
         viewModel.onError = { [weak self] message in
@@ -666,6 +714,7 @@ class PlanDetailViewController: UIViewController {
             (isParticipant && plan.participantAchieved == true)
         let isMember = isCreator || isParticipant
         let hasEnded = plan.endDate <= Date()
+        showsEndedPlan = plan.status == .active && hasEnded
         let showsSettlement = isMember && (plan.status == .completed ||
             (plan.status == .active && plan.participantId != nil && hasEnded))
         settlementButton.isHidden = !showsSettlement
@@ -1235,6 +1284,7 @@ class PlanDetailViewController: UIViewController {
     }
     
     deinit {
+        cutoffTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
     }
 }

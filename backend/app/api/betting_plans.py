@@ -3,9 +3,11 @@
 """
 from fastapi import APIRouter, Depends, Query, HTTPException, status
 import uuid
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from app.database import get_db
+from app.logger import get_logger
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse, AbandonPlanRequest, AbandonPlanResponse
 from app.services.betting_plan_service import BettingPlanService
 from app.middleware.auth import get_current_user_id
@@ -17,6 +19,7 @@ from app.models.growth_event import GrowthEvent, add_growth_event_once
 from pydantic import BaseModel
 
 router = APIRouter()
+logger = get_logger()
 
 
 def _record_plan_activation_event(db: Session, plan_id: str, user_id: str, idempotency_key: str = None) -> None:
@@ -67,35 +70,41 @@ def create_plan(
         BettingPlan.creator_id == current_user_id
     ).first() is not None
     plan = BettingPlanService.create_plan(db, current_user_id, request)
-    user = db.query(User).filter(User.id == current_user_id).first()
-    if not had_plan:
-        add_growth_event_once(
-            db, idempotency_key=f"first_plan_created:{current_user_id}",
-            id=str(uuid.uuid4()), user_id=current_user_id,
-            event_name="first_plan_created",
-            # 注册时已验证的成果令牌是唯一归因来源，不能由创建计划请求覆盖。
-            referral_code=getattr(user, "growth_referral_code", None),
-            source=getattr(user, "growth_source", None),
-            campaign=getattr(user, "growth_campaign", None),
-            event_metadata={"plan_id": plan.id},
-        )
-    # 各端可在创建请求中携带 invitee_id 或 invitee_email；统一在 API 层记录发出邀请。
-    if request.invitee_id or request.invitee_email:
-        invitation = db.query(Invitation).filter(
-            Invitation.plan_id == plan.id,
-            Invitation.inviter_id == current_user_id,
-        ).first()
-        if invitation:
+    # Core creation has committed. Analytics failure must not tell the user
+    # to retry an operation whose plan and ledger are already saved.
+    try:
+        user = db.query(User).filter(User.id == current_user_id).first()
+        if not had_plan:
             add_growth_event_once(
-                db, idempotency_key=f"invite_sent:{invitation.id}",
+                db, idempotency_key=f"first_plan_created:{current_user_id}",
                 id=str(uuid.uuid4()), user_id=current_user_id,
-                event_name="invite_sent",
+                event_name="first_plan_created",
+                # 注册时已验证的成果令牌是唯一归因来源，不能由创建计划请求覆盖。
                 referral_code=getattr(user, "growth_referral_code", None),
                 source=getattr(user, "growth_source", None),
                 campaign=getattr(user, "growth_campaign", None),
-                event_metadata={"plan_id": plan.id, "invitation_id": invitation.id},
+                event_metadata={"plan_id": plan.id},
             )
-    db.commit()
+        # 各端可在创建请求中携带 invitee_id 或 invitee_email；统一在 API 层记录发出邀请。
+        if request.invitee_id or request.invitee_email:
+            invitation = db.query(Invitation).filter(
+                Invitation.plan_id == plan.id,
+                Invitation.inviter_id == current_user_id,
+            ).first()
+            if invitation:
+                add_growth_event_once(
+                    db, idempotency_key=f"invite_sent:{invitation.id}",
+                    id=str(uuid.uuid4()), user_id=current_user_id,
+                    event_name="invite_sent",
+                    referral_code=getattr(user, "growth_referral_code", None),
+                    source=getattr(user, "growth_source", None),
+                    campaign=getattr(user, "growth_campaign", None),
+                    event_metadata={"plan_id": plan.id, "invitation_id": invitation.id},
+                )
+        db.commit()
+    except SQLAlchemyError as error:
+        db.rollback()
+        logger.warning("Growth tracking after plan creation failed ({})", type(error).__name__)
     return plan
 
 

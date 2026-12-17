@@ -325,8 +325,9 @@ class PlanCell: UITableViewCell {
             statusLabel.text = "待二次确认"
             statusLabel.textColor = AppTheme.Colors.primaryDark
         case .active:
-            statusLabel.text = "进行中"
-            statusLabel.textColor = AppTheme.Colors.success
+            let hasEnded = plan.endDate <= Date()
+            statusLabel.text = hasEnded ? "已到期" : "进行中"
+            statusLabel.textColor = hasEnded ? AppTheme.Colors.tertiaryLabel : AppTheme.Colors.success
         case .completed:
             statusLabel.text = "已完成"
             statusLabel.textColor = AppTheme.Colors.tertiaryLabel

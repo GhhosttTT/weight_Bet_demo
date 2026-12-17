@@ -22,7 +22,7 @@ class SettlementViewController: UIViewController {
     // MARK: - UI Elements
     private let titleLabel: UILabel = {
         let label = UILabel()
-        label.text = "结算时间到！"
+        label.text = "计划结算"
         label.font = .systemFont(ofSize: 24, weight: .bold)
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -31,7 +31,7 @@ class SettlementViewController: UIViewController {
 
     private let subtitleLabel: UILabel = {
         let label = UILabel()
-        label.text = "请确认您和对手的减重成果"
+        label.text = "正在查询结算状态…"
         label.font = .systemFont(ofSize: 16)
         label.textColor = AppTheme.Colors.secondaryLabel
         label.textAlignment = .center
@@ -50,6 +50,7 @@ class SettlementViewController: UIViewController {
 
     private let myAchievementSegment: UISegmentedControl = {
         let segment = UISegmentedControl(items: ["未达成", "已达成"])
+        segment.accessibilityIdentifier = "settlement.choice.self"
         segment.selectedSegmentIndex = -1
         segment.translatesAutoresizingMaskIntoConstraints = false
         return segment
@@ -170,20 +171,31 @@ class SettlementViewController: UIViewController {
         submitButton.isEnabled = false
         submitButton.isHidden = true
         noteLabel.isHidden = true
+        disputeStatusLabel.isHidden = true
+        disputeButton.isHidden = true
+        shareAchievementButton.isHidden = true
+        navigationItem.rightBarButtonItem = nil
         setChoiceEnabled(false)
         SettlementService.shared.getSettlementSelectionStatus(planId: planId) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 switch result {
                 case .success(let status):
-                    self.navigationItem.rightBarButtonItem = nil
+                    let previousRound = self.latestStatus?.currentRound
+                    if previousRound != status.currentRound {
+                        self.myAchievementSegment.selectedSegmentIndex = UISegmentedControl.noSegment
+                        self.opponentAchievementSegment.selectedSegmentIndex = UISegmentedControl.noSegment
+                    }
+                    self.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                        title: "刷新状态", style: .plain, target: self, action: #selector(self.retrySettlementStatus)
+                    )
                     self.latestStatus = status
                     self.updateDisputeUI(status)
                     self.shareAchievementButton.isHidden = !(status.settlementCompleted && status.currentUserAchieved == true)
-                    if status.settlementCompleted {
+                    if status.inArbitration {
+                        self.subtitleLabel.text = "双方多轮结果不一致，已按系统仲裁处理。"
+                    } else if status.settlementCompleted {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 结算已完成"
-                    } else if status.inArbitration {
-                        self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 双方结果多轮不一致，已进入仲裁"
                     } else if status.matched {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 双方选择已匹配，等待系统结算"
                     } else if status.creatorSubmitted && status.participantSubmitted {
@@ -191,11 +203,13 @@ class SettlementViewController: UIViewController {
                     } else if status.currentUserSubmitted {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 已提交，等待对方确认"
                     } else {
-                        self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 请确认双方成果"
+                        self.subtitleLabel.text = status.currentRound > 1
+                            ? "第 \(status.currentRound) 轮 · 请重新选择双方成果"
+                            : "第 \(status.currentRound) 轮 · 请确认双方成果"
                         self.setChoiceEnabled(true)
                         self.submitButton.isHidden = false
                         self.noteLabel.isHidden = false
-                        self.submitButton.isEnabled = true
+                        self.segmentChanged()
                     }
                 case .failure:
                     self.subtitleLabel.text = self.submissionReceipt
@@ -268,6 +282,7 @@ class SettlementViewController: UIViewController {
             APIService.shared.submitDispute(settlementId: settlementId, reason: reason) { [weak self] result in
                 DispatchQueue.main.async {
                     guard let self = self else { return }
+                    self.disputeButton.setTitle(nil, for: .disabled)
                     switch result {
                     case .success:
                         self.loadSettlementStatus()
@@ -376,10 +391,14 @@ class SettlementViewController: UIViewController {
 
     // MARK: - Actions
     @objc private func segmentChanged() {
-        myAchievement = myAchievementSegment.selectedSegmentIndex == 1
-        opponentAchievement = opponentAchievementSegment.selectedSegmentIndex == 1
+        let myIndex = myAchievementSegment.selectedSegmentIndex
+        let opponentIndex = opponentAchievementSegment.selectedSegmentIndex
+        myAchievement = myIndex == UISegmentedControl.noSegment ? nil : myIndex == 1
+        opponentAchievement = opponentIndex == UISegmentedControl.noSegment ? nil : opponentIndex == 1
 
-        submitButton.isEnabled = myAchievement != nil && opponentAchievement != nil
+        let ready = !submitButton.isHidden && myAchievement != nil && opponentAchievement != nil
+        submitButton.isEnabled = ready
+        submitButton.alpha = ready ? 1 : 0.45
     }
 
     @objc private func shareAchievementTapped() {
@@ -388,10 +407,13 @@ class SettlementViewController: UIViewController {
     }
 
     @objc private func submitSettlement() {
-        guard let myAchievement = myAchievement,
+        guard submitButton.isEnabled, !submitButton.isHidden,
+              let myAchievement = myAchievement,
               let opponentAchievement = opponentAchievement else { return }
 
         submitButton.isEnabled = false
+        setChoiceEnabled(false)
+        navigationItem.rightBarButtonItem = nil
         submitButton.setTitle("提交中...", for: .disabled)
 
         SettlementService.shared.submitSettlementClaim(
@@ -401,7 +423,7 @@ class SettlementViewController: UIViewController {
         ) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                self.submitButton.setTitle("提交结算", for: .normal)
+                self.submitButton.setTitle(nil, for: .disabled)
                 switch result {
                 case .success:
                     self.submissionReceipt = "选择已保存，暂时无法确认结算状态。请稍后重查，不用再提交。"

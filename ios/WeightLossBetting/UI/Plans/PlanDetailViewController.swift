@@ -38,6 +38,8 @@ class PlanDetailViewController: UIViewController {
     private var checkInHistoryButton: UIButton! // 查看打卡历史（进行中阶段）
     private var commentsButton: UIButton!   // 查看评论（进行中阶段）
     private var inviteButton: UIButton!     // 邀请好友（创建者待接受阶段）
+    private var settlementButton: UIButton!
+    private var settlementButtonHeight: NSLayoutConstraint!
     private var achievementActions: UIStackView!
     private var achievementActionsHeight: NSLayoutConstraint!
     private var giveUpButton: UIButton!      // 放弃计划（进行中阶段）
@@ -141,6 +143,12 @@ class PlanDetailViewController: UIViewController {
         inviteButton.addTarget(self, action: #selector(inviteTapped), for: .touchUpInside)
         inviteButton.translatesAutoresizingMaskIntoConstraints = false
         actionButtonsView.addSubview(inviteButton)
+
+        settlementButton = makeSecondaryActionButton(title: "查看结算", action: #selector(settlementTapped))
+        settlementButton.accessibilityIdentifier = "plan.settlement.open"
+        settlementButton.isHidden = true
+        settlementButtonHeight = settlementButton.heightAnchor.constraint(equalToConstant: 0)
+        contentView.addSubview(settlementButton)
 
         let shareResult = makeSecondaryActionButton(title: "分享成果", action: #selector(shareTapped))
         shareResult.accessibilityIdentifier = "plan.achievement.share"
@@ -372,7 +380,11 @@ class PlanDetailViewController: UIViewController {
             descriptionLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             
             // 表单区域在描述之后，按钮之前
-            achievementActions.topAnchor.constraint(equalTo: descriptionLabel.bottomAnchor, constant: 12),
+            settlementButton.topAnchor.constraint(equalTo: descriptionLabel.bottomAnchor, constant: 12),
+            settlementButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            settlementButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
+            settlementButtonHeight,
+            achievementActions.topAnchor.constraint(equalTo: settlementButton.bottomAnchor, constant: 4),
             achievementActions.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             achievementActions.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             achievementActionsHeight,
@@ -577,6 +589,12 @@ class PlanDetailViewController: UIViewController {
         let isParticipant = plan.participantId == currentUserId
         let currentUserAchieved = (isCreator && plan.creatorAchieved == true) ||
             (isParticipant && plan.participantAchieved == true)
+        let isMember = isCreator || isParticipant
+        let hasEnded = plan.endDate <= Date()
+        let showsSettlement = isMember && (plan.status == .completed ||
+            (plan.status == .active && plan.participantId != nil && hasEnded))
+        settlementButton.isHidden = !showsSettlement
+        settlementButtonHeight.constant = showsSettlement ? 44 : 0
         let canShareAchievement = (isCreator || isParticipant) && plan.status == .completed && currentUserAchieved
         achievementActions.isHidden = !canShareAchievement
         achievementActionsHeight.constant = canShareAchievement ? 96 : 0
@@ -615,9 +633,15 @@ class PlanDetailViewController: UIViewController {
             
         case .active:
             // 进行中阶段
-            statusLabel.text = "进行中"
-            statusLabel.textColor = AppTheme.Colors.success
-            showCheckInGiveUpButtons()
+            if hasEnded {
+                statusLabel.text = "计划已到期"
+                statusLabel.textColor = AppTheme.Colors.tertiaryLabel
+                hideAllButtons()
+            } else {
+                statusLabel.text = "进行中"
+                statusLabel.textColor = AppTheme.Colors.success
+                showCheckInGiveUpButtons()
+            }
             
         case .completed:
             statusLabel.text = "已完成"
@@ -973,8 +997,20 @@ class PlanDetailViewController: UIViewController {
         present(alert, animated: true)
     }
     
+    @objc private func settlementTapped() {
+        guard let plan = viewModel.plan, !settlementButton.isHidden else { return }
+        let controller = SettlementViewController(
+            planId: plan.id, opponentName: "对手", planTitle: "结算详情"
+        )
+        navigationController?.pushViewController(controller, animated: true)
+    }
+
     @objc private func checkInTapped() {
-        guard let plan = viewModel.plan else { return }
+        guard let plan = viewModel.plan, plan.status == .active else { return }
+        guard plan.endDate > Date() else {
+            displayPlanDetail(plan)
+            return
+        }
         let checkInVC = CheckInViewController(plan: plan)
         navigationController?.pushViewController(checkInVC, animated: true)
     }
@@ -1006,6 +1042,10 @@ class PlanDetailViewController: UIViewController {
     
     @objc private func giveUpTapped() {
         guard let plan = viewModel.plan else { return }
+        if plan.status == .active && plan.endDate <= Date() {
+            displayPlanDetail(plan)
+            return
+        }
         
         let alert = UIAlertController(title: "确认放弃计划？", message: "", preferredStyle: .alert)
         

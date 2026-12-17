@@ -5,6 +5,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.User
+import com.weightloss.betting.data.remote.NetworkException
 import com.weightloss.betting.data.remote.NetworkResult
 import com.weightloss.betting.data.repository.UserRepository
 import com.weightloss.betting.data.repository.AuthRepository
@@ -22,7 +23,7 @@ sealed class AccountDeletionState {
     object Idle : AccountDeletionState()
     object Loading : AccountDeletionState()
     object Success : AccountDeletionState()
-    data class Error(val message: String) : AccountDeletionState()
+    data class Error(val message: String, val uncertain: Boolean) : AccountDeletionState()
 }
 
 @HiltViewModel
@@ -57,15 +58,31 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun deleteAccount(userId: String) {
+        if (_accountDeletionState.value == AccountDeletionState.Loading) return
+        _accountDeletionState.value = AccountDeletionState.Loading
         viewModelScope.launch {
-            _accountDeletionState.value = AccountDeletionState.Loading
             when (val result = userRepository.deleteUserAccount(userId)) {
                 is NetworkResult.Success -> _accountDeletionState.value = AccountDeletionState.Success
-                is NetworkResult.Error -> _accountDeletionState.value = AccountDeletionState.Error(
-                    result.exception.message ?: "账户删除失败"
-                )
+                is NetworkResult.Error -> {
+                    val error = result.exception
+                    val uncertain = error is NetworkException.TimeoutError ||
+                        error is NetworkException.NetworkError ||
+                        (error is NetworkException.ServerError && error.code >= 500)
+                    val message = if (uncertain) {
+                        "暂时无法确认账户是否已删除，请先退出并尝试重新登录，不要立即重复提交。"
+                    } else {
+                        error.message ?: "账户删除失败"
+                    }
+                    _accountDeletionState.value = AccountDeletionState.Error(message, uncertain)
+                }
                 is NetworkResult.Loading -> Unit
             }
+        }
+    }
+
+    fun acknowledgeDeletionError() {
+        if (_accountDeletionState.value is AccountDeletionState.Error) {
+            _accountDeletionState.value = AccountDeletionState.Idle
         }
     }
 

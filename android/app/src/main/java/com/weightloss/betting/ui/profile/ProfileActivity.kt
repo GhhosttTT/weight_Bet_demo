@@ -47,7 +47,6 @@ class ProfileActivity : BaseActivity() {
     
     private fun setupObservers() {
         viewModel.profileState.observe(this) { state ->
-            android.util.Log.d("ProfileActivity", "Profile state changed: $state")
             when (state) {
                 is ProfileState.Loading -> {
                     binding.progressBar.visibility = View.VISIBLE
@@ -70,14 +69,19 @@ class ProfileActivity : BaseActivity() {
                 is AccountDeletionState.Loading -> binding.btnDeleteAccount.isEnabled = false
                 is AccountDeletionState.Success -> {
                     lifecycleScope.launch {
-                        viewModel.logout()
+                        tokenManager.clearTokens()
                         Toast.makeText(this@ProfileActivity, "账户已删除", Toast.LENGTH_SHORT).show()
                         goToLogin()
                     }
                 }
                 is AccountDeletionState.Error -> {
                     binding.btnDeleteAccount.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle(if (state.uncertain) "未能确认账户删除" else "账户未删除")
+                        .setMessage(state.message)
+                        .setPositiveButton("知道了", null)
+                        .setOnDismissListener { viewModel.acknowledgeDeletionError() }
+                        .show()
                 }
                 is AccountDeletionState.Idle -> Unit
             }
@@ -105,7 +109,7 @@ class ProfileActivity : BaseActivity() {
     private fun confirmDeleteAccount() {
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("删除账户")
-            .setMessage("账户删除后将清理个人资料和本地照片，且无法恢复。进行中的计划或冻结资金需要先处理。确定继续吗？")
+            .setMessage("账户注销后无法恢复，登录凭据将失效。照片和备注不再显示在打卡记录中，必要的历史业务记录会保留。请先处理未结束的计划和余额。确定继续吗？")
             .setNegativeButton("取消", null)
             .setPositiveButton("删除") { _, _ ->
                 userId?.let { viewModel.deleteAccount(it) }

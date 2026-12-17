@@ -143,7 +143,7 @@ class PlanDetailActivity : BaseActivity() {
                     }
                     binding.btnRetryPlanDetail.visibility = if (state.canRetry) View.VISIBLE else View.GONE
                     binding.btnRetryPlanDetail.text = if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance ||
-                        viewModel.isCheckingCancellation()
+                        viewModel.isCheckingCreatorReview()
                     ) {
                         "查询最新状态"
                     } else {
@@ -224,26 +224,6 @@ class PlanDetailActivity : BaseActivity() {
             }
         }
         
-        viewModel.confirmPlanState.observe(this) { state ->
-            when (state) {
-                is ConfirmPlanState.Idle -> {
-                    // Do nothing
-                }
-                is ConfirmPlanState.Loading -> {
-                    binding.btnConfirmPlan.isEnabled = false
-                    binding.btnRejectParticipant.isEnabled = false
-                }
-                is ConfirmPlanState.Success -> {
-                    Toast.makeText(this, "计划已生效", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-                is ConfirmPlanState.Error -> {
-                    binding.btnConfirmPlan.isEnabled = true
-                    binding.btnRejectParticipant.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
         viewModel.sharePlanState.observe(this) { state ->
             when (state) {
                 SharePlanState.Idle -> binding.btnSharePlan.isEnabled = true
@@ -423,8 +403,8 @@ class PlanDetailActivity : BaseActivity() {
         binding.btnBackFromPlanError.setOnClickListener { finish() }
         binding.btnRetryPlanDetail.setOnClickListener {
             planId?.let {
-                if (viewModel.isCheckingCancellation()) {
-                    viewModel.verifyCancellation(it)
+                if (viewModel.isCheckingCreatorReview()) {
+                    viewModel.verifyCreatorReview(it)
                 } else if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance) {
                     viewModel.verifyAcceptance(it)
                 } else {

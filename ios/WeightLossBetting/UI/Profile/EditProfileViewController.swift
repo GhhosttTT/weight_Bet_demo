@@ -260,14 +260,30 @@ class EditProfileViewController: UIViewController {
     // MARK: - Actions
     
     @objc private func saveButtonTapped() {
-        guard let nickname = nicknameTextField.text, !nickname.isEmpty,
-              let ageText = ageTextField.text, let age = Int(ageText),
-              let heightText = heightTextField.text, let height = Double(heightText),
-              let weightText = currentWeightTextField.text, let weight = Double(weightText) else {
-            showAlert(message: "请填写所有必填字段")
+        guard let nickname = nicknameTextField.text, !nickname.isEmpty else {
+            showAlert(message: "请输入昵称。")
             return
         }
-        
+        guard let age = Int(ageTextField.text ?? "") else {
+            showAlert(message: "年龄请输入 13–120 岁之间的整数。")
+            return
+        }
+        guard let height = Double(heightTextField.text ?? "") else {
+            showAlert(message: "身高请输入 100–250 cm 之间的数字。")
+            return
+        }
+        guard let weight = Double(currentWeightTextField.text ?? "") else {
+            showAlert(message: "当前体重请输入 30–300 kg 之间的数字。")
+            return
+        }
+
+        let targetText = targetWeightTextField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let targetWeight = Double(targetText)
+        guard targetText.isEmpty || targetWeight != nil else {
+            showAlert(message: "目标体重请输入 30–300 kg 之间的数字，或留空。")
+            return
+        }
+
         let gender: Gender
         switch genderSegmentedControl.selectedSegmentIndex {
         case 0:
@@ -277,8 +293,6 @@ class EditProfileViewController: UIViewController {
         default:
             gender = .male  // Default to male if index is out of range
         }
-        
-        let targetWeight = Double(targetWeightTextField.text ?? "")
         
         activityIndicator.startAnimating()
         saveButton.isEnabled = false

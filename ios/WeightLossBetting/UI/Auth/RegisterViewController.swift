@@ -226,14 +226,23 @@ class RegisterViewController: UIViewController {
     // MARK: - Actions
     
     @objc private func registerButtonTapped() {
-        guard let email = emailTextField.text, !email.isEmpty,
-              let nickname = nicknameTextField.text, !nickname.isEmpty,
-              let password = passwordTextField.text, !password.isEmpty,
-              let confirmPassword = confirmPasswordTextField.text, !confirmPassword.isEmpty else {
-            showAlert(message: "请填写所有字段")
+        guard let email = emailTextField.text, !email.isEmpty else {
+            showAlert(message: "请输入邮箱。")
             return
         }
-        
+        guard let nickname = nicknameTextField.text, !nickname.isEmpty else {
+            showAlert(message: "请输入昵称。")
+            return
+        }
+        guard let password = passwordTextField.text, !password.isEmpty else {
+            showAlert(message: "请输入密码，至少 8 个字符。")
+            return
+        }
+        guard let confirmPassword = confirmPasswordTextField.text, !confirmPassword.isEmpty else {
+            showAlert(message: "请再次输入密码。")
+            return
+        }
+
         guard password == confirmPassword else {
             showAlert(message: "两次输入的密码不一致")
             return

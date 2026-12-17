@@ -32,13 +32,13 @@ class EditProfileViewModel {
         }
         
         guard currentWeight.isFinite && currentWeight >= 30 && currentWeight <= 300 else {
-            completion(.failure(ValidationError.invalidWeight))
+            completion(.failure(ValidationError.custom("当前体重应在 30–300 kg 之间。")))
             return
         }
         
         if let targetWeight = targetWeight {
             guard targetWeight.isFinite && targetWeight >= 30 && targetWeight <= 300 else {
-                completion(.failure(ValidationError.invalidWeight))
+                completion(.failure(ValidationError.custom("目标体重应在 30–300 kg 之间。")))
                 return
             }
         }

@@ -603,9 +603,15 @@ class APIService {
                 if let status = response.response?.statusCode, [400, 409].contains(status),
                    let data = response.data,
                    let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                   (payload["detail"] as? String ?? payload["message"] as? String) == "今日已打卡" {
-                    completion(.failure(CheckInWriteError.alreadyRecorded))
-                    return
+                   let detail = payload["detail"] as? String ?? payload["message"] as? String {
+                    if detail == "今日已打卡" {
+                        completion(.failure(CheckInWriteError.alreadyRecorded))
+                        return
+                    }
+                    if status == 409 && detail == "计划已到期，不能补写打卡，请查看计划结算。" {
+                        completion(.failure(CheckInWriteError.planEnded))
+                        return
+                    }
                 }
                 self.handleDirectResponse(response, completion: completion)
             }

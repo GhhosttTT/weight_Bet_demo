@@ -60,6 +60,12 @@ struct ErrorResponse: Codable {
 
 enum CheckInWriteError: LocalizedError {
     case alreadyRecorded
+    case planEnded
 
-    var errorDescription: String? { "今天已经打卡，可在打卡历史查看记录。" }
+    var errorDescription: String? {
+        switch self {
+        case .alreadyRecorded: return "今天已经打卡，可在打卡历史查看记录。"
+        case .planEnded: return "计划已到期，不能补写打卡。"
+        }
+    }
 }

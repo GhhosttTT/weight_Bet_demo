@@ -6,6 +6,7 @@ enum CheckInState {
     case success(CheckIn)
     case savedWithPhotoError(String)
     case needsHistoryCheck(String)
+    case planEnded
     case existingRecord(hasUnsubmittedPhoto: Bool)
     case error(String)
 }
@@ -245,7 +246,9 @@ class CheckInViewModel {
                     }
                     self.refreshRecommendation()
                 case .failure(let error):
-                    if self.requiresHistoryCheck(error) {
+                    if case .planEnded? = error as? CheckInWriteError {
+                        self.checkInState = .planEnded
+                    } else if self.requiresHistoryCheck(error) {
                         self.unresolvedAttempt = attempt
                         self.checkInState = .needsHistoryCheck("暂未确认打卡是否已保存，请先核对打卡记录，不要重复提交。")
                     } else {
@@ -298,7 +301,7 @@ class CheckInViewModel {
     }
 
     private func requiresHistoryCheck(_ error: Error) -> Bool {
-        if error is CheckInWriteError { return true }
+        if case .alreadyRecorded? = error as? CheckInWriteError { return true }
         switch error as? NetworkError {
         case .timeoutError?, .networkError?, .unknownError?, .serverError(500...599, _)?:
             return true

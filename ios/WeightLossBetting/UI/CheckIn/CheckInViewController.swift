@@ -252,6 +252,7 @@ class CheckInViewController: UIViewController {
     
     private var retryPhotoOnly = false
     private var historyCheckOnly = false
+    private var canOnlyReturnToPlan = false
 
     private func setupBindings() {
         viewModel.onPhotoUploadStateChanged = { [weak self] state in
@@ -316,6 +317,9 @@ class CheckInViewController: UIViewController {
                 self.noteTextView.isEditable = false
                 self.selectPhotoButton.isEnabled = false
                 self.showAlert(title: "暂未确认保存结果", message: message)
+
+            case .planEnded:
+                self?.showEndedPlan()
 
             case .existingRecord(let hasUnsubmittedPhoto):
                 guard let self else { return }
@@ -382,12 +386,20 @@ class CheckInViewController: UIViewController {
 
     @objc private func submitTapped() {
         view.endEditing(true)
+        if canOnlyReturnToPlan {
+            returnToAffectedPlan()
+            return
+        }
         if historyCheckOnly {
             viewModel.recheckSubmittedHistory()
             return
         }
         if retryPhotoOnly {
             viewModel.retrySavedPhoto()
+            return
+        }
+        guard plan.endDate > Date() else {
+            showEndedPlan()
             return
         }
         guard let weightText = weightTextField.text, !weightText.isEmpty else {
@@ -404,6 +416,41 @@ class CheckInViewController: UIViewController {
         
         updateContext()
         viewModel.createCheckIn(planId: plan.id, weight: weight, note: note)
+    }
+
+    private func showEndedPlan() {
+        guard !canOnlyReturnToPlan else { return }
+        view.endEditing(true)
+        canOnlyReturnToPlan = true
+        loadingIndicator.stopAnimating()
+        weightTextField.isEnabled = false
+        noteTextView.isEditable = false
+        selectPhotoButton.isEnabled = false
+        submitButton.setTitle("返回计划", for: .normal)
+        submitButton.isEnabled = true
+        let alert = UIAlertController(
+            title: "计划已到期",
+            message: "这次没有新增打卡。你可以返回计划查看结算状态。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "留在此页", style: .cancel))
+        alert.addAction(UIAlertAction(title: "返回计划", style: .default) { [weak self] _ in
+            self?.returnToAffectedPlan()
+        })
+        present(alert, animated: true)
+    }
+
+    private func returnToAffectedPlan() {
+        guard let navigationController else { dismiss(animated: true); return }
+        if let previous = navigationController.viewControllers.dropLast().last as? PlanDetailViewController,
+           previous.planId == plan.id {
+            navigationController.popViewController(animated: true)
+        } else {
+            let detail = PlanDetailViewController(planId: plan.id)
+            navigationController.setViewControllers(
+                Array(navigationController.viewControllers.dropLast()) + [detail], animated: true
+            )
+        }
     }
 
     @objc private func dismissKeyboard() {

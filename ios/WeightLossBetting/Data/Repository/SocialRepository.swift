@@ -40,25 +40,14 @@ class SocialRepository {
     
     // MARK: - Comments
     
-    func getComments(planId: String, page: Int = 1, pageSize: Int = 20, completion: @escaping (Result<[Comment], Error>) -> Void) {
-        apiService.request(
-            endpoint: "/betting-plans/\(planId)/comments",
-            method: .get,
-            parameters: ["page": page, "page_size": pageSize],
-            completion: completion
-        )
+    func getComments(planId: String, completion: @escaping (Result<[Comment], Error>) -> Void) {
+        apiService.getComments(planId: planId, completion: completion)
     }
-    
+
     func postComment(planId: String, content: String, completion: @escaping (Result<Comment, Error>) -> Void) {
-        let parameters: [String: Any] = ["content": content]
-        apiService.request(
-            endpoint: "/betting-plans/\(planId)/comments",
-            method: .post,
-            parameters: parameters,
-            completion: completion
-        )
+        apiService.postComment(planId: planId, content: content, completion: completion)
     }
-    
+
     // MARK: - Encouragement
     
     func sendEncouragement(userId: String, completion: @escaping (Result<EncouragementResponse, Error>) -> Void) {

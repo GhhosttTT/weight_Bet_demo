@@ -66,7 +66,7 @@ class ProgressViewController: UIViewController {
         return stackView
     }()
     
-    private let checkInCountCard = StatCard(title: "打卡次数")
+    private let checkInCountCard = StatCard(title: "已通过打卡")
     private let daysRemainingCard = StatCard(title: "剩余天数")
     
     private let chartContainerView: UIView = {

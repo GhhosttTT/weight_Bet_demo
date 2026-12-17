@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_, func
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
-from datetime import datetime, date
+from datetime import datetime, date, timedelta, timezone
 from typing import List, Optional
 from app.models.audit_log import AuditLog
 from app.models.check_in import CheckIn, ReviewStatus
@@ -18,6 +18,7 @@ from app.schemas.check_in import (
     ProgressStats
 )
 from app.logger import get_logger
+from app.utils.plan_time import plan_has_ended
 
 logger = get_logger()
 
@@ -46,7 +47,7 @@ class CheckInService:
             HTTPException: 验证失败或创建失败
         """
         # 验证计划存在且用户是参与者
-        plan = db.query(BettingPlan).filter(BettingPlan.id == request.plan_id).first()
+        plan = db.query(BettingPlan).filter(BettingPlan.id == request.plan_id).with_for_update().first()
         if not plan:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -77,6 +78,17 @@ class CheckInService:
         duplicate = CheckInService._same_day_check_in(db, user_id, request)
         if duplicate:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="今日已打卡")
+
+        # The settlement preview is available immediately at the stored cutoff.
+        # A delayed write must not change its inputs after that cutoff.
+        now = datetime.now(timezone.utc)
+        if plan_has_ended(plan.end_date, now):
+            raise HTTPException(status_code=409, detail="计划已到期，不能补写打卡，请查看计划结算。")
+
+        # The public API takes a civil date without a timezone. UTC+14 is the
+        # latest possible current date, so never reject an actual local today.
+        if request.check_in_date > (now + timedelta(hours=14)).date():
+            raise HTTPException(status_code=422, detail="打卡日期不能是未来日期。")
 
         # 验证体重变化合理性
         review_status = ReviewStatus.APPROVED
@@ -184,6 +196,14 @@ class CheckInService:
         return CheckInResponse.model_validate(check_in)
     
     @staticmethod
+    def require_review_not_settled(plan: BettingPlan) -> None:
+        if plan.status == PlanStatus.COMPLETED:
+            raise HTTPException(
+                status_code=409,
+                detail="计划已完成结算，不能再审核打卡；如有异议，请查看结算争议。",
+            )
+
+    @staticmethod
     def review_check_in(
         db: Session,
         check_in_id: str,
@@ -213,7 +233,9 @@ class CheckInService:
             )
         
         # 获取计划信息
-        plan = db.query(BettingPlan).filter(BettingPlan.id == check_in.plan_id).first()
+        plan = db.query(BettingPlan).filter(
+            BettingPlan.id == check_in.plan_id
+        ).with_for_update().first()
         if not plan:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -241,6 +263,8 @@ class CheckInService:
                 detail="打卡记录与计划不匹配"
             )
         
+        CheckInService.require_review_not_settled(plan)
+
         if request.review_status not in (ReviewStatus.APPROVED, ReviewStatus.REJECTED):
             raise HTTPException(status_code=422, detail="审核结果必须为通过或驳回")
 

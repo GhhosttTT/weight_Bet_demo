@@ -1,6 +1,7 @@
 """
 计划状态管理服务
 """
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime
@@ -8,6 +9,7 @@ from typing import Optional, List
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.invitation import Invitation, InvitationStatus
 from app.logger import get_logger
+from app.utils.plan_time import plan_has_ended
 
 logger = get_logger()
 
@@ -277,6 +279,11 @@ class PlanStatusManager:
                 f"计划状态 {plan.status.value} 不允许放弃"
             )
         
+        # Expired ACTIVE plans remain active only for settlement. Do not let an
+        # offline/stale client choose the abandonment path instead of settlement.
+        if plan.status == PlanStatus.ACTIVE and plan_has_ended(plan.end_date, datetime.utcnow()):
+            raise HTTPException(status_code=409, detail="计划已到期，不能放弃，请查看计划结算。")
+
         # 根据计划状态调用相应的放弃逻辑
         if plan.status in (PlanStatus.PENDING, PlanStatus.WAITING_DOUBLE_CHECK):
             return PlanStatusManager._abandon_pending_plan(db, plan, user_id)

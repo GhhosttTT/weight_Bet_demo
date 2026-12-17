@@ -22,6 +22,7 @@ from app.models.growth_event import GrowthEvent
 from app.schemas.admin import AdminCheckInReview, AdminDisputeUpdate, AdminUserRow
 from app.services.stripe_payout_service import StripePayoutService
 from app.services.notification_service import NotificationService
+from app.services.check_in_service import CheckInService
 from app.logger import get_logger
 
 router = APIRouter()
@@ -36,8 +37,11 @@ def dashboard(_: User = Depends(get_current_admin), db: Session = Depends(get_db
         "active_plans": db.query(func.count(BettingPlan.id)).filter(
             BettingPlan.status == PlanStatus.ACTIVE
         ).scalar() or 0,
-        "pending_check_ins": db.query(func.count(CheckIn.id)).filter(
-            CheckIn.review_status == ReviewStatus.PENDING
+        "pending_check_ins": db.query(func.count(CheckIn.id)).join(
+            BettingPlan, CheckIn.plan_id == BettingPlan.id
+        ).filter(
+            CheckIn.review_status == ReviewStatus.PENDING,
+            BettingPlan.status != PlanStatus.COMPLETED,
         ).scalar() or 0,
         "pending_disputes": db.query(func.count(Dispute.id)).filter(
             Dispute.status.in_([DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW])
@@ -475,8 +479,9 @@ def list_pending_check_ins(
     _: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    records = db.query(CheckIn).filter(
-        CheckIn.review_status == ReviewStatus.PENDING
+    records = db.query(CheckIn).join(BettingPlan, CheckIn.plan_id == BettingPlan.id).filter(
+        CheckIn.review_status == ReviewStatus.PENDING,
+        BettingPlan.status != PlanStatus.COMPLETED,
     ).order_by(CheckIn.check_in_date.asc()).offset(offset).limit(limit).all()
     return [
         {
@@ -502,6 +507,14 @@ def review_check_in(
 ):
     if request.review_status not in (ReviewStatus.APPROVED, ReviewStatus.REJECTED):
         raise HTTPException(status_code=422, detail="审核结果必须为通过或驳回")
+    plan = db.query(BettingPlan).join(CheckIn, CheckIn.plan_id == BettingPlan.id).filter(
+        CheckIn.id == check_in_id
+    ).with_for_update(of=BettingPlan).first()
+    if not plan:
+        raise HTTPException(status_code=404, detail="打卡记录不存在")
+    # Serialize against the same plan row as settlement before deciding whether
+    # this review can still change a recorded result.
+    CheckInService.require_review_not_settled(plan)
     updated = db.query(CheckIn).filter(
         CheckIn.id == check_in_id, CheckIn.review_status == ReviewStatus.PENDING,
     ).update({

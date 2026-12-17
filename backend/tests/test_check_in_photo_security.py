@@ -93,3 +93,17 @@ def test_rejected_upload_does_not_leave_new_photo(photo_context, tmp_path, monke
     )
     assert response.status_code == 404
     assert sorted(path.name for path in tmp_path.iterdir()) == ["photo.jpg"]
+
+
+def test_check_in_rejects_a_different_expected_account(photo_context):
+    result = photo_context.post(
+        "/api/check-ins",
+        headers=headers("photo-owner"),
+        json={
+            "plan_id": "photo-plan",
+            "user_id": "photo-participant",
+            "weight": 79,
+            "check_in_date": datetime.utcnow().date().isoformat(),
+        },
+    )
+    assert result.status_code == 403

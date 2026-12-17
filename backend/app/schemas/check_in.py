@@ -10,6 +10,7 @@ from app.models.check_in import ReviewStatus
 class CreateCheckInRequest(BaseModel):
     """创建打卡记录请求"""
     plan_id: str = Field(..., description="计划 ID")
+    user_id: Optional[str] = Field(None, description="客户端预期的登录用户 ID")
     weight: float = Field(..., ge=30.0, le=300.0, description="体重 (kg)")
     check_in_date: date = Field(..., description="打卡日期")
     photo_url: Optional[str] = Field(None, max_length=500, description="体重秤照片 URL")

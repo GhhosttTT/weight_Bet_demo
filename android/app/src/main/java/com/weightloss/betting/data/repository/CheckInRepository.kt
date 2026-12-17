@@ -7,7 +7,7 @@ import com.weightloss.betting.data.remote.ApiService
 import com.weightloss.betting.data.remote.NetworkResult
 import com.weightloss.betting.data.remote.NetworkException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.firstOrNull
+import com.weightloss.betting.data.remote.TokenManager
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -25,13 +25,12 @@ import javax.inject.Singleton
 class CheckInRepository @Inject constructor(
     private val apiService: ApiService,
     private val cacheManager: CacheManager,
-    private val offlineSyncService: OfflineSyncService
+    private val offlineSyncService: OfflineSyncService,
+    private val tokenManager: TokenManager
 ) : BaseRepository() {
     
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-    
     private fun formatToString(date: Date): String {
-        return dateFormat.format(date)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(date)
     }
     
     /**
@@ -69,7 +68,8 @@ class CheckInRepository @Inject constructor(
             planId = data.planId,
             weight = data.weight,
             checkInDate = formatToString(data.checkInDate),
-            note = data.note
+            note = data.note,
+            userId = data.userId.takeIf { it.isNotBlank() }
         )
         
         return when (val result = safeApiCall { apiService.createCheckIn(request) }) {
@@ -92,52 +92,19 @@ class CheckInRepository @Inject constructor(
         return safeApiCall { apiService.uploadCheckInPhoto(checkInId, part) }
     }
     
-    /**
-     * 获取打卡历史 (优先从缓存读取)
-     */
+    /** 历史记录必须以服务器当前授权及审核状态为准。 */
     suspend fun getCheckInHistory(
         planId: String,
         userId: String? = null,
         forceRefresh: Boolean = false
     ): NetworkResult<List<CheckIn>> {
-        // 如果不强制刷新,先尝试从缓存读取
-        if (!forceRefresh) {
-            val cachedCheckIns = if (userId != null) {
-                cacheManager.getCachedUserCheckIns(planId, userId).firstOrNull()
-            } else {
-                cacheManager.getCachedCheckIns(planId).firstOrNull()
-            }
-            
-            if (cachedCheckIns != null && cachedCheckIns.isNotEmpty()) {
-                return NetworkResult.Success(cachedCheckIns)
-            }
-        }
-        
-        // 从网络获取
-        val requestedUserId = userId ?: return NetworkResult.Error(
-            NetworkException.ValidationError("获取打卡历史需要用户 ID")
-        )
-        return when (val result = safeApiCall { apiService.getCheckInHistory(planId, requestedUserId) }) {
-            is NetworkResult.Success -> {
-                // 缓存打卡历史
-                cacheManager.cacheCheckIns(result.data)
-                result
-            }
-            else -> result
-        }
+        val viewer = tokenManager.getUserId()
+            ?: return NetworkResult.Error(NetworkException.UnauthorizedError("请重新登录"))
+        val result = safeApiCall { apiService.getCheckInHistory(planId, userId ?: viewer) }
+        return if (tokenManager.getUserId() == viewer) result
+        else NetworkResult.Error(NetworkException.UnauthorizedError("登录状态已变更，请重试"))
     }
-    
-    /**
-     * 观察缓存的打卡历史
-     */
-    fun observeCachedCheckIns(planId: String, userId: String? = null): Flow<List<CheckIn>> {
-        return if (userId != null) {
-            cacheManager.getCachedUserCheckIns(planId, userId)
-        } else {
-            cacheManager.getCachedCheckIns(planId)
-        }
-    }
-    
+
     /**
      * 获取进度统计
      */

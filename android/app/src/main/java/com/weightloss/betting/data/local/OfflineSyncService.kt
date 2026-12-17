@@ -8,6 +8,7 @@ import android.net.NetworkRequest
 import com.weightloss.betting.data.local.dao.OfflineCheckInDao
 import com.weightloss.betting.data.local.entity.OfflineCheckInEntity
 import com.weightloss.betting.data.model.CreateCheckInRequest
+import com.weightloss.betting.data.remote.TokenManager
 import com.weightloss.betting.data.remote.ApiService
 import com.weightloss.betting.data.remote.NetworkResult
 import com.weightloss.betting.data.repository.BaseRepository
@@ -16,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +37,8 @@ class OfflineSyncService @Inject constructor(
     @ApplicationContext private val context: Context,
     private val offlineCheckInDao: OfflineCheckInDao,
     private val apiService: ApiService,
-    private val cacheManager: CacheManager
+    private val cacheManager: CacheManager,
+    private val tokenManager: TokenManager
 ) : BaseRepository() {
     
     private val syncGate = CheckInSyncGate()
@@ -95,8 +99,9 @@ class OfflineSyncService @Inject constructor(
     /**
      * 观察待同步的打卡数量
      */
-    fun observePendingCount(): Flow<Int> {
-        return offlineCheckInDao.observePendingCount()
+    fun observePendingCount(): Flow<Int> = flow {
+        val userId = tokenManager.getUserId()
+        if (userId == null) emit(0) else emitAll(offlineCheckInDao.observePendingCount(userId))
     }
     
     /**
@@ -114,11 +119,16 @@ class OfflineSyncService @Inject constructor(
             )
         }
         
-        val pendingCheckIns = offlineCheckInDao.getPendingCheckIns()
+        val userId = tokenManager.getUserId()
+            ?: return SyncResult(false, 0, 0, "请重新登录")
+        val pendingCheckIns = offlineCheckInDao.getPendingCheckIns(userId)
         var syncedCount = 0
         var failedCount = 0
         
         for (offlineCheckIn in pendingCheckIns) {
+            if (tokenManager.getUserId() != userId) {
+                return SyncResult(false, syncedCount, failedCount, "登录状态已变更，请重试")
+            }
             // 更新同步状态为 syncing
             offlineCheckInDao.updateOfflineCheckIn(
                 offlineCheckIn.copy(
@@ -133,7 +143,8 @@ class OfflineSyncService @Inject constructor(
                 planId = offlineCheckIn.planId,
                 weight = offlineCheckIn.weight,
                 checkInDate = dateFormat.format(offlineCheckIn.checkInDate),
-                note = offlineCheckIn.note
+                note = offlineCheckIn.note,
+                userId = offlineCheckIn.userId
             )
             
             when (val result = safeApiCall { apiService.createCheckIn(request) }) {

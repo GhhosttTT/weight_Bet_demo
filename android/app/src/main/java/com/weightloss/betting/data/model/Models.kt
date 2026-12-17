@@ -217,7 +217,9 @@ data class CreateCheckInRequest(
     val weight: Double,
     @SerializedName("check_in_date")
     val checkInDate: String,
-    val note: String?
+    val note: String?,
+    @SerializedName("user_id")
+    val userId: String? = null
 )
 
 data class ProgressStats(

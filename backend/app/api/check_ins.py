@@ -65,6 +65,9 @@ def create_check_in(
     - **photo_url**: 体重秤照片 URL (可选)
     - **note**: 备注 (可选)
     """
+    if request.user_id is not None and request.user_id != current_user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="登录账号已变更，请重新提交")
+
     had_check_in = db.query(CheckIn.id).filter(CheckIn.user_id == current_user_id).first() is not None
     result = CheckInService.create_check_in(db, current_user_id, request)
     if not had_check_in:

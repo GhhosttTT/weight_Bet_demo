@@ -13,14 +13,14 @@ interface OfflineCheckInDao {
     /**
      * 获取所有待同步的打卡记录
      */
-    @Query("SELECT * FROM offline_check_ins WHERE syncStatus = 'pending' OR syncStatus = 'failed' ORDER BY createdAt ASC")
-    suspend fun getPendingCheckIns(): List<OfflineCheckInEntity>
+    @Query("SELECT * FROM offline_check_ins WHERE userId = :userId AND (syncStatus = 'pending' OR syncStatus = 'failed') ORDER BY createdAt ASC")
+    suspend fun getPendingCheckIns(userId: String): List<OfflineCheckInEntity>
     
     /**
      * 观察待同步的打卡记录数量
      */
-    @Query("SELECT COUNT(*) FROM offline_check_ins WHERE syncStatus = 'pending' OR syncStatus = 'failed'")
-    fun observePendingCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM offline_check_ins WHERE userId = :userId AND (syncStatus = 'pending' OR syncStatus = 'failed')")
+    fun observePendingCount(userId: String): Flow<Int>
     
     /**
      * 插入离线打卡记录

@@ -95,10 +95,8 @@ class CheckInService:
             # 每天体重变化超过 2kg 标记为待审核
             if days_diff > 0 and weight_change / days_diff > 2.0:
                 review_status = ReviewStatus.PENDING
-                logger.warning(
-                    f"Abnormal weight change detected: user={user_id}, "
-                    f"change={weight_change}kg in {days_diff} days"
-                )
+                logger.warning("Check-in marked for review after weight validation")
+
         
         # 创建打卡记录
         check_in_id = str(uuid.uuid4())

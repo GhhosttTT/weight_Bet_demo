@@ -51,9 +51,10 @@ object RepositoryModule {
     fun provideCheckInRepository(
         apiService: ApiService,
         cacheManager: CacheManager,
-        offlineSyncService: OfflineSyncService
+        offlineSyncService: OfflineSyncService,
+        tokenManager: TokenManager
     ): CheckInRepository {
-        return CheckInRepository(apiService, cacheManager, offlineSyncService)
+        return CheckInRepository(apiService, cacheManager, offlineSyncService, tokenManager)
     }
     
     @Provides

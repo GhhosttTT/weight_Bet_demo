@@ -12,4 +12,12 @@
         <item>男</item>
         <item>女</item>
     </string-array>
+    <string name="achievement_share_title">分享我的成果？</string>
+    <string name="achievement_share_explanation">任何拿到链接的人都能查看你选择公开的内容。你可以随时关闭链接。</string>
+    <string name="achievement_share_completion_only">仅展示完成状态（不公开减重数值）</string>
+    <string name="achievement_share_weight_loss">展示具体减重数值</string>
+    <string name="achievement_share_create_link">生成分享链接</string>
+    <string name="plan_reject_confirm_title">拒绝此计划？</string>
+    <string name="plan_reject_confirm_message">拒绝后，此计划不会生效，本次邀请无法恢复。</string>
+    <string name="plan_reject_confirm_action">确认拒绝</string>
 </resources>

@@ -222,7 +222,11 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
 
-    fun createResultShare(planId: String, displayMode: String = "metric") {
+    fun consumeResultShare() {
+        _sharePlanState.value = SharePlanState.Idle
+    }
+
+    fun createResultShare(planId: String, displayMode: String) {
         viewModelScope.launch {
             _sharePlanState.value = SharePlanState.Loading
             when (val result = bettingPlanRepository.createResultShare(planId, displayMode)) {

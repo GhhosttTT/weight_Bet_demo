@@ -7,7 +7,9 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.weightloss.betting.R
 import com.weightloss.betting.databinding.ActivityPlanDetailBinding
+import com.weightloss.betting.databinding.DialogAchievementShareBinding
 import com.weightloss.betting.ui.base.BaseActivity
 import com.weightloss.betting.ui.checkin.CheckInActivity
 import com.weightloss.betting.ui.checkin.ProgressActivity
@@ -187,9 +189,19 @@ class PlanDetailActivity : BaseActivity() {
         }
         viewModel.sharePlanState.observe(this) { state ->
             when (state) {
-                is SharePlanState.Success -> sharePlanLink(state.shareUrl)
-                is SharePlanState.Error -> Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
-                else -> Unit
+                SharePlanState.Idle -> binding.btnSharePlan.isEnabled = true
+                SharePlanState.Loading -> binding.btnSharePlan.isEnabled = false
+                is SharePlanState.Success -> {
+                    binding.btnSharePlan.isEnabled = true
+                    binding.btnRevokeAchievementShare.visibility = View.VISIBLE
+                    viewModel.consumeResultShare()
+                    sharePlanLink(state.shareUrl)
+                }
+                is SharePlanState.Error -> {
+                    binding.btnSharePlan.isEnabled = true
+                    viewModel.consumeResultShare()
+                    Toast.makeText(this, state.message, Toast.LENGTH_SHORT).show()
+                }
             }
         }
         viewModel.revokeAchievementShareState.observe(this) { state ->
@@ -400,9 +412,7 @@ class PlanDetailActivity : BaseActivity() {
         }
         
         binding.btnRejectParticipant.setOnClickListener {
-            planId?.let { id ->
-                viewModel.rejectPlan(id)
-            }
+            confirmRejection()
         }
         
         binding.btnAccept.setOnClickListener {
@@ -425,18 +435,10 @@ class PlanDetailActivity : BaseActivity() {
         }
         
         binding.btnReject.setOnClickListener {
-            viewModel.rejectPlan(planId!!)
+            confirmRejection()
         }
         binding.btnSharePlan.setOnClickListener {
-            val id = planId ?: return@setOnClickListener
-            AlertDialog.Builder(this)
-                .setTitle("分享我的成果？")
-                .setMessage("选择公开内容。任何拿到链接的人都能查看；你可以随时关闭链接。")
-                .setNegativeButton("取消", null)
-                .setItems(arrayOf("展示具体减重数值", "仅展示完成状态")) { _, which ->
-                    viewModel.createResultShare(id, if (which == 0) "metric" else "completion")
-                }
-                .show()
+            showAchievementShareDialog()
         }
         binding.btnRevokeAchievementShare.setOnClickListener {
             val id = planId ?: return@setOnClickListener
@@ -447,6 +449,34 @@ class PlanDetailActivity : BaseActivity() {
                 .setPositiveButton("关闭分享") { _, _ -> viewModel.revokeResultShare(id) }
                 .show()
         }
+    }
+
+    private fun confirmRejection() {
+        val id = planId ?: return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.plan_reject_confirm_title)
+            .setMessage(R.string.plan_reject_confirm_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.plan_reject_confirm_action) { _, _ -> viewModel.rejectPlan(id) }
+            .show()
+    }
+
+    private fun showAchievementShareDialog() {
+        val id = planId ?: return
+        val dialogBinding = DialogAchievementShareBinding.inflate(layoutInflater)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.achievement_share_title)
+            .setView(dialogBinding.root)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.achievement_share_create_link) { _, _ ->
+                val mode = when (dialogBinding.shareVisibility.checkedRadioButtonId) {
+                    R.id.shareWeightLoss -> "metric"
+                    R.id.shareCompletion -> "completion"
+                    else -> return@setPositiveButton
+                }
+                viewModel.createResultShare(id, mode)
+            }
+            .show()
     }
 
     private fun sharePlanLink(path: String) {

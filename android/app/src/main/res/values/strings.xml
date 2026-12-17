@@ -51,4 +51,6 @@
     <string name="leaderboard_unavailable">榜单暂未开放</string>
     <string name="plan_status_recheck">计划状态待确认</string>
     <string name="plan_refresh_status">查询最新状态</string>
+    <string name="check_in_not_saved_plan_ended">计划已到期，本次打卡未保存。请返回计划查看最新状态。</string>
+    <string name="check_in_return_plan_status">返回计划状态</string>
 </resources>

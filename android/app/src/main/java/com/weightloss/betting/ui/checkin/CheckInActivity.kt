@@ -9,12 +9,18 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.weightloss.betting.R
+import com.weightloss.betting.ui.plan.PlanDetailActivity
 import com.weightloss.betting.databinding.ActivityCheckInBinding
 import com.weightloss.betting.ui.base.BaseActivity
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class CheckInActivity : BaseActivity() {
+    companion object {
+        const val EXTRA_FROM_PLAN_DETAIL = "from_plan_detail"
+    }
+
     
     private lateinit var binding: ActivityCheckInBinding
     private val viewModel: CheckInViewModel by viewModels()
@@ -74,6 +80,7 @@ class CheckInActivity : BaseActivity() {
         viewModel.checkInState.observe(this) { state ->
             binding.tvCheckInError.visibility = View.GONE
             binding.btnVerifyHistory.visibility = View.GONE
+            binding.btnReturnPlanStatus.visibility = View.GONE
             when (state) {
                 is CheckInState.Idle -> {
                     binding.progressBar.visibility = View.GONE
@@ -91,6 +98,18 @@ class CheckInActivity : BaseActivity() {
                     } else "打卡成功"
                     Toast.makeText(this, message, if (queued) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
                     finish()
+                }
+                is CheckInState.PlanExpired -> {
+                    binding.progressBar.visibility = View.GONE
+                    binding.btnSubmit.isEnabled = false
+                    binding.btnSubmit.visibility = View.GONE
+                    binding.btnSelectPhoto.isEnabled = false
+                    binding.etWeight.isEnabled = false
+                    binding.etNote.isEnabled = false
+                    binding.tvCheckInError.setText(R.string.check_in_not_saved_plan_ended)
+                    binding.tvCheckInError.visibility = View.VISIBLE
+                    binding.btnReturnPlanStatus.visibility = View.VISIBLE
+                    binding.root.post { binding.root.smoothScrollTo(0, binding.root.getChildAt(0).bottom) }
                 }
                 is CheckInState.Error -> {
                     binding.progressBar.visibility = View.GONE
@@ -116,6 +135,13 @@ class CheckInActivity : BaseActivity() {
         }
         binding.btnSubmit.setOnClickListener {
             submitCheckIn()
+        }
+        binding.btnReturnPlanStatus.setOnClickListener {
+            val id = planId ?: return@setOnClickListener
+            if (!intent.getBooleanExtra(EXTRA_FROM_PLAN_DETAIL, false)) {
+                startActivity(Intent(this, PlanDetailActivity::class.java).putExtra("PLAN_ID", id))
+            }
+            finish()
         }
         binding.btnVerifyHistory.setOnClickListener {
             planId?.let { id ->

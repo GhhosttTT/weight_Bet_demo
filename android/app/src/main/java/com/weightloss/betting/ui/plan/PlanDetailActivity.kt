@@ -478,6 +478,7 @@ class PlanDetailActivity : BaseActivity() {
             planId?.let { id ->
                 val intent = Intent(this, CheckInActivity::class.java)
                 intent.putExtra("PLAN_ID", id)
+                intent.putExtra(CheckInActivity.EXTRA_FROM_PLAN_DETAIL, true)
                 startActivity(intent)
             }
         }

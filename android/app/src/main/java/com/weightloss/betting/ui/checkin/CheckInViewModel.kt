@@ -22,6 +22,7 @@ import javax.inject.Inject
 sealed class CheckInState {
     object Idle : CheckInState()
     object Loading : CheckInState()
+    object PlanExpired : CheckInState()
     data class Success(val checkIn: CheckIn) : CheckInState()
     data class Error(val message: String, val outcomeUnknown: Boolean = false) : CheckInState()
 }
@@ -55,7 +56,7 @@ class CheckInViewModel @Inject constructor(
         note: String?,
         photoPath: String? = null
     ) {
-        if (_checkInState.value == CheckInState.Loading) return
+        if (_checkInState.value in setOf(CheckInState.Loading, CheckInState.PlanExpired)) return
         val weightDouble = weight.toDoubleOrNull()
         if (weightDouble == null || !weightDouble.isFinite() || weightDouble < 30 || weightDouble > 300) {
             _checkInState.value = CheckInState.Error("体重必须在 30-300kg 之间")
@@ -84,13 +85,15 @@ class CheckInViewModel @Inject constructor(
                     finishCheckIn(result.data, photoPath)
                 }
                 is NetworkResult.Error -> {
-                    _checkInState.value = if (result.exception is NetworkException.TimeoutError) {
-                        CheckInState.Error(
+                    val error = result.exception
+                    _checkInState.value = when {
+                        error is NetworkException.ServerError && error.code == 409 &&
+                            error.message.orEmpty().startsWith("计划已到期") -> CheckInState.PlanExpired
+                        error is NetworkException.TimeoutError -> CheckInState.Error(
                             "提交超时，暂时无法确认是否已保存。请先查看打卡历史，再决定是否重试。",
                             outcomeUnknown = true
                         )
-                    } else {
-                        CheckInState.Error(result.exception.message ?: "打卡失败")
+                        else -> CheckInState.Error(error.message ?: "打卡失败")
                     }
                 }
                 is NetworkResult.Loading -> {}

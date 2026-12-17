@@ -31,6 +31,7 @@ ALLOWED_PHOTO_TYPES = {
     "image/png": ".png",
     "image/webp": ".webp",
 }
+PHOTO_TYPE_BY_EXTENSION = {extension: media_type for media_type, extension in ALLOWED_PHOTO_TYPES.items()}
 
 
 def _matches_image_signature(content: bytes, content_type: str) -> bool:
@@ -180,7 +181,7 @@ def get_photo_file(
     photo_path = (UPLOAD_ROOT / filename).resolve()
     if UPLOAD_ROOT.resolve() not in photo_path.parents or not photo_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
-    media_type = ALLOWED_PHOTO_TYPES.get(photo_path.suffix.lower(), "application/octet-stream")
+    media_type = PHOTO_TYPE_BY_EXTENSION.get(photo_path.suffix.lower(), "application/octet-stream")
     return FileResponse(
         photo_path,
         media_type=media_type,

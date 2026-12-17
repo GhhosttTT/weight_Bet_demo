@@ -1,3 +1,4 @@
+from base64 import b64decode
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -148,3 +149,54 @@ def test_plan_comments_match_invitation_visibility(photo_context, invitation_sta
     path = "/api/social/plans/photo-plan/comments"
     assert photo_context.get(path, headers=auth).status_code == expected
     assert photo_context.post(path, headers=auth, json={"content": "Invite response"}).status_code == expected
+
+
+# Real, synthetic one-pixel images. No image library is required to run the tests.
+@pytest.mark.parametrize(("extension", "expected_type", "encoded"), [
+    ("jpg", "image/jpeg",
+        '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a'
+        'HBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIy'
+        'MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIA'
+        'AhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEB'
+        'AAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AL+AD//Z',
+    ),
+    ("png", "image/png",
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4//8/AAX+Av4zEpUU'
+        'AAAAAElFTkSuQmCC',
+    ),
+    ("webp", "image/webp",
+        'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/vz0AAA=',
+    ),
+], ids=["jpeg", "png", "webp"])
+def test_uploaded_photo_preserves_image_media_type(photo_context, extension, expected_type, encoded):
+    contents = b64decode(encoded)
+    endpoint = "/api/check-ins/photo-check-in/photo"
+    owner = headers("photo-owner")
+    upload = photo_context.post(
+        endpoint + "/upload", headers=owner,
+        files={"photo": (f"synthetic.{extension}", contents, expected_type)},
+    )
+    assert upload.status_code == 200
+    assert upload.json()["photo_url"] == endpoint
+
+    response = photo_context.get(endpoint, headers=owner)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.content == contents
+    assert photo_context.get(endpoint, headers=headers("photo-outsider")).status_code == 403
+    assert response.headers["Content-Type"] == expected_type
+
+
+def test_unknown_existing_photo_extension_keeps_binary_fallback(photo_context, tmp_path):
+    name = "photo-check-in_legacy.bin"
+    contents = b"synthetic historical format"
+    (tmp_path / name).write_bytes(contents)
+    with Session.begin() as db:
+        check_in = db.get(CheckIn, "photo-check-in")
+        check_in.photo_url = f"/uploads/checkins/{name}"
+    response = photo_context.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-owner"))
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "application/octet-stream"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.content == contents

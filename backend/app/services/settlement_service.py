@@ -3,10 +3,11 @@
 基于用户选择进行结算（不再自动根据打卡数据判定）
 """
 import uuid
+from math import isfinite
 from decimal import Decimal, ROUND_HALF_UP, ROUND_DOWN
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from typing import Optional, List
 from app.models.settlement import Settlement
 from app.models.betting_plan import BettingPlan, PlanStatus
@@ -22,6 +23,7 @@ from app.services.payment_service import PaymentService
 from app.services.arbitration_service import ArbitrationService
 from app.services.notification_service import NotificationService
 from app.logger import get_logger
+from app.utils.plan_time import plan_has_ended
 
 logger = get_logger()
 
@@ -92,11 +94,19 @@ class SettlementService:
             )
         
         # 验证计划已到期
-        if datetime.now(plan.end_date.tzinfo) < plan.end_date:
+        if not plan_has_ended(plan.end_date, datetime.now(timezone.utc)):
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="计划尚未到期"
+                status_code=status.HTTP_409_CONFLICT,
+                detail="计划尚未到期，暂时无法预览结算。"
             )
+
+        amount = plan.bet_amount
+        if amount is None or not isfinite(amount) or amount < float(SettlementService._CENT):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="该计划的金额记录异常，暂时无法预览结算，请联系支持。",
+            )
+
         
         # 获取双方最终体重
         creator_final_weight = CheckInService.get_latest_weight(

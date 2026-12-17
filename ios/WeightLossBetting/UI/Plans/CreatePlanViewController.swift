@@ -213,6 +213,7 @@ class CreatePlanViewController: UIViewController {
     
     private var selectedInviteeID: String?
     private var isCheckingBalance = false
+    private var creationOutcomeUnknown = false
 
     private func setupBindings() {
         viewModel.onSuccess = { [weak self] plan in
@@ -227,6 +228,10 @@ class CreatePlanViewController: UIViewController {
             self?.showInsufficientBalance()
         }
         
+        viewModel.onCreationOutcomeUnknown = { [weak self] in
+            self?.lockForCreationRecheck()
+        }
+
         viewModel.onLoadingChanged = { [weak self] isLoading in
             self?.createButton.isEnabled = !isLoading
             if isLoading {
@@ -355,6 +360,10 @@ class CreatePlanViewController: UIViewController {
     }
     
     @objc private func createTapped() {
+        if creationOutcomeUnknown {
+            openCreationRecheck()
+            return
+        }
         guard !isCheckingBalance, createButton.isEnabled else { return }
         guard let betAmount = betAmountTextField.text, !betAmount.isEmpty else {
             showError("请输入赌金金额")
@@ -516,7 +525,8 @@ class CreatePlanViewController: UIViewController {
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
             alert.addAction(UIAlertAction(title: "重新选择", style: .default) { _ in chooseInvitee() })
             alert.addAction(UIAlertAction(title: "确认提交", style: .default) { [weak self] _ in
-                self?.viewModel.createPlan(
+                guard let self, !self.creationOutcomeUnknown else { return }
+                self.viewModel.createPlan(
                     betAmount: betAmount, startDate: startDate, endDate: endDate,
                     initialWeight: initialWeight, targetWeight: targetWeight,
                     description: description, inviteeId: inviteeID
@@ -537,7 +547,7 @@ class CreatePlanViewController: UIViewController {
         print("👥 [CreatePlanVC] 打开邀请好友页面...")
         
         let inviteVC = InviteViewController(onInviteSelected: { [weak self] inviteeId in
-            guard let self = self else { return }
+            guard let self, !self.creationOutcomeUnknown else { return }
             self.selectedInviteeID = inviteeId
             self.viewModel.createPlan(
                 betAmount: betAmount,
@@ -553,6 +563,35 @@ class CreatePlanViewController: UIViewController {
         present(nav, animated: true)
     }
     
+    private func lockForCreationRecheck() {
+        creationOutcomeUnknown = true
+        view.endEditing(true)
+        [betAmountTextField, startDateTextField, endDateTextField,
+         initialWeightTextField, targetWeightTextField].forEach { $0?.isEnabled = false }
+        descriptionTextView.isEditable = false
+        title = "创建结果待确认"
+        createButton.isEnabled = true
+        createButton.setTitle("查看我的计划", for: .normal)
+
+        let alert = UIAlertController(
+            title: "创建结果待确认",
+            message: "未收到创建结果，这次提交可能已经保存。请先查看我的计划；暂时没看到也不要重复提交。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "留在此页", style: .cancel))
+        alert.addAction(UIAlertAction(title: "查看我的计划", style: .default) { [weak self] _ in
+            self?.openCreationRecheck()
+        })
+        present(alert, animated: true)
+    }
+
+    private func openCreationRecheck() {
+        guard creationOutcomeUnknown else { return }
+        let plans = PlansViewController()
+        plans.isCreationRecheck = true
+        navigationController?.pushViewController(plans, animated: true)
+    }
+
     private func showInsufficientBalance() {
         let retained = selectedInviteeID == nil ? "已保留表单内容。" : "已保留表单和已选好友。"
         let alert = UIAlertController(

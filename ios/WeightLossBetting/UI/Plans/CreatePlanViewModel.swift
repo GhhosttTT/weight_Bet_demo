@@ -10,6 +10,7 @@ class CreatePlanViewModel {
     var onSuccess: ((BettingPlan) -> Void)?
     var onError: ((String) -> Void)?
     var onInsufficientBalance: (() -> Void)?
+    var onCreationOutcomeUnknown: (() -> Void)?
     var onLoadingChanged: ((Bool) -> Void)?
     
     // MARK: - Public Methods
@@ -85,9 +86,10 @@ class CreatePlanViewModel {
                     
                 case .failure(let error):
                     print("❌ [CreatePlanVM] 计划创建失败：\(error.localizedDescription)")
-                    if case .serverError(402, _)? = error as? NetworkError {
-                        self?.onInsufficientBalance?()
-                    } else {
+                    switch error as? NetworkError {
+                    case .serverError(402, _)?: self?.onInsufficientBalance?()
+                    case .timeoutError?, .networkError?: self?.onCreationOutcomeUnknown?()
+                    default:
                         let errorMessage = self?.parseError(error) ?? error.localizedDescription
                         self?.onError?(errorMessage)
                     }

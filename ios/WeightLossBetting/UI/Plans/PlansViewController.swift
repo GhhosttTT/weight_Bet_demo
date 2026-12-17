@@ -5,6 +5,7 @@ class PlansViewController: UIViewController {
     // MARK: - Properties
     
     private let viewModel = PlanListViewModel()
+    var isCreationRecheck = false
     private var tableView: UITableView!
     private var refreshControl: UIRefreshControl!
     private var filterSegmentedControl: UISegmentedControl!
@@ -82,7 +83,9 @@ class PlansViewController: UIViewController {
         
         // Empty state label
         emptyStateLabel = UILabel()
-        emptyStateLabel.text = "还没有计划\n创建一个轻量挑战，和朋友一起坚持"
+        emptyStateLabel.text = isCreationRecheck
+            ? "暂时没有可显示的计划，尚不能确认刚才的提交结果。"
+            : "还没有计划\n创建一个轻量挑战，和朋友一起坚持"
         emptyStateLabel.textAlignment = .center
         emptyStateLabel.textColor = AppTheme.Colors.secondaryLabel
         emptyStateLabel.font = AppTheme.Fonts.callout()
@@ -110,6 +113,8 @@ class PlansViewController: UIViewController {
         createFloatingButton.layer.shadowRadius = 6
         createFloatingButton.addTarget(self, action: #selector(createPlanTapped), for: .touchUpInside)
         view.addSubview(createFloatingButton)
+        createFloatingButton.isHidden = isCreationRecheck
+        tableView.allowsSelection = !isCreationRecheck
         
         // Layout
         NSLayoutConstraint.activate([

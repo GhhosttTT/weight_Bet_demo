@@ -24,29 +24,17 @@ logger = get_logger()
 router = APIRouter()
 
 
-@router.get("/leaderboard/{leaderboard_type}", response_model=List[LeaderboardEntry])
+@router.get(
+    "/leaderboard/{leaderboard_type}",
+    response_model=List[LeaderboardEntry],
+    responses={403: {"description": "榜单暂未开放"}},
+)
 async def get_leaderboard(
     leaderboard_type: LeaderboardType,
     limit: int = Query(100, ge=1, le=100),
-    db: Session = Depends(get_db)
 ):
-    """
-    Get leaderboard
-    
-    Args:
-        leaderboard_type: Type of leaderboard
-        limit: Number of entries to return
-        db: Database session
-        
-    Returns:
-        List[LeaderboardEntry]: Leaderboard entries
-    """
-    if leaderboard_type == LeaderboardType.WEIGHT_LOSS:
-        return SocialService.get_weight_loss_leaderboard(db, limit)
-    elif leaderboard_type == LeaderboardType.CHECK_IN_STREAK:
-        return SocialService.get_check_in_streak_leaderboard(db, limit)
-    elif leaderboard_type == LeaderboardType.WIN_RATE:
-        return SocialService.get_win_rate_leaderboard(db, limit)
+    """榜单尚未开放；不读取私有进度、用户数据或旧榜单缓存。"""
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="榜单暂未开放")
 
 
 @router.post("/plans/{plan_id}/comments", response_model=CommentResponse)
@@ -97,19 +85,13 @@ async def get_comments(
 @router.get("/users/{user_id}/badges", response_model=List[BadgeResponse])
 async def get_user_badges(
     user_id: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    """
-    Get all badges for a user
-    
-    Args:
-        user_id: User ID
-        db: Database session
-        
-    Returns:
-        List[BadgeResponse]: List of badges
-    """
-    return SocialService.get_user_badges(db, user_id)
+    """勋章只对获得它的本人可见。"""
+    if user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只能查看自己的勋章")
+    return SocialService.get_user_badges(db, current_user.id)
 
 
 @router.post("/users/{user_id}/check-badges")

@@ -159,9 +159,9 @@ Stripe 模式下提现会先预留余额，再创建 Connect Transfer/Payout；�
 - `GET /api/settlements/{settlementId}` - 获取结算详情
 
 ### 社交
-- `GET /api/leaderboard/{type}` - 获取排行榜
-- `POST /api/betting-plans/{planId}/comments` - 发表评论
-- `GET /api/users/{userId}/badges` - 获取勋章
+- `GET /api/social/leaderboard/{type}` - 榜单暂未开放，返回 403，不提供个人排行数据
+- `POST /api/social/plans/{planId}/comments` - 发表评论
+- `GET /api/social/users/{userId}/badges` - 登录后仅可查看自己的勋章
 
 ## 环境变量说明
 

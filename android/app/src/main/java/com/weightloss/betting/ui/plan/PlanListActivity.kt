@@ -17,6 +17,12 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class PlanListActivity : BaseActivity() {
+    companion object {
+        const val EXTRA_VERIFY_CREATION = "verify_creation"
+    }
+
+    private val verifyCreation by lazy { intent.getBooleanExtra(EXTRA_VERIFY_CREATION, false) }
+
     
     private lateinit var binding: ActivityPlanListBinding
     private val viewModel: PlanListViewModel by viewModels()
@@ -36,12 +42,13 @@ class PlanListActivity : BaseActivity() {
         setupRecyclerView()
         setupObservers()
         setupListeners()
+        if (verifyCreation) binding.fabCreatePlan.visibility = View.GONE
         
         // Load user ID and plans
         lifecycleScope.launch {
             userId = tokenManager.getUserId()
             if (userId != null) {
-                viewModel.loadPlans(userId!!)
+                viewModel.loadPlans(userId!!, forceRefresh = verifyCreation)
             } else {
                 Toast.makeText(this@PlanListActivity, "用户未登录", Toast.LENGTH_SHORT).show()
                 finish()
@@ -102,7 +109,7 @@ class PlanListActivity : BaseActivity() {
                 else -> null
             }
             userId?.let {
-                viewModel.loadPlans(it, currentStatus)
+                viewModel.loadPlans(it, currentStatus, forceRefresh = verifyCreation)
             }
         }
         

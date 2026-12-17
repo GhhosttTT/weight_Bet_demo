@@ -55,4 +55,6 @@
     <string name="check_in_return_plan_status">返回计划状态</string>
     <string name="check_in_saved_pending_review">已记录，等待审核；审核通过后才计入进度。</string>
     <string name="check_in_duplicate_not_overwritten">今天已有一条打卡记录，本次未保存，也不会覆盖原记录。</string>
+    <string name="create_plan_result_unknown">暂时无法确认计划是否已创建。请先查看我的计划，不要重复提交。</string>
+    <string name="create_plan_verify_list">查看我的计划</string>
 </resources>

@@ -18,6 +18,7 @@ import javax.inject.Inject
 sealed class CreatePlanState {
     object Idle : CreatePlanState()
     object Loading : CreatePlanState()
+    object OutcomeUnknown : CreatePlanState()
     data class Success(val plan: BettingPlan) : CreatePlanState()
     data class Error(val message: String) : CreatePlanState()
     data class PaymentRequired(val requiredAmount: Double, val message: String) : CreatePlanState()
@@ -28,15 +29,40 @@ class CreatePlanViewModel @Inject constructor(
     private val bettingPlanRepository: BettingPlanRepository
 ) : ViewModel() {
     
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-    
-    private fun formatToString(date: Date): String {
-        return dateFormat.format(date)
+    // MaterialDatePicker supplies the selected civil dates as UTC midnight.
+    // Explicitly preserve those days and send a datetime to the server.
+    private val apiDateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
     }
-    
+
     private val _createPlanState = MutableLiveData<CreatePlanState>(CreatePlanState.Idle)
     val createPlanState: LiveData<CreatePlanState> = _createPlanState
     
+    fun isCreationLocked(): Boolean = when (_createPlanState.value) {
+        CreatePlanState.Loading, CreatePlanState.OutcomeUnknown, is CreatePlanState.Success -> true
+        else -> false
+    }
+
+    fun validateDraft(
+        betAmount: String,
+        startDate: Date?,
+        endDate: Date?,
+        initialWeight: String,
+        targetWeight: String
+    ): String? {
+        val amount = betAmount.toDoubleOrNull()
+        if (amount == null || !amount.isFinite() || amount < 0.01) return "赌金不能少于0.01元"
+        if (startDate == null || endDate == null) return "请选择计划日期范围"
+        if (!endDate.after(startDate)) return "结束日期必须晚于开始日期"
+        if ((endDate.time - startDate.time) / 86_400_000L > 365) return "计划时长不能超过365天"
+        val initial = initialWeight.toDoubleOrNull()
+        if (initial == null || !initial.isFinite() || initial !in 30.0..300.0) return "初始体重必须在30-300kg之间"
+        val target = targetWeight.toDoubleOrNull()
+        if (target == null || !target.isFinite() || target !in 30.0..300.0) return "目标体重必须在30-300kg之间"
+        if (target >= initial) return "目标体重必须小于初始体重"
+        return null
+    }
+
     fun createPlan(
         betAmount: String,
         startDate: Date,
@@ -46,56 +72,24 @@ class CreatePlanViewModel @Inject constructor(
         description: String?,
         inviteeId: String? = null
     ) {
-        // Validate inputs
-        val betAmountDouble = betAmount.toDoubleOrNull()
-        if (betAmountDouble == null || !betAmountDouble.isFinite() || betAmountDouble < 0.01) {
-            _createPlanState.value = CreatePlanState.Error("赌金不能少于0.01元")
+        if (isCreationLocked()) return
+        validateDraft(betAmount, startDate, endDate, initialWeight, targetWeight)?.let {
+            _createPlanState.value = CreatePlanState.Error(it)
             return
         }
-        
-        if (endDate.before(startDate)) {
-            _createPlanState.value = CreatePlanState.Error("结束日期必须晚于开始日期")
-            return
-        }
-        
-        val daysDiff = (endDate.time - startDate.time) / (1000 * 60 * 60 * 24)
-        if (daysDiff > 365) {
-            _createPlanState.value = CreatePlanState.Error("计划时长不能超过365天")
-            return
-        }
-        
-        val initialWeightDouble = initialWeight.toDoubleOrNull()
-        if (initialWeightDouble == null || initialWeightDouble < 30 || initialWeightDouble > 300) {
-            _createPlanState.value = CreatePlanState.Error("初始体重必须在30-300kg之间")
-            return
-        }
-        
-        val targetWeightDouble = targetWeight.toDoubleOrNull()
-        if (targetWeightDouble == null || targetWeightDouble < 30 || targetWeightDouble > 300) {
-            _createPlanState.value = CreatePlanState.Error("目标体重必须在30-300kg之间")
-            return
-        }
-        
-        if (targetWeightDouble >= initialWeightDouble) {
-            _createPlanState.value = CreatePlanState.Error("目标体重必须小于初始体重")
-            return
-        }
-        
-        val targetWeightLoss = initialWeightDouble - targetWeightDouble
-        
-        // Create request
+
         val request = CreatePlanRequest(
-            betAmount = betAmountDouble,
-            startDate = formatToString(startDate),
-            endDate = formatToString(endDate),
-            initialWeight = initialWeightDouble,
-            targetWeight = targetWeightDouble,
+            betAmount = betAmount.toDouble(),
+            startDate = apiDateFormat.format(startDate),
+            endDate = apiDateFormat.format(endDate),
+            initialWeight = initialWeight.toDouble(),
+            targetWeight = targetWeight.toDouble(),
             description = description,
             inviteeId = inviteeId
         )
         
+        _createPlanState.value = CreatePlanState.Loading
         viewModelScope.launch {
-            _createPlanState.value = CreatePlanState.Loading
             
             when (val result = bettingPlanRepository.createPlan(request)) {
                 is NetworkResult.Success -> {
@@ -111,9 +105,14 @@ class CreatePlanViewModel @Inject constructor(
                             )
                         }
                         else -> {
-                            _createPlanState.value = CreatePlanState.Error(
-                                exception.message ?: "创建计划失败"
-                            )
+                            val uncertain = exception is NetworkException.TimeoutError ||
+                                exception is NetworkException.NetworkError ||
+                                (exception is NetworkException.ServerError && exception.code >= 500)
+                            _createPlanState.value = if (uncertain) {
+                                CreatePlanState.OutcomeUnknown
+                            } else {
+                                CreatePlanState.Error(exception.message ?: "创建计划失败")
+                            }
                         }
                     }
                 }

@@ -8,6 +8,7 @@ import androidx.activity.viewModels
 import com.google.android.material.datepicker.CalendarConstraints
 import com.google.android.material.datepicker.DateValidatorPointForward
 import com.google.android.material.datepicker.MaterialDatePicker
+import com.weightloss.betting.R
 import com.weightloss.betting.databinding.ActivityCreatePlanBinding
 import com.weightloss.betting.ui.base.BaseActivity
 import com.weightloss.betting.ui.payment.ChargeActivity
@@ -21,8 +22,9 @@ class CreatePlanActivity : BaseActivity() {
     private lateinit var binding: ActivityCreatePlanBinding
     private val viewModel: CreatePlanViewModel by viewModels()
     
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    private val displayDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+    private val displayDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
     private var startDate: Date? = null
     private var endDate: Date? = null
     private var pendingInviteeId: String? = null
@@ -62,6 +64,7 @@ class CreatePlanActivity : BaseActivity() {
                     binding.btnCreate.isEnabled = true
                 }
                 is CreatePlanState.Loading -> {
+                    binding.tvCreateStatus.visibility = View.GONE
                     binding.progressBar.visibility = View.VISIBLE
                     binding.btnCreate.isEnabled = false
                 }
@@ -82,10 +85,17 @@ class CreatePlanActivity : BaseActivity() {
                     intent.putExtra("required_amount", state.requiredAmount)
                     startActivityForResult(intent, REQUEST_CODE_CHARGE)
                 }
+                CreatePlanState.OutcomeUnknown -> {
+                    binding.progressBar.visibility = View.GONE
+                    binding.btnCreate.isEnabled = false
+                    binding.btnCreate.visibility = View.GONE
+                    binding.btnVerifyCreatedPlans.visibility = View.VISIBLE
+                    showCreateStatus(getString(R.string.create_plan_result_unknown))
+                }
                 is CreatePlanState.Error -> {
                     binding.progressBar.visibility = View.GONE
                     binding.btnCreate.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                    showCreateStatus(state.message)
                 }
             }
         }
@@ -96,13 +106,16 @@ class CreatePlanActivity : BaseActivity() {
             showDateRangePicker()
         }
         
+        binding.btnVerifyCreatedPlans.setOnClickListener {
+            startActivity(Intent(this, PlanListActivity::class.java)
+                .putExtra(PlanListActivity.EXTRA_VERIFY_CREATION, true))
+        }
         binding.btnCreate.setOnClickListener {
             createPlan()
         }
     }
     
     private fun showDateRangePicker() {
-        val today = MaterialDatePicker.todayInUtcMilliseconds()
         
         val constraintsBuilder = CalendarConstraints.Builder()
             .setValidator(DateValidatorPointForward.now())
@@ -133,37 +146,30 @@ class CreatePlanActivity : BaseActivity() {
         datePicker.show(supportFragmentManager, "DATE_RANGE_PICKER")
     }
     
+    private fun showCreateStatus(message: String) {
+        binding.tvCreateStatus.text = message
+        binding.tvCreateStatus.visibility = View.VISIBLE
+        binding.root.post { binding.root.smoothScrollTo(0, binding.root.getChildAt(0).bottom) }
+    }
+
     private fun createPlan() {
+        if (viewModel.isCreationLocked()) return
         val betAmount = binding.etBetAmount.text.toString()
         val initialWeight = binding.etInitialWeight.text.toString()
         val targetWeight = binding.etTargetWeight.text.toString()
         val description = binding.etDescription.text.toString().takeIf { it.isNotBlank() }
         
-        if (betAmount.isBlank()) {
-            Toast.makeText(this, "请输入赌金金额", Toast.LENGTH_SHORT).show()
+        viewModel.validateDraft(betAmount, startDate, endDate, initialWeight, targetWeight)?.let {
+            showCreateStatus(it)
             return
         }
-        
-        if (startDate == null || endDate == null) {
-            Toast.makeText(this, "请选择计划日期范围", Toast.LENGTH_SHORT).show()
-            return
-        }
-        
-        if (initialWeight.isBlank()) {
-            Toast.makeText(this, "请输入初始体重", Toast.LENGTH_SHORT).show()
-            return
-        }
-        
-        if (targetWeight.isBlank()) {
-            Toast.makeText(this, "请输入目标体重", Toast.LENGTH_SHORT).show()
-            return
-        }
-        
+        binding.tvCreateStatus.visibility = View.GONE
+
         if (pendingInviteeId.isNullOrBlank()) {
-            InviteFriendDialog.newInstanceForPreCreate().show(
-                supportFragmentManager,
-                "PreCreateInviteDialog"
-            )
+            val tag = "PreCreateInviteDialog"
+            if (!supportFragmentManager.isStateSaved && supportFragmentManager.findFragmentByTag(tag) == null) {
+                InviteFriendDialog.newInstanceForPreCreate().showNow(supportFragmentManager, tag)
+            }
             return
         }
 

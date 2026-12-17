@@ -129,6 +129,21 @@
                 app:cornerRadius="12dp" />
 
             <!-- Loading indicator -->
+            <TextView
+                android:id="@+id/tvCreateStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:accessibilityLiveRegion="polite"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnVerifyCreatedPlans"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/create_plan_verify_list"
+                android:visibility="gone" />
+
             <ProgressBar
                 android:id="@+id/progressBar"
                 android:layout_width="wrap_content"

@@ -18,13 +18,18 @@ import javax.inject.Inject
 sealed class PlanDetailState {
     object Loading : PlanDetailState()
     data class Success(val plan: BettingPlan) : PlanDetailState()
-    data class Error(val message: String, val canRetry: Boolean) : PlanDetailState()
+    data class Error(
+        val message: String,
+        val canRetry: Boolean,
+        val missingOrForbidden: Boolean = false
+    ) : PlanDetailState()
 }
 
 sealed class AcceptPlanState {
     object Idle : AcceptPlanState()
     object Loading : AcceptPlanState()
     object Success : AcceptPlanState()
+    object InvitationUnavailable : AcceptPlanState()
     data class Error(val message: String) : AcceptPlanState()
     data class PaymentRequired(val requiredAmount: Double, val message: String) : AcceptPlanState()
 }
@@ -127,7 +132,7 @@ class PlanDetailViewModel @Inject constructor(
                         failure is NetworkException.UnauthorizedError ->
                             PlanDetailState.Error("登录已失效，请返回后重新登录。", false)
                         failure is NetworkException.ServerError && failure.code in listOf(403, 404) ->
-                            PlanDetailState.Error("找不到这个计划，或当前账号没有查看权限。", false)
+                            PlanDetailState.Error("找不到这个计划，或当前账号没有查看权限。", false, missingOrForbidden = true)
                         else -> PlanDetailState.Error("计划详情暂时加载失败，请检查网络后重试。", true)
                     }
                 }
@@ -136,6 +141,41 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
     
+    fun showInvitationUnavailable() {
+        planDetailJob?.cancel()
+        _planDetailState.value = PlanDetailState.Error(
+            "这个邀请已撤回、过期或已处理，无法打开。请返回。",
+            false
+        )
+    }
+
+    private fun isMissingInvitation(error: NetworkException): Boolean =
+        error is NetworkException.ServerError && error.code in setOf(403, 404, 409, 410)
+
+    private suspend fun checkInvitationBeforeResponding(planId: String): Boolean {
+        return when (val current = bettingPlanRepository.getPlanDetails(planId, forceRefresh = true)) {
+            is NetworkResult.Success -> {
+                val plan = current.data
+                if (plan.status == "pending" && plan.participantId == null) {
+                    true
+                } else {
+                    _acceptPlanState.value = AcceptPlanState.InvitationUnavailable
+                    false
+                }
+            }
+            is NetworkResult.Error -> {
+                // Withdraw access to old details when the server says the invitation no longer exists.
+                _acceptPlanState.value = if (isMissingInvitation(current.exception)) {
+                    AcceptPlanState.InvitationUnavailable
+                } else {
+                    AcceptPlanState.Error("暂时无法核实邀请，请检查网络后重试。")
+                }
+                false
+            }
+            is NetworkResult.Loading -> false
+        }
+    }
+
     fun acceptPlan(
         planId: String,
         initialWeight: String,
@@ -159,16 +199,15 @@ class PlanDetailViewModel @Inject constructor(
             return
         }
         
-        val targetWeightLoss = initialWeightDouble - targetWeightDouble
-        
         val request = AcceptPlanRequest(
             initialWeight = initialWeightDouble,
             targetWeight = targetWeightDouble
         )
         
+        if (_acceptPlanState.value in setOf(AcceptPlanState.Loading, AcceptPlanState.InvitationUnavailable)) return
+        _acceptPlanState.value = AcceptPlanState.Loading
         viewModelScope.launch {
-            _acceptPlanState.value = AcceptPlanState.Loading
-            
+            if (!checkInvitationBeforeResponding(planId)) return@launch
             when (val result = bettingPlanRepository.acceptPlan(planId, request)) {
                 is NetworkResult.Success -> {
                     _acceptPlanState.value = AcceptPlanState.Success
@@ -183,9 +222,16 @@ class PlanDetailViewModel @Inject constructor(
                             )
                         }
                         else -> {
-                            _acceptPlanState.value = AcceptPlanState.Error(
-                                exception.message ?: "接受计划失败"
-                            )
+                            if (isMissingInvitation(exception)) {
+                                _acceptPlanState.value = AcceptPlanState.InvitationUnavailable
+                            } else {
+                                // A withdrawal may win after the preflight and return 400.
+                                if (checkInvitationBeforeResponding(planId)) {
+                                    _acceptPlanState.value = AcceptPlanState.Error(
+                                        exception.message ?: "接受计划失败"
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -196,18 +242,22 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
     
-    fun rejectPlan(planId: String) {
+    fun rejectPlan(planId: String, asInvitee: Boolean = false) {
+        if (_acceptPlanState.value in setOf(AcceptPlanState.Loading, AcceptPlanState.InvitationUnavailable)) return
+        _acceptPlanState.value = AcceptPlanState.Loading
         viewModelScope.launch {
-            _acceptPlanState.value = AcceptPlanState.Loading
+            if (asInvitee && !checkInvitationBeforeResponding(planId)) return@launch
             
             when (val result = bettingPlanRepository.rejectPlan(planId)) {
                 is NetworkResult.Success -> {
                     _acceptPlanState.value = AcceptPlanState.Success
                 }
                 is NetworkResult.Error -> {
-                    _acceptPlanState.value = AcceptPlanState.Error(
-                        result.exception.message ?: "拒绝计划失败"
-                    )
+                    if (!asInvitee || checkInvitationBeforeResponding(planId)) {
+                        _acceptPlanState.value = AcceptPlanState.Error(
+                            result.exception.message ?: "拒绝计划失败"
+                        )
+                    }
                 }
                 is NetworkResult.Loading -> {
                     // Already handled

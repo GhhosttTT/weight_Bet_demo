@@ -203,7 +203,7 @@ class MainActivity : AppCompatActivity() {
             actions.invitations.firstOrNull { !prefs.getBoolean(key("invite", it.id), false) }?.let {
                 showPendingAction(
                     key("invite", it.id), it.planId, PlanDetailActivity::class.java,
-                    "收到邀请", it.message ?: "你收到一个对赌计划邀请", "查看详情"
+                    "收到邀请", "请打开详情查看邀请是否仍然有效。", "查看详情", fromInvitation = true
                 )
                 return@launch
             }
@@ -229,7 +229,8 @@ class MainActivity : AppCompatActivity() {
         target: Class<*>,
         title: String,
         message: String,
-        action: String
+        action: String,
+        fromInvitation: Boolean = false
     ) {
         var continueQueue = false
         val dialog = AlertDialog.Builder(this)
@@ -237,7 +238,9 @@ class MainActivity : AppCompatActivity() {
             .setMessage(message)
             .setPositiveButton(action) { _, _ ->
                 prefs.edit().putBoolean(shownKey, true).apply()
-                startActivity(Intent(this, target).putExtra("PLAN_ID", planId))
+                startActivity(Intent(this, target).putExtra("PLAN_ID", planId).apply {
+                    if (fromInvitation) putExtra(PlanDetailActivity.EXTRA_FROM_INVITATION, true)
+                })
             }
             .setNegativeButton("稍后再说") { _, _ ->
                 prefs.edit().putBoolean(shownKey, true).apply()

@@ -22,6 +22,12 @@ import java.util.*
 
 @AndroidEntryPoint
 class PlanDetailActivity : BaseActivity() {
+    companion object {
+        const val EXTRA_FROM_INVITATION = "from_invitation"
+    }
+
+    private var fromInvitation = false
+    private var showingPendingInvitation = false
     
     private lateinit var binding: ActivityPlanDetailBinding
     private val viewModel: PlanDetailViewModel by viewModels()
@@ -75,6 +81,7 @@ class PlanDetailActivity : BaseActivity() {
         setContentView(binding.root)
         
         planId = intent.getStringExtra("PLAN_ID")
+        fromInvitation = intent.getBooleanExtra(EXTRA_FROM_INVITATION, false)
         
         if (planId == null) {
             Toast.makeText(this, "计划ID无效", Toast.LENGTH_SHORT).show()
@@ -92,7 +99,12 @@ class PlanDetailActivity : BaseActivity() {
     
     override fun onResume() {
         super.onResume()
-        planId?.let(viewModel::refreshSettlementAvailability)
+        planId?.let { id ->
+            viewModel.refreshSettlementAvailability(id)
+            if (showingPendingInvitation && viewModel.acceptPlanState.value !is AcceptPlanState.Loading) {
+                viewModel.loadPlanDetail(id, forceRefresh = true)
+            }
+        }
     }
 
     private fun setupToolbar() {
@@ -122,7 +134,13 @@ class PlanDetailActivity : BaseActivity() {
                 is PlanDetailState.Error -> {
                     binding.progressBar.visibility = View.GONE
                     binding.layoutContent.visibility = View.GONE
-                    binding.tvPlanError.text = state.message
+                    binding.tvPlanError.text = if (state.missingOrForbidden &&
+                        (fromInvitation || showingPendingInvitation)
+                    ) {
+                        "这个邀请已撤回、过期或已处理，无法打开。请返回。"
+                    } else {
+                        state.message
+                    }
                     binding.btnRetryPlanDetail.visibility = if (state.canRetry) View.VISIBLE else View.GONE
                     binding.layoutPlanError.visibility = View.VISIBLE
                 }
@@ -159,6 +177,10 @@ class PlanDetailActivity : BaseActivity() {
                         intent.putExtra("plan_id", id)
                         chargeLauncher.launch(intent)
                     }
+                }
+                is AcceptPlanState.InvitationUnavailable -> {
+                    binding.layoutAcceptPlan.visibility = View.GONE
+                    viewModel.showInvitationUnavailable()
                 }
                 is AcceptPlanState.Error -> {
                     binding.btnAccept.isEnabled = true
@@ -372,7 +394,10 @@ class PlanDetailActivity : BaseActivity() {
         // Show accept/reject buttons for pending plans when current user is the participant (not creator)
         // participantId is null means the invitee hasn't accepted yet
         // Only show if current user is NOT the creator
-        if (plan.status == "pending" && plan.participantId == null && !isCreator) {
+        showingPendingInvitation = plan.status == "pending" && plan.participantId == null && !isCreator
+        if (showingPendingInvitation) {
+            binding.btnAccept.isEnabled = viewModel.acceptPlanState.value !is AcceptPlanState.Loading
+            binding.btnReject.isEnabled = binding.btnAccept.isEnabled
             binding.layoutAcceptPlan.visibility = View.VISIBLE
         } else {
             binding.layoutAcceptPlan.visibility = View.GONE
@@ -502,7 +527,7 @@ class PlanDetailActivity : BaseActivity() {
             .setTitle(R.string.plan_reject_confirm_title)
             .setMessage(R.string.plan_reject_confirm_message)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.plan_reject_confirm_action) { _, _ -> viewModel.rejectPlan(id) }
+            .setPositiveButton(R.string.plan_reject_confirm_action) { _, _ -> viewModel.rejectPlan(id, asInvitee = showingPendingInvitation) }
             .show()
     }
 

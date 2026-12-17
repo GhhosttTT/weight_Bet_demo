@@ -602,6 +602,17 @@ public struct UserPreview: Codable {
     }
 }
 
+// Creation returns a delivery receipt, not the invitation list/detail model.
+struct InvitationCreationReceipt: Codable {
+    let invitationId: String
+    let deliveryStatus: String?
+
+    enum CodingKeys: String, CodingKey {
+        case invitationId = "invitation_id"
+        case deliveryStatus = "delivery_status"
+    }
+}
+
 // MARK: - Invitation Model
 public struct Invitation: Codable {
     let id: String

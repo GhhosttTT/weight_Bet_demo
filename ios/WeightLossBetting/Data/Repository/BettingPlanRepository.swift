@@ -145,18 +145,15 @@ class BettingPlanRepository {
         }
     }
     
-    func inviteParticipant(planId: String, inviteeEmail: String, completion: @escaping (Result<Invitation, Error>) -> Void) {
-        apiService.inviteParticipant(planId: planId, inviteeEmail: inviteeEmail) { result in
-            switch result {
-            case .success(let invitation):
-                completion(.success(invitation))
-                
-            case .failure(let error):
-                completion(.failure(error))
+    func inviteParticipant(planId: String, inviteeEmail: String, completion: @escaping (Result<InvitationCreationReceipt, Error>) -> Void) {
+        apiService.inviteParticipant(planId: planId, inviteeEmail: inviteeEmail) { [weak self] result in
+            if case .success = result {
+                self?.cacheManager.invalidateCache(for: "plan_\(planId)")
             }
+            completion(result)
         }
     }
-    
+
     func getInvitations(status: String? = nil, completion: @escaping (Result<[Invitation], Error>) -> Void) {
         apiService.getInvitations(status: status, completion: completion)
     }

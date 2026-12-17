@@ -268,11 +268,17 @@ class InviteViewController: UIViewController {
                     self?.searchedUserId = user.id
 
                 case .failure(let error):
-                    self?.resultLabel.text = "❌ 未找到用户"
                     self?.resultLabel.textColor = AppTheme.Colors.error
-                    self?.userInfoLabel.text = "邮箱：\(email)\n\n该用户不存在或未注册"
+                    if case .serverError(404, _) = error as? NetworkError {
+                        self?.resultLabel.text = "未找到用户"
+                        self?.userInfoLabel.text = "请核对好友邮箱，对方也可能尚未注册。"
+                    } else {
+                        self?.resultLabel.text = "搜索未完成"
+                        self?.userInfoLabel.text = error.localizedDescription
+                    }
                     self?.inviteButton.isHidden = true
                     self?.searchedUserEmail = nil
+                    self?.searchedUserId = nil
                 }
             }
         }
@@ -298,8 +304,9 @@ class InviteViewController: UIViewController {
                 self?.inviteButton.setTitle("发送邀请", for: .normal)
                 
                 switch result {
-                case .success:
-                    self?.showSuccessAndDismiss()
+                case .success(let receipt):
+                    self?.inviteButton.isEnabled = false
+                    self?.showSuccessAndDismiss(deliveryStatus: receipt.deliveryStatus)
                     
                 case .failure(let error):
                     self?.showError(error.localizedDescription)
@@ -316,9 +323,28 @@ class InviteViewController: UIViewController {
         present(alert, animated: true)
     }
     
-    private func showSuccessAndDismiss() {
-        let alert = UIAlertController(title: "成功", message: "邀请已发送，即将进入计划详情", preferredStyle: .alert)
+    private func showSuccessAndDismiss(deliveryStatus: String?) {
+        let message: String
+        switch deliveryStatus {
+        case "in_app":
+            message = "好友可在 App 内查看邀请。"
+        case "sent":
+            message = "邀请邮件已发出，尚未确认对方收到。"
+        case "pending_delivery":
+            message = "邀请等待发送。请到计划详情查看，不用重复创建。"
+        case "failed":
+            message = "邀请未能发送。请先返回计划详情查看，不要重复创建。"
+        default:
+            message = "请到计划详情查看邀请状态，不用重复创建。"
+        }
+        let alert = UIAlertController(title: "邀请已创建", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak self] _ in
+            if let self, let nav = self.navigationController,
+               nav.viewControllers.first !== self {
+                nav.popViewController(animated: true)
+                return
+            }
+
             // 先关闭邀请页面
             self?.dismiss(animated: true) { [weak self] in
                 guard let strongSelf = self else { return }

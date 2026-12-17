@@ -416,7 +416,7 @@ class APIService {
             }
     }
     
-    func inviteParticipant(planId: String, inviteeEmail: String, completion: @escaping (Result<Invitation, Error>) -> Void) {
+    func inviteParticipant(planId: String, inviteeEmail: String, completion: @escaping (Result<InvitationCreationReceipt, Error>) -> Void) {
         let parameters = ["invitee_email": inviteeEmail]
         
         session.request("\(baseURL)/betting-plans/\(planId)/invite",
@@ -424,7 +424,11 @@ class APIService {
                        parameters: parameters,
                        encoding: JSONEncoding.default)
             .validate()
-            .responseDecodable(of: Invitation.self, decoder: decoder) { response in
+            .responseDecodable(of: InvitationCreationReceipt.self, decoder: decoder) { response in
+                if let status = response.response?.statusCode, (200..<300).contains(status), response.error != nil {
+                    completion(.failure(NetworkError.unknownError("服务已接收请求，但无法确认邀请结果。请先返回计划详情查看，不要重复提交。")))
+                    return
+                }
                 self.handleDirectResponse(response, completion: completion)
             }
     }
@@ -937,6 +941,7 @@ class APIService {
         let detail = json?["detail"] as? String ?? json?["message"] as? String ?? fallback
         // Show only messages with known business meaning, never raw response or exception text.
         let recognized: [String: String] = [
+            "该计划已有邀请": "该计划已有邀请，请返回计划详情查看。",
             "今日已打卡": "今天已经打卡，可在打卡历史查看记录。",
             "打卡日期不在计划期间内": "今天不在这个计划的打卡日期范围内。",
             "账户余额不足": "账户可用余额不足，请核对金额。",

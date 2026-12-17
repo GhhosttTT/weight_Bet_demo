@@ -54,4 +54,5 @@
     <string name="check_in_not_saved_plan_ended">计划已到期，本次打卡未保存。请返回计划查看最新状态。</string>
     <string name="check_in_return_plan_status">返回计划状态</string>
     <string name="check_in_saved_pending_review">已记录，等待审核；审核通过后才计入进度。</string>
+    <string name="check_in_duplicate_not_overwritten">今天已有一条打卡记录，本次未保存，也不会覆盖原记录。</string>
 </resources>

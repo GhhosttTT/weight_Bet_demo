@@ -106,16 +106,24 @@ class CheckInActivity : BaseActivity() {
                     ).show()
                     finish()
                 }
-                is CheckInState.PlanExpired -> {
+                CheckInState.PlanExpired, CheckInState.AlreadyRecorded -> {
+                    val duplicate = state == CheckInState.AlreadyRecorded
                     binding.progressBar.visibility = View.GONE
                     binding.btnSubmit.isEnabled = false
                     binding.btnSubmit.visibility = View.GONE
                     binding.btnSelectPhoto.isEnabled = false
                     binding.etWeight.isEnabled = false
                     binding.etNote.isEnabled = false
-                    binding.tvCheckInError.setText(R.string.check_in_not_saved_plan_ended)
+                    binding.tvCheckInError.setText(
+                        if (duplicate) R.string.check_in_duplicate_not_overwritten
+                        else R.string.check_in_not_saved_plan_ended
+                    )
                     binding.tvCheckInError.visibility = View.VISIBLE
-                    binding.btnReturnPlanStatus.visibility = View.VISIBLE
+                    if (duplicate) {
+                        binding.btnVerifyHistory.visibility = View.VISIBLE
+                    } else {
+                        binding.btnReturnPlanStatus.visibility = View.VISIBLE
+                    }
                     binding.root.post { binding.root.smoothScrollTo(0, binding.root.getChildAt(0).bottom) }
                 }
                 is CheckInState.Error -> {

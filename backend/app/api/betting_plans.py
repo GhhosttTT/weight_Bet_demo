@@ -9,6 +9,7 @@ from app.database import get_db
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse, AbandonPlanRequest, AbandonPlanResponse
 from app.services.betting_plan_service import BettingPlanService
 from app.middleware.auth import get_current_user_id
+from app.middleware.plan_access import require_plan_visibility
 from app.models.betting_plan import PlanStatus, BettingPlan
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.user import User
@@ -109,25 +110,7 @@ def get_plan_details(
     
     - **plan_id**: 计划 ID
     """
-    plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).first()
-    if not plan:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="计划不存在"
-        )
-
-    is_participant = current_user_id in (plan.creator_id, plan.participant_id)
-    has_active_invitation = db.query(Invitation).filter(
-        Invitation.plan_id == plan_id,
-        Invitation.invitee_id == current_user_id,
-        Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED])
-    ).first() is not None
-    if not is_participant and not has_active_invitation:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="无权查看该计划详情"
-        )
-
+    require_plan_visibility(db, plan_id, current_user_id)
     return BettingPlanService.get_plan_details(db, plan_id)
 
 

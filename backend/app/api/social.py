@@ -8,7 +8,7 @@ from typing import List
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.user import User
-from app.models.betting_plan import BettingPlan
+from app.middleware.plan_access import require_plan_visibility
 from app.services.social_service import SocialService
 from app.schemas.social import (
     LeaderboardEntry,
@@ -68,6 +68,7 @@ async def create_comment(
     Returns:
         CommentResponse: Comment response
     """
+    require_plan_visibility(db, plan_id, current_user.id)
     return SocialService.create_comment(db, plan_id, current_user.id, request)
 
 
@@ -75,7 +76,8 @@ async def create_comment(
 async def get_comments(
     plan_id: str,
     limit: int = Query(50, ge=1, le=100),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
 ):
     """
     Get comments for a betting plan
@@ -88,6 +90,7 @@ async def get_comments(
     Returns:
         List[CommentResponse]: List of comments
     """
+    require_plan_visibility(db, plan_id, current_user.id)
     return SocialService.get_comments(db, plan_id, limit)
 
 

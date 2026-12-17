@@ -12,6 +12,7 @@ from datetime import datetime
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.middleware.plan_access import visible_plan_filter
 from app.models.settlement import Settlement
+from app.models.user import DELETED_PASSWORD_HASH, User
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse
 from app.services.payment_service import PaymentService
 from app.services.notification_service import NotificationService
@@ -23,6 +24,22 @@ logger = get_logger()
 
 class BettingPlanService:
     """Service for betting plan operations"""
+
+    @staticmethod
+    def _validate_explicit_invitee(
+        db: Session, creator_id: str, invitee_id: str, requested_email: Optional[str],
+    ) -> User:
+        """Read and validate the current explicit invitee; never write or deliver."""
+        invitee = db.query(User).filter(User.id == invitee_id).populate_existing().first()
+        if not invitee:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="被邀请用户不存在")
+        if invitee.id == creator_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能邀请自己")
+        if requested_email and requested_email.lower() != invitee.email.lower():
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邀请对象 ID 与邮箱不匹配")
+        if invitee.password_hash == DELETED_PASSWORD_HASH:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="邀请关联的账户已注销")
+        return invitee
 
     @staticmethod
     def create_plan(db: Session, creator_id: str, request: CreatePlanRequest) -> PlanResponse:
@@ -38,6 +55,11 @@ class BettingPlanService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="计划时长不能超过 365 天")
         if request.target_weight >= request.initial_weight:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="目标体重必须小于初始体重")
+
+        invitation_email = str(request.invitee_email) if request.invitee_email else None
+        if request.invitee_id:
+            # Prevent deterministic validation failures from leaving a plan or ledger.
+            BettingPlanService._validate_explicit_invitee(db, creator_id, request.invitee_id, invitation_email)
 
         target_weight_loss = request.initial_weight - request.target_weight
 
@@ -89,38 +111,23 @@ class BettingPlanService:
         db.refresh(plan)
         invitee = None
         invitation = None
-        invitation_email = str(request.invitee_email) if request.invitee_email else None
-        # 创建计划时统一支持已注册用户 ID 和未注册用户邮箱邀请。
         if request.invitee_id:
             try:
-                from app.models.user import User
-                invitee = db.query(User).filter(User.id == request.invitee_id).first()
-                if not invitee:
-                    logger.warning("Invitee user not found: {}", request.invitee_id)
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="被邀请用户不存在"
-                    )
-                    
-                # 验证不能邀请自己
-                if invitee.id == creator_id:
-                    logger.warning("User {} tried to invite themselves", creator_id)
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="不能邀请自己"
-                    )
-                if invitation_email and invitation_email.lower() != invitee.email.lower():
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邀请对象 ID 与邮箱不匹配")
+                # Preserve the post-commit check: an address or account can change
+                # between preflight and saving the plan. Use the current address.
+                invitee = BettingPlanService._validate_explicit_invitee(
+                    db, creator_id, request.invitee_id, invitation_email,
+                )
                 invitation_email = invitee.email
-            except Exception as e:
+            except Exception as validation_error:
                 try:
                     db.rollback()
                     PaymentService.unfreeze_funds(db, creator_id, plan_id)
                     db.delete(plan)
                     db.commit()
                 except Exception:
-                    logger.error("Failed to rollback plan creation after invitation validation error: {}", str(e))
-                raise e
+                    logger.error("Failed to rollback plan creation after invitation validation error: {}", str(validation_error))
+                raise
 
         if invitation_email:
             try:

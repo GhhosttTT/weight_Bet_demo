@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Date
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -35,6 +37,7 @@ class OfflineSyncService @Inject constructor(
     private val cacheManager: CacheManager
 ) : BaseRepository() {
     
+    private val syncGate = CheckInSyncGate()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     
@@ -99,7 +102,9 @@ class OfflineSyncService @Inject constructor(
     /**
      * 同步所有待同步的打卡记录
      */
-    suspend fun syncPendingCheckIns(): SyncResult {
+    suspend fun syncPendingCheckIns(): SyncResult = syncGate.run { syncQueue() }
+
+    private suspend fun syncQueue(): SyncResult {
         if (!isNetworkAvailable()) {
             return SyncResult(
                 success = false,
@@ -221,3 +226,10 @@ data class SyncResult(
     val failedCount: Int,
     val message: String
 )
+
+// 手动同步和网络恢复共享同一个入口；后到者必须等前一轮结束再读取队列。
+internal class CheckInSyncGate {
+    private val mutex = Mutex()
+
+    suspend fun <T> run(block: suspend () -> T): T = mutex.withLock { block() }
+}

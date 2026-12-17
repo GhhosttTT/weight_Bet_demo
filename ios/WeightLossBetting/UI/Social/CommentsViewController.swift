@@ -111,7 +111,7 @@ class CommentsViewController: UIViewController {
         separatorLine.translatesAutoresizingMaskIntoConstraints = false
         inputContainerView.addSubview(separatorLine)
         
-        inputContainerBottomConstraint = inputContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        inputContainerBottomConstraint = inputContainerView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         
         NSLayoutConstraint.activate([
             tableView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -146,7 +146,7 @@ class CommentsViewController: UIViewController {
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(keyboardWillShow),
-            name: UIResponder.keyboardWillShowNotification,
+            name: UIResponder.keyboardWillChangeFrameNotification,
             object: nil
         )
         NotificationCenter.default.addObserver(
@@ -197,8 +197,12 @@ class CommentsViewController: UIViewController {
             return
         }
         
-        let keyboardHeight = keyboardFrame.height
-        inputContainerBottomConstraint.constant = -keyboardHeight
+        guard let window = view.window else { return }
+        let frameInView = window.screen.coordinateSpace.convert(keyboardFrame, to: view)
+        let safeFrame = view.safeAreaLayoutGuide.layoutFrame
+        let overlap = safeFrame.intersection(frameInView)
+        let coversBottomEdge = !overlap.isNull && overlap.maxY >= safeFrame.maxY
+        inputContainerBottomConstraint.constant = coversBottomEdge ? -overlap.height : 0
         
         UIView.animate(withDuration: 0.3) {
             self.view.layoutIfNeeded()

@@ -38,4 +38,9 @@
     <string name="checkin_local_waiting">待补传，尚未计入打卡</string>
     <string name="checkin_local_record">%1$s · %2$.1f kg\n%3$s</string>
     <string name="checkin_local_retry">重试补传</string>
+    <string name="plan_view_comments">查看评论</string>
+    <string name="plan_view_archived_comments">查看历史评论</string>
+    <string name="plan_no_archived_comments">暂无历史评论</string>
+    <string name="plan_retry_loading">重新加载计划</string>
+    <string name="plan_back_from_error">返回上一页</string>
 </resources>

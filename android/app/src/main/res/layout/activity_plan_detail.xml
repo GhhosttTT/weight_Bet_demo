@@ -23,6 +23,39 @@
             app:navigationIconTint="@android:color/white" />
 
         <LinearLayout
+            android:id="@+id/layoutPlanError"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="24dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvPlanError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="?android:attr/textAppearanceMedium" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRetryPlanDetail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:minHeight="48dp"
+                android:text="@string/plan_retry_loading" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBackFromPlanError"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/plan_back_from_error" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/layoutContent"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

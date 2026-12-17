@@ -30,6 +30,7 @@ class PlanDetailActivity : BaseActivity() {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private var planId: String? = null
     private var planStatus: String? = null
+    private var isPlanMember = false
     private var pendingInitialWeight: String? = null
     private var pendingTargetWeight: String? = null
 
@@ -106,17 +107,24 @@ class PlanDetailActivity : BaseActivity() {
                 is PlanDetailState.Loading -> {
                     binding.progressBar.visibility = View.VISIBLE
                     binding.layoutContent.visibility = View.GONE
+                    binding.layoutPlanError.visibility = View.GONE
+                    planStatus = null
+                    isPlanMember = false
                 }
                 is PlanDetailState.Success -> {
                     binding.progressBar.visibility = View.GONE
                     binding.layoutContent.visibility = View.VISIBLE
+                    binding.layoutPlanError.visibility = View.GONE
                     planStatus = state.plan.status
                     displayPlanDetail(state.plan)
                     renderSettlementActions(viewModel.canOpenSettlement.value == true)
                 }
                 is PlanDetailState.Error -> {
                     binding.progressBar.visibility = View.GONE
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                    binding.layoutContent.visibility = View.GONE
+                    binding.tvPlanError.text = state.message
+                    binding.btnRetryPlanDetail.visibility = if (state.canRetry) View.VISIBLE else View.GONE
+                    binding.layoutPlanError.visibility = View.VISIBLE
                 }
             }
         }
@@ -254,7 +262,7 @@ class PlanDetailActivity : BaseActivity() {
     }
     
     private fun renderSettlementActions(available: Boolean) {
-        val active = planStatus == "active"
+        val active = planStatus == "active" && isPlanMember
         binding.btnOpenSettlement.visibility = if (active && available) View.VISIBLE else View.GONE
         if (active) {
             val duringChallenge = if (available) View.GONE else View.VISIBLE
@@ -313,27 +321,24 @@ class PlanDetailActivity : BaseActivity() {
         
         binding.tvDescription.text = plan.description ?: "无描述"
         
-        // Show check-in button ONLY for active plans
-        if (plan.status == "active") {
-            binding.btnCheckIn.visibility = View.VISIBLE
-            binding.btnProgress.visibility = View.VISIBLE
-            binding.btnCheckInHistory.visibility = View.VISIBLE
-            binding.btnComments.visibility = View.VISIBLE
-        } else {
-            binding.btnCheckIn.visibility = View.GONE
-            binding.btnProgress.visibility = View.GONE
-            binding.btnCheckInHistory.visibility = View.GONE
-            binding.btnComments.visibility = View.GONE
-        }
-        
-        // Show invite button for pending plans without participant (creator's view)
-        val isCreator = plan.creatorId == viewModel.getCurrentUserId()
-        if (plan.status == "pending" && plan.participantId == null && isCreator) {
-            binding.btnInviteFriend.visibility = View.VISIBLE
-        } else {
-            binding.btnInviteFriend.visibility = View.GONE
-        }
-        val isParticipant = plan.participantId == viewModel.getCurrentUserId()
+        val userId = viewModel.getCurrentUserId()
+        val isCreator = userId.isNotBlank() && plan.creatorId == userId
+        val isParticipant = userId.isNotBlank() && plan.participantId == userId
+        isPlanMember = isCreator || isParticipant
+        val canUseActivePlan = isPlanMember && plan.status == "active"
+        val canReadArchive = isPlanMember && plan.status == "completed"
+        binding.btnCheckIn.visibility = if (canUseActivePlan) View.VISIBLE else View.GONE
+        binding.btnProgress.visibility = if (canUseActivePlan) View.VISIBLE else View.GONE
+        val recordsVisibility = if (canUseActivePlan || canReadArchive) View.VISIBLE else View.GONE
+        binding.btnCheckInHistory.visibility = recordsVisibility
+        binding.btnComments.visibility = recordsVisibility
+        binding.btnComments.text = getString(
+            if (canReadArchive) R.string.plan_view_archived_comments else R.string.plan_view_comments
+        )
+
+        binding.btnInviteFriend.visibility =
+            if (plan.status == "pending" && plan.participantId == null && isCreator) View.VISIBLE else View.GONE
+
         val currentUserAchieved = (isCreator && plan.creatorAchieved == true) ||
             (isParticipant && plan.participantAchieved == true)
         val canShareAchievement = (isCreator || isParticipant) && plan.status == "completed" && currentUserAchieved
@@ -341,7 +346,7 @@ class PlanDetailActivity : BaseActivity() {
         binding.btnRevokeAchievementShare.visibility = if (canShareAchievement) View.VISIBLE else View.GONE
         
         // Show abandon button ONLY for active plans (not for pending plans)
-        if (plan.status == "active") {
+        if (canUseActivePlan) {
             binding.btnAbandonPlan.visibility = View.VISIBLE
             binding.btnAbandonPlan.text = "放弃计划 (失去赌金)"
         } else {
@@ -375,6 +380,10 @@ class PlanDetailActivity : BaseActivity() {
     }
     
     private fun setupListeners() {
+        binding.btnBackFromPlanError.setOnClickListener { finish() }
+        binding.btnRetryPlanDetail.setOnClickListener {
+            planId?.let { viewModel.loadPlanDetail(it, forceRefresh = true) }
+        }
         binding.btnCheckIn.setOnClickListener {
             planId?.let { id ->
                 val intent = Intent(this, CheckInActivity::class.java)
@@ -403,6 +412,7 @@ class PlanDetailActivity : BaseActivity() {
             planId?.let { id ->
                 startActivity(Intent(this, CommentsActivity::class.java).apply {
                     putExtra("PLAN_ID", id)
+                    putExtra(CommentsActivity.EXTRA_READ_ONLY, planStatus == "completed")
                 })
             }
         }

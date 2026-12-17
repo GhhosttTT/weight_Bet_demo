@@ -5,16 +5,22 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.weightloss.betting.R
 import com.weightloss.betting.databinding.ActivityCommentsBinding
 import com.weightloss.betting.ui.base.BaseActivity
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class CommentsActivity : BaseActivity() {
+    companion object {
+        const val EXTRA_READ_ONLY = "COMMENTS_READ_ONLY"
+    }
+
     private lateinit var binding: ActivityCommentsBinding
     private val viewModel: CommentsViewModel by viewModels()
     private val adapter = CommentsAdapter()
     private var planId: String? = null
+    private var readOnly = false
     private var currentComments = emptyList<com.weightloss.betting.data.model.Comment>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,7 +33,13 @@ class CommentsActivity : BaseActivity() {
             finish()
             return
         }
+        readOnly = intent.getBooleanExtra(EXTRA_READ_ONLY, false)
         setSupportActionBar(binding.toolbar)
+        if (readOnly) {
+            supportActionBar?.setTitle(R.string.plan_view_archived_comments)
+            binding.layoutCommentComposer.visibility = View.GONE
+            binding.emptyState.setText(R.string.plan_no_archived_comments)
+        }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.recyclerView.layoutManager = LinearLayoutManager(this)
@@ -39,6 +51,7 @@ class CommentsActivity : BaseActivity() {
     }
 
     private fun sendComment() {
+        if (readOnly) return
         val content = binding.etComment.text?.toString()?.trim().orEmpty()
         when {
             content.isEmpty() -> Toast.makeText(this, "请输入评论内容", Toast.LENGTH_SHORT).show()
@@ -64,7 +77,7 @@ class CommentsActivity : BaseActivity() {
                 currentComments = state.comments
                 adapter.submitList(state.comments)
                 binding.progressBar.visibility = View.GONE
-                binding.btnSend.isEnabled = true
+                binding.btnSend.isEnabled = !readOnly
                 binding.errorState.visibility = View.GONE
                 binding.emptyState.visibility = if (state.comments.isEmpty()) View.VISIBLE else View.GONE
                 binding.recyclerView.visibility = if (state.comments.isEmpty()) View.GONE else View.VISIBLE
@@ -74,7 +87,7 @@ class CommentsActivity : BaseActivity() {
                 currentComments = state.comments
                 adapter.submitList(state.comments)
                 binding.progressBar.visibility = View.GONE
-                binding.btnSend.isEnabled = true
+                binding.btnSend.isEnabled = !readOnly
                 binding.tvError.text = state.message
                 binding.errorState.visibility = View.VISIBLE
                 binding.emptyState.visibility = View.GONE

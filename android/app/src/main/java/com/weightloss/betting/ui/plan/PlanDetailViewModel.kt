@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.AcceptPlanRequest
 import com.weightloss.betting.data.model.BettingPlan
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.NetworkException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import com.weightloss.betting.data.repository.BettingPlanRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -15,7 +18,7 @@ import javax.inject.Inject
 sealed class PlanDetailState {
     object Loading : PlanDetailState()
     data class Success(val plan: BettingPlan) : PlanDetailState()
-    data class Error(val message: String) : PlanDetailState()
+    data class Error(val message: String, val canRetry: Boolean) : PlanDetailState()
 }
 
 sealed class AcceptPlanState {
@@ -98,22 +101,37 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
     
+    private var planDetailJob: Job? = null
+
     fun loadPlanDetail(planId: String, forceRefresh: Boolean = false) {
-        viewModelScope.launch {
+        planDetailJob?.cancel()
+        planDetailJob = viewModelScope.launch {
             _planDetailState.value = PlanDetailState.Loading
-            
-            when (val result = bettingPlanRepository.getPlanDetails(planId, forceRefresh)) {
-                is NetworkResult.Success -> {
-                    _planDetailState.value = PlanDetailState.Success(result.data)
-                }
+            val userId = tokenManager.getUserId()
+            if (userId.isNullOrBlank()) {
+                _planDetailState.value = PlanDetailState.Error("登录已失效，请返回后重新登录。", false)
+                return@launch
+            }
+            val result = bettingPlanRepository.getPlanDetails(planId, forceRefresh)
+            ensureActive()
+            if (tokenManager.getUserId() != userId) {
+                _planDetailState.value = PlanDetailState.Error("登录状态已变更，请返回后重新登录。", false)
+                return@launch
+            }
+            ensureActive()
+            when (result) {
+                is NetworkResult.Success -> _planDetailState.value = PlanDetailState.Success(result.data)
                 is NetworkResult.Error -> {
-                    _planDetailState.value = PlanDetailState.Error(
-                        result.exception.message ?: "加载计划详情失败"
-                    )
+                    val failure = result.exception
+                    _planDetailState.value = when {
+                        failure is NetworkException.UnauthorizedError ->
+                            PlanDetailState.Error("登录已失效，请返回后重新登录。", false)
+                        failure is NetworkException.ServerError && failure.code in listOf(403, 404) ->
+                            PlanDetailState.Error("找不到这个计划，或当前账号没有查看权限。", false)
+                        else -> PlanDetailState.Error("计划详情暂时加载失败，请检查网络后重试。", true)
+                    }
                 }
-                is NetworkResult.Loading -> {
-                    // Already handled
-                }
+                is NetworkResult.Loading -> Unit
             }
         }
     }

@@ -357,7 +357,8 @@ class UserService:
                 detail="无权限删除其他用户账户"
             )
         
-        user = db.query(User).filter(User.id == user_id).first()
+        # Serialize against invitation creation/claim before scanning this account.
+        user = db.query(User).filter(User.id == user_id).populate_existing().with_for_update().first()
         if not user:
             logger.warning("User not found: {}", user_id)
             raise HTTPException(

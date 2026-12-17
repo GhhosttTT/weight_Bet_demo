@@ -5,6 +5,7 @@ import hashlib
 import secrets
 import uuid
 from datetime import datetime, timedelta
+from sqlalchemy import inspect
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 from google.oauth2 import id_token
@@ -55,7 +56,9 @@ class AuthService:
         if not invitation or expired or invitation.status != InvitationStatus.PENDING:
             raise HTTPException(status_code=404, detail="邀请不存在或已过期")
         from app.services.invitation_service import InvitationService
-        InvitationService.lock_pending_plan(db, invitation)
+        # A brand-new uncommitted user cannot yet be locked or deleted by another transaction.
+        claimant_id = None if inspect(user).pending else user.id
+        InvitationService.lock_invitation_claim(db, invitation, claimant_id)
         if invitation.status != InvitationStatus.PENDING:
             raise HTTPException(status_code=409, detail="邀请已处理")
         if invitation.invitee_id and invitation.invitee_id != user.id:

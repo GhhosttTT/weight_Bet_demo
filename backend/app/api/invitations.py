@@ -160,7 +160,7 @@ def claim_invitation(
     user = db.query(User).filter(User.id == current_user_id).first()
     if not invitation or not user or _invitation_expired(invitation.expires_at):
         raise HTTPException(status_code=404, detail="邀请不存在或已过期")
-    InvitationService.lock_pending_plan(db, invitation)
+    InvitationService.lock_invitation_claim(db, invitation, current_user_id)
     if invitation.status != InvitationStatus.PENDING:
         raise HTTPException(status_code=409, detail="邀请已处理")
     if invitation.invitee_id and invitation.invitee_id != current_user_id:

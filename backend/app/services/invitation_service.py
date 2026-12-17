@@ -63,6 +63,26 @@ class InvitationService:
         return plan
 
     @staticmethod
+    def lock_live_invitation_accounts(db: Session, *account_ids: Optional[str]) -> dict[str, User]:
+        """Caller locks plan first; account deletion never takes a plan row lock."""
+        accounts = {}
+        for account_id in sorted({account_id for account_id in account_ids if account_id is not None}):
+            account = db.query(User).filter(User.id == account_id).populate_existing().with_for_update().first()
+            if account is None or account.password_hash == DELETED_PASSWORD_HASH:
+                raise HTTPException(status_code=409, detail="邀请关联的账户已注销")
+            accounts[account_id] = account
+        return accounts
+
+    @staticmethod
+    def lock_invitation_claim(db: Session, invitation: Invitation, claimant_id: Optional[str]) -> None:
+        InvitationService.lock_pending_plan(db, invitation)
+        InvitationService.lock_live_invitation_accounts(
+            db, invitation.inviter_id, invitation.invitee_id, claimant_id
+        )
+        # An account deletion can expire the row without a plan lock.
+        db.refresh(invitation)
+
+    @staticmethod
     def create_invitation(
         db: Session,
         plan_id: str,
@@ -141,7 +161,11 @@ class InvitationService:
             )
         
         # 步骤 4: 搜索被邀请用户
-        invitee = db.query(User).filter(User.email == invitee_email).first()
+        target_id = db.query(User.id).filter(User.email == invitee_email).scalar()
+        accounts = InvitationService.lock_live_invitation_accounts(db, inviter_id, target_id)
+        invitee = accounts.get(target_id)
+        if invitee and invitee.email != invitee_email:
+            raise HTTPException(status_code=409, detail="邀请对象已更新，请重新查找后再试")
         
         # 验证不能邀请自己
         if invitee and invitee.id == inviter_id:

@@ -111,7 +111,7 @@ def get_plan_details(
     - **plan_id**: 计划 ID
     """
     require_plan_visibility(db, plan_id, current_user_id)
-    return BettingPlanService.get_plan_details(db, plan_id)
+    return BettingPlanService.get_plan_details(db, plan_id, viewer_user_id=current_user_id)
 
 
 @router.post("/{plan_id}/accept", response_model=PlanResponse)

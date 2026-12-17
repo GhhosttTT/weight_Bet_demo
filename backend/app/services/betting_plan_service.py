@@ -161,7 +161,9 @@ class BettingPlanService:
         return PlanResponse(**plan_data)
 
     @staticmethod
-    def get_plan_details(db: Session, plan_id: str) -> PlanResponse:
+    def get_plan_details(
+        db: Session, plan_id: str, *, viewer_user_id: Optional[str] = None
+    ) -> PlanResponse:
         # 使用 options 预加载关联的 User 对象，避免 N+1 查询
         from sqlalchemy.orm import joinedload
         
@@ -173,6 +175,21 @@ class BettingPlanService:
         if not plan:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
         
+        invitation_state = None
+        if viewer_user_id == plan.creator_id:
+            invitation_state = "closed"
+            if plan.status == PlanStatus.PENDING and plan.participant_id is None:
+                from app.services.invitation_service import ACTIONABLE_INVITATION_STATUSES, InvitationService
+
+                invitation = plan.invitation
+                if invitation is None:
+                    invitation_state = "available"
+                elif (
+                    InvitationService.effective_status(invitation) in ACTIONABLE_INVITATION_STATUSES
+                    and not InvitationService.has_deleted_party(invitation)
+                ):
+                    invitation_state = "open"
+
         # 构建包含用户信息的响应
         settlement = db.query(Settlement).filter(Settlement.plan_id == plan_id).first()
         response_data = {
@@ -197,7 +214,8 @@ class BettingPlanService:
             "creator_achieved": settlement.creator_achieved if settlement else None,
             "participant_achieved": settlement.participant_achieved if settlement else None,
             "created_at": plan.created_at,
-            "activated_at": plan.activated_at
+            "activated_at": plan.activated_at,
+            "invitation_state": invitation_state
         }
         
         return PlanResponse(**response_data)

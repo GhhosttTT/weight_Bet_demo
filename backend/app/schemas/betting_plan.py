@@ -2,7 +2,7 @@
 对赌计划相关的 Pydantic 模式
 """
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime, timezone
 from app.models.betting_plan import PlanStatus
 
@@ -123,6 +123,9 @@ class PlanResponse(BaseModel):
     invite_url: Optional[str] = None
     requires_registration: bool = False
     invite_delivery_status: Optional[str] = None
+    invitation_state: Optional[Literal["available", "open", "closed"]] = Field(
+        None, description="仅发起人查看详情可见的邀请操作状态，不代表投递结果",
+    )
     created_at: datetime
     activated_at: Optional[datetime]
     

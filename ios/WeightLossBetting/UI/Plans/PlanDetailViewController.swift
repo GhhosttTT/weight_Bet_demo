@@ -1066,7 +1066,7 @@ class PlanDetailViewController: UIViewController {
     }
     
     @objc private func confirmTapped() {
-        let alert = UIAlertController(title: "确认", message: "对方已接受并缴纳赌金，确认开始这个计划吗？", preferredStyle: .alert)
+        let alert = UIAlertController(title: "确认", message: "对方已接受邀请，确认开始这个计划吗？", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "再想想", style: .cancel))
         alert.addAction(UIAlertAction(title: "确认开始", style: .default) { [weak self] _ in
             self?.viewModel.confirmPlan()

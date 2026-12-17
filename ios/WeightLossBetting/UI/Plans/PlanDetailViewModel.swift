@@ -9,6 +9,7 @@ class PlanDetailViewModel {
     private var detailRequestID: UUID?
     private var acceptingPlan = false
     private var cancellingPlan = false
+    private var confirmingPlan = false
     
     var plan: BettingPlan?
     
@@ -142,26 +143,53 @@ class PlanDetailViewModel {
     }
 
     func confirmPlan() {
+        guard !confirmingPlan, !cancellingPlan, let plan,
+              let userID = AuthRepository.shared.getCurrentUserId(),
+              plan.creatorId == userID, plan.status == .pendingConfirmation,
+              let participantID = plan.participantId else { return }
+        let requestedPlan = planId
+        confirmingPlan = true
         onLoadingChanged?(true)
-        
-        repository.confirmBettingPlan(planId: planId) { [weak self] result in
+
+        repository.confirmBettingPlan(planId: requestedPlan) { [weak self] result in
             DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
+                guard let self else { return }
+                self.confirmingPlan = false
+                guard self.planId == requestedPlan else { return }
+                self.onLoadingChanged?(false)
+                self.plan = nil
+                guard AuthRepository.shared.getCurrentUserId() == userID else {
+                    self.onPlanLoadFailed?(NetworkError.unauthorizedError("登录状态已变更，请重新登录。"))
+                    return
+                }
+
                 switch result {
-                case .success(let plan):
-                    self?.plan = plan
-                    self?.onActionSuccess?("计划已确认，开始生效")
-                    self?.onPlanUpdated?(plan)
-                    
+                case .success(let confirmed) where confirmed.id == requestedPlan &&
+                    confirmed.status == .active && confirmed.creatorId == userID &&
+                    confirmed.participantId == participantID:
+                    self.plan = confirmed
+                    self.onPlanUpdated?(confirmed)
+                    self.onActionSuccess?("计划已确认，开始生效")
                 case .failure(let error):
-                    let errorMessage = self?.parseError(error) ?? error.localizedDescription
-                    self?.onError?(errorMessage)
+                    switch error as? NetworkError {
+                    case .unauthorizedError?:
+                        self.onPlanLoadFailed?(error)
+                    case .serverError(400...499, let message)?:
+                        self.onPlanActionNeedsRefresh?("\(message)请重新加载计划确认当前状态。")
+                    default:
+                        self.showUnconfirmedStart()
+                    }
+                default:
+                    self.showUnconfirmedStart()
                 }
             }
         }
     }
-    
+
+    private func showUnconfirmedStart() {
+        onPlanActionNeedsRefresh?("暂未确认计划是否已开始。请先重新加载计划确认状态，不要重复提交。")
+    }
+
     func rejectPlan() {
         onLoadingChanged?(true)
         
@@ -182,7 +210,7 @@ class PlanDetailViewModel {
     }
     
     func cancelPlan() {
-        guard !cancellingPlan, let plan, let userID = AuthRepository.shared.getCurrentUserId(),
+        guard !cancellingPlan, !confirmingPlan, let plan, let userID = AuthRepository.shared.getCurrentUserId(),
               plan.creatorId == userID,
               [.pending, .pendingConfirmation].contains(plan.status) else { return }
         let requestedPlan = planId

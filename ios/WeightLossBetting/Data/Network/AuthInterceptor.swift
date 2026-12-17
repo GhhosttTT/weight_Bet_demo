@@ -39,7 +39,7 @@ final class AuthInterceptor: RequestInterceptor {
         }
 
         if let url = request.request?.url, request.request?.httpMethod == "POST",
-           ["accept", "cancel"].contains(url.lastPathComponent), url.pathComponents.dropLast(2).last == "betting-plans" {
+           ["accept", "cancel", "confirm"].contains(url.lastPathComponent), url.pathComponents.dropLast(2).last == "betting-plans" {
             completion(.doNotRetryWithError(error))
             return
         }

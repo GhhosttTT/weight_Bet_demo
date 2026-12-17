@@ -160,6 +160,12 @@ class SettlementViewController: UIViewController {
         hasAppeared = true
     }
 
+    private var submissionReceipt: String?
+
+    @objc private func retrySettlementStatus() {
+        loadSettlementStatus()
+    }
+
     private func loadSettlementStatus() {
         submitButton.isEnabled = false
         setChoiceEnabled(false)
@@ -168,6 +174,7 @@ class SettlementViewController: UIViewController {
                 guard let self = self else { return }
                 switch result {
                 case .success(let status):
+                    self.navigationItem.rightBarButtonItem = nil
                     self.latestStatus = status
                     self.updateDisputeUI(status)
                     self.shareAchievementButton.isHidden = !(status.settlementCompleted && status.currentUserAchieved == true)
@@ -177,6 +184,8 @@ class SettlementViewController: UIViewController {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 双方结果多轮不一致，已进入仲裁"
                     } else if status.matched {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 双方选择已匹配，等待系统结算"
+                    } else if status.creatorSubmitted && status.participantSubmitted {
+                        self.subtitleLabel.text = "双方已提交，结算尚未完成。请稍后查看。"
                     } else if status.currentUserSubmitted {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 已提交，等待对方确认"
                     } else {
@@ -184,8 +193,12 @@ class SettlementViewController: UIViewController {
                         self.setChoiceEnabled(true)
                         self.submitButton.isEnabled = true
                     }
-                case .failure(let error):
-                    self.subtitleLabel.text = error.localizedDescription
+                case .failure:
+                    self.subtitleLabel.text = self.submissionReceipt
+                        ?? "暂时无法查询结算状态，请重试。"
+                    self.navigationItem.rightBarButtonItem = UIBarButtonItem(
+                        title: "重查状态", style: .plain, target: self, action: #selector(self.retrySettlementStatus)
+                    )
                 }
             }
         }
@@ -383,32 +396,17 @@ class SettlementViewController: UIViewController {
             opponentAchievement: opponentAchievement
         ) { [weak self] result in
             DispatchQueue.main.async {
-                self?.submitButton.isEnabled = true
-                self?.submitButton.setTitle("提交结算", for: .normal)
-
+                guard let self = self else { return }
+                self.submitButton.setTitle("提交结算", for: .normal)
                 switch result {
                 case .success:
-                    self?.submitButton.isEnabled = false
-                    self?.setChoiceEnabled(false)
-                    let alert = UIAlertController(
-                        title: "结算提交成功",
-                        message: "您的结算结果已提交，等待对手确认。",
-                        preferredStyle: .alert
-                    )
-                    alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak self] _ in
-                        self?.closeScreen()
-                    })
-                    self?.present(alert, animated: true)
-
-                case .failure(let error):
-                    let alert = UIAlertController(
-                        title: "提交失败",
-                        message: error.localizedDescription,
-                        preferredStyle: .alert
-                    )
-                    alert.addAction(UIAlertAction(title: "重试", style: .default))
-                    self?.present(alert, animated: true)
+                    self.submissionReceipt = "选择已保存，暂时无法确认结算状态。请稍后重查，不用再提交。"
+                    self.subtitleLabel.text = "选择已保存，正在查询结算状态…"
+                case .failure:
+                    self.submissionReceipt = "暂时无法确认选择是否已保存。请先重查状态，再决定是否重试。"
+                    self.subtitleLabel.text = "正在核对选择是否已保存…"
                 }
+                self.loadSettlementStatus()
             }
         }
     }

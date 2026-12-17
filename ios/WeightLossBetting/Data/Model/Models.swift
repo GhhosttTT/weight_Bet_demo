@@ -51,8 +51,8 @@ struct BettingPlan: Codable {
     let participantInitialWeight: Double?
     let participantTargetWeight: Double?
     let participantTargetWeightLoss: Double?
-    let creatorAchieved: Bool? = nil
-    let participantAchieved: Bool? = nil
+    var creatorAchieved: Bool? = nil
+    var participantAchieved: Bool? = nil
     let createdAt: Date
     let activatedAt: Date?
     let abandonedBy: String?

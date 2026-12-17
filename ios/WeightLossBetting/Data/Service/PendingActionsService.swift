@@ -106,8 +106,9 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
 
                 guard isCurrent(expected) else { return }
                 await presentInviteModal(invite, session: expected)
-                // 显示了一个弹窗后，等待它关闭再处理下一个
-                await waitForModalDismiss()
+                // Return after presenting one item. A fixed delay does not tell us
+                // whether the modal has closed or its destination finished opening.
+                return
             }
         }
 
@@ -128,12 +129,14 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
                 
                 guard isCurrent(expected) else { return }
                 await presentDoubleCheckModal(dc, session: expected)
-                // 显示了一个弹窗后，等待它关闭再处理下一个
-                await waitForModalDismiss()
+                // Return after presenting one item. A fixed delay does not tell us
+                // whether the modal has closed or its destination finished opening.
+                return
             }
         }
         
         guard isCurrent(expected), presentedSettlement == nil,
+              !isShowingInviteModal, !isShowingDoubleCheckModal,
               dismissalGeneration == settlementDismissalGeneration else { return }
         if let settlement = response.settlements?.first(where: {
             ($0.isPending ?? true) && !wasJustDismissed(planID: $0.planId)
@@ -361,9 +364,5 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
         return top
     }
 
-    /// Wait for modal to be dismissed before showing next one
-    private func waitForModalDismiss() async {
-        // Short delay to ensure modal dismissal animation completes
-        try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
-    }
+
 }

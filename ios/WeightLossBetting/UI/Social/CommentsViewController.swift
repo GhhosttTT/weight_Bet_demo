@@ -398,6 +398,8 @@ class CommentCell: UITableViewCell {
         
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .short
-        timeLabel.text = formatter.localizedString(for: comment.createdAt, relativeTo: Date())
+        let now = Date()
+        timeLabel.text = abs(comment.createdAt.timeIntervalSince(now)) < 60
+            ? "刚刚" : formatter.localizedString(for: comment.createdAt, relativeTo: now)
     }
 }

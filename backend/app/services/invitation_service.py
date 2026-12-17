@@ -11,7 +11,7 @@ from fastapi import HTTPException, status
 
 from app.models.invitation import Invitation, InvitationStatus
 from app.models.betting_plan import BettingPlan, PlanStatus
-from app.models.user import User
+from app.models.user import DELETED_PASSWORD_HASH, User
 from app.services.friend_search_service import FriendSearchService
 from app.services.notification_service import NotificationService
 from app.services.invitation_email_service import InvitationEmailService
@@ -44,6 +44,11 @@ class InvitationService:
         return invitation.status
 
     @staticmethod
+    def has_deleted_party(invitation: Invitation) -> bool:
+        return any(user is not None and user.password_hash == DELETED_PASSWORD_HASH
+                   for user in (invitation.inviter, invitation.invitee))
+
+    @staticmethod
     def lock_pending_plan(db: Session, invitation: Invitation) -> BettingPlan:
         # Cancellation locks the plan first. Refresh the invite after taking the same
         # lock so an older view/claim cannot write back over a newer cancellation.
@@ -53,6 +58,8 @@ class InvitationService:
         if not plan or plan.status != PlanStatus.PENDING:
             raise HTTPException(status_code=409, detail="计划已关闭，无法处理此邀请")
         db.refresh(invitation)
+        if InvitationService.has_deleted_party(invitation):
+            raise HTTPException(status_code=409, detail="邀请关联的账户已注销")
         return plan
 
     @staticmethod

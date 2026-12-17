@@ -18,6 +18,7 @@ from app.middleware.auth import get_current_user_id
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.settlement import Settlement
 from app.models.achievement_share import AchievementShare
+from app.models.user import DELETED_PASSWORD_HASH, User
 from app.config import settings
 from app.models.growth_event import GrowthEvent, add_growth_event_once
 
@@ -95,7 +96,8 @@ def record_public_event(request: GrowthEventRequest, db: Session = Depends(get_d
         raise HTTPException(status_code=403, detail="该公开增长事件只能通过专用接口记录")
     payload = request.model_dump()
     if payload.get("referral_code"):
-        active_share = db.query(AchievementShare).filter(
+        active_share = db.query(AchievementShare).join(User, User.id == AchievementShare.user_id).filter(
+            User.password_hash != DELETED_PASSWORD_HASH,
             AchievementShare.share_token == payload["referral_code"],
             AchievementShare.enabled.is_(True),
             AchievementShare.revoked_at.is_(None),
@@ -185,7 +187,8 @@ def create_result_share(
 
 
 def _get_result_share(token: str, db: Session):
-    share = db.query(AchievementShare).filter(
+    share = db.query(AchievementShare).join(User, User.id == AchievementShare.user_id).filter(
+        User.password_hash != DELETED_PASSWORD_HASH,
         AchievementShare.share_token == token,
         AchievementShare.enabled.is_(True),
         AchievementShare.revoked_at.is_(None),

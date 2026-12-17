@@ -108,6 +108,7 @@ def invite_friend_to_plan(
 def public_invitation(invite_token: str, db: Session = Depends(get_db)):
     invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
     if (not invitation or _invitation_expired(invitation.expires_at)
+            or InvitationService.has_deleted_party(invitation)
             or invitation.status not in ACTIONABLE_INVITATION_STATUSES
             or not invitation.plan or invitation.plan.status != PlanStatus.PENDING):
         raise HTTPException(status_code=404, detail="邀请不存在或已过期")

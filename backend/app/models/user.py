@@ -8,6 +8,9 @@ import enum
 from app.database import Base
 
 
+DELETED_PASSWORD_HASH = "DELETED"
+
+
 class Gender(str, enum.Enum):
     """性别枚举"""
     MALE = "male"

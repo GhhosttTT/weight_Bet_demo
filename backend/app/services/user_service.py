@@ -5,9 +5,12 @@ import json
 from pathlib import Path
 from typing import Dict, Any
 from datetime import datetime
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
-from app.models.user import User
+from app.models.user import DELETED_PASSWORD_HASH, User
+from app.models.achievement_share import AchievementShare
+from app.models.invitation import Invitation, InvitationStatus
 from app.models.betting_plan import BettingPlan
 from app.models.check_in import CheckIn
 from app.models.transaction import Transaction
@@ -384,10 +387,34 @@ class UserService:
                 detail="无法删除账户: 存在冻结资金,请等待结算完成"
             )
         
+        now = datetime.utcnow()
+        db.query(AchievementShare).filter(
+            AchievementShare.user_id == user_id,
+            AchievementShare.enabled.is_(True),
+            AchievementShare.revoked_at.is_(None),
+        ).update(
+            {AchievementShare.enabled: False, AchievementShare.revoked_at: now},
+            synchronize_session=False,
+        )
+
+        # Account-bound invitations or unclaimed invites to its original email.
+        # Do not touch an invitation already bound to another account.
+        incoming = db.query(Invitation).filter(
+            (Invitation.invitee_id == user_id)
+            | (Invitation.invitee_id.is_(None) & (func.lower(Invitation.invitee_email) == user.email.lower()))
+        )
+        incoming.filter(Invitation.status.in_((InvitationStatus.PENDING, InvitationStatus.VIEWED))).update(
+            {Invitation.status: InvitationStatus.EXPIRED}, synchronize_session=False,
+        )
+        incoming.update(
+            {Invitation.invitee_email: "unavailable@example.invalid", Invitation.delivery_error: None},
+            synchronize_session=False,
+        )
+
         # 匿名化用户个人信息 (保留数据用于审计和统计)
         user.email = f"deleted_{user_id}@deleted.com"
         user.nickname = f"已删除用户_{user_id[:8]}"
-        user.password_hash = "DELETED"
+        user.password_hash = DELETED_PASSWORD_HASH
         user.payment_method_id = None
         
         # 删除打卡记录中的敏感信息

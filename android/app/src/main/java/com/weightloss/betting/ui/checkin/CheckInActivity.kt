@@ -72,6 +72,8 @@ class CheckInActivity : BaseActivity() {
     
     private fun setupObservers() {
         viewModel.checkInState.observe(this) { state ->
+            binding.tvCheckInError.visibility = View.GONE
+            binding.btnVerifyHistory.visibility = View.GONE
             when (state) {
                 is CheckInState.Idle -> {
                     binding.progressBar.visibility = View.GONE
@@ -93,7 +95,10 @@ class CheckInActivity : BaseActivity() {
                 is CheckInState.Error -> {
                     binding.progressBar.visibility = View.GONE
                     binding.btnSubmit.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                    binding.tvCheckInError.text = state.message
+                    binding.tvCheckInError.visibility = View.VISIBLE
+                    binding.btnVerifyHistory.visibility = if (state.outcomeUnknown) View.VISIBLE else View.GONE
+                    binding.root.post { binding.root.smoothScrollTo(0, binding.root.getChildAt(0).bottom) }
                 }
             }
         }
@@ -111,6 +116,11 @@ class CheckInActivity : BaseActivity() {
         }
         binding.btnSubmit.setOnClickListener {
             submitCheckIn()
+        }
+        binding.btnVerifyHistory.setOnClickListener {
+            planId?.let { id ->
+                startActivity(Intent(this, CheckInHistoryActivity::class.java).putExtra("PLAN_ID", id))
+            }
         }
     }
 

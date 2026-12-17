@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.CheckIn
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.NetworkException
 import com.weightloss.betting.data.remote.TokenManager
 import com.weightloss.betting.data.repository.BettingPlanRepository
 import com.weightloss.betting.data.repository.CheckInData
@@ -22,7 +23,7 @@ sealed class CheckInState {
     object Idle : CheckInState()
     object Loading : CheckInState()
     data class Success(val checkIn: CheckIn) : CheckInState()
-    data class Error(val message: String) : CheckInState()
+    data class Error(val message: String, val outcomeUnknown: Boolean = false) : CheckInState()
 }
 
 sealed class PhotoUploadState {
@@ -54,6 +55,7 @@ class CheckInViewModel @Inject constructor(
         note: String?,
         photoPath: String? = null
     ) {
+        if (_checkInState.value == CheckInState.Loading) return
         val weightDouble = weight.toDoubleOrNull()
         if (weightDouble == null || !weightDouble.isFinite() || weightDouble < 30 || weightDouble > 300) {
             _checkInState.value = CheckInState.Error("体重必须在 30-300kg 之间")
@@ -82,9 +84,14 @@ class CheckInViewModel @Inject constructor(
                     finishCheckIn(result.data, photoPath)
                 }
                 is NetworkResult.Error -> {
-                    _checkInState.value = CheckInState.Error(
-                        result.exception.message ?: "打卡失败"
-                    )
+                    _checkInState.value = if (result.exception is NetworkException.TimeoutError) {
+                        CheckInState.Error(
+                            "提交超时，暂时无法确认是否已保存。请先查看打卡历史，再决定是否重试。",
+                            outcomeUnknown = true
+                        )
+                    } else {
+                        CheckInState.Error(result.exception.message ?: "打卡失败")
+                    }
                 }
                 is NetworkResult.Loading -> {}
             }

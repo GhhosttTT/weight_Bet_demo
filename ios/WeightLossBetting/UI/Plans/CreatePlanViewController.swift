@@ -378,6 +378,14 @@ class CreatePlanViewController: UIViewController {
             return
         }
         
+        if let error = CreatePlanViewModel.validationMessage(
+            betAmount: betAmount, startDate: startDate, endDate: endDate,
+            initialWeight: initialWeight, targetWeight: targetWeight
+        ) {
+            showError(error)
+            return
+        }
+
         let description = descriptionTextView.text.trimmingCharacters(in: .whitespacesAndNewlines)
         
         // ✅ 新流程：先验证余额，再邀请好友，最后创建计划

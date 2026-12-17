@@ -38,39 +38,17 @@ class CreatePlanViewModel {
             print("   - 被邀请人 ID: \(inviteeId)")
         }
         
-        // Validate inputs
-        guard let betAmountValue = Double(betAmount), betAmountValue.isFinite, betAmountValue >= 0.01 else {
-            print("❌ [CreatePlanVM] 赌金金额无效")
-            onError?("赌金不能少于0.01元")
+        if let error = Self.validationMessage(
+            betAmount: betAmount, startDate: startDate, endDate: endDate,
+            initialWeight: initialWeight, targetWeight: targetWeight
+        ) {
+            onError?(error)
             return
         }
-        
-        guard let initialWeightValue = Double(initialWeight), initialWeightValue >= 30, initialWeightValue <= 300 else {
-            onError?("初始体重必须在 30-300 kg 之间")
-            return
-        }
-        
-        guard let targetWeightValue = Double(targetWeight), targetWeightValue >= 30, targetWeightValue <= 300 else {
-            onError?("目标体重必须在 30-300 kg 之间")
-            return
-        }
-        
-        guard targetWeightValue < initialWeightValue else {
-            onError?("目标体重必须小于初始体重")
-            return
-        }
-        
-        guard endDate > startDate else {
-            onError?("结束日期必须晚于开始日期")
-            return
-        }
-        
-        let daysDiff = Calendar.current.dateComponents([.day], from: startDate, to: endDate).day ?? 0
-        guard daysDiff >= 1 && daysDiff <= 365 else {
-            onError?("计划时长必须在 1-365 天之间")
-            return
-        }
-        
+        guard let betAmountValue = Double(betAmount),
+              let initialWeightValue = Double(initialWeight),
+              let targetWeightValue = Double(targetWeight) else { return }
+
         // Create parameters
         let dateFormatter = ISO8601DateFormatter()
         var parameters: [String: Any] = [
@@ -121,6 +99,26 @@ class CreatePlanViewModel {
         }
     }
     
+    static func validationMessage(
+        betAmount: String, startDate: Date, endDate: Date,
+        initialWeight: String, targetWeight: String
+    ) -> String? {
+        guard let amount = Double(betAmount), amount.isFinite, amount >= 0.01 else {
+            return "赌金不能少于0.01元"
+        }
+        guard let initial = Double(initialWeight), (30...300).contains(initial) else {
+            return "初始体重必须在 30-300 kg 之间"
+        }
+        guard let target = Double(targetWeight), (30...300).contains(target) else {
+            return "目标体重必须在 30-300 kg 之间"
+        }
+        guard target < initial else { return "目标体重必须小于初始体重" }
+        guard endDate > startDate else { return "结束日期必须晚于开始日期" }
+        let days = Calendar.current.dateComponents([.day], from: startDate, to: endDate).day ?? 0
+        guard (1...365).contains(days) else { return "计划时长必须在 1-365 天之间" }
+        return nil
+    }
+
     private func isInsufficientBalanceError(_ error: Error) -> Bool {
         let errorString = error.localizedDescription
         print("🔍 Checking error: \(errorString)")

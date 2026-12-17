@@ -59,6 +59,13 @@ struct BettingPlan: Codable {
     let abandonedAt: Date?
     let expiryCheckedAt: Date?
     
+    var checkInDisplayName: String {
+        let summary = description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !summary.isEmpty { return summary.split(whereSeparator: \.isNewline).first.map(String.init) ?? summary }
+        if let creatorNickname, !creatorNickname.isEmpty { return "\(creatorNickname)的计划" }
+        return "计划 \(id.prefix(8))"
+    }
+
     // Computed properties to check role
     var isCreator: Bool {
         guard let currentUserId = AuthRepository.shared.getCurrentUserId() else { return false }

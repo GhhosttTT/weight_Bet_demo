@@ -190,7 +190,7 @@ class PlanDetailViewController: UIViewController {
         
         // Check-in button (for active)
         checkInButton = UIButton(type: .system)
-        checkInButton.setTitle("打卡签到", for: .normal)
+        checkInButton.setTitle("记录今日体重", for: .normal)
         checkInButton.titleLabel?.font = .boldSystemFont(ofSize: 18)
         checkInButton.backgroundColor = AppTheme.Colors.accent
         checkInButton.setTitleColor(.white, for: .normal)
@@ -211,9 +211,9 @@ class PlanDetailViewController: UIViewController {
         // Give-up button (for active)
         giveUpButton = UIButton(type: .system)
         giveUpButton.setTitle("放弃计划 (失去赌金)", for: .normal)
-        giveUpButton.titleLabel?.font = .boldSystemFont(ofSize: 16)
-        giveUpButton.backgroundColor = AppTheme.Colors.error
-        giveUpButton.setTitleColor(.white, for: .normal)
+        giveUpButton.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        giveUpButton.backgroundColor = .clear
+        giveUpButton.setTitleColor(AppTheme.Colors.error, for: .normal)
         giveUpButton.layer.cornerRadius = 10
         giveUpButton.addTarget(self, action: #selector(giveUpTapped), for: .touchUpInside)
         giveUpButton.translatesAutoresizingMaskIntoConstraints = false
@@ -961,8 +961,8 @@ class PlanDetailViewController: UIViewController {
     }
     
     @objc private func checkInTapped() {
-        guard let planId = viewModel.plan?.id else { return }
-        let checkInVC = CheckInViewController(planId: planId)
+        guard let plan = viewModel.plan else { return }
+        let checkInVC = CheckInViewController(plan: plan)
         navigationController?.pushViewController(checkInVC, animated: true)
     }
 

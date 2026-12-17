@@ -337,10 +337,10 @@ class HomeViewController: UIViewController {
             DispatchQueue.main.async {
                 switch result {
                 case .success(let plans):
-                    self?.checkInStatsLabel.text = "进行中的计划：\(plans.count)"
+                    self?.checkInStatsLabel.text = "进行中的计划：\(plans.filter { $0.status == .active }.count)"
                     
                 case .failure:
-                    self?.checkInStatsLabel.text = "进行中的计划：--"
+                    self?.checkInStatsLabel.text = "计划数量暂时无法加载，可点刷新。"
                 }
             }
         }
@@ -386,6 +386,8 @@ class HomeViewController: UIViewController {
     
     private func createQuickActionButton(title: String, subtitle: String, icon: String, action: Selector, style: QuickActionStyle) -> UIButton {
         let button = UIButton(type: .system)
+        button.accessibilityLabel = title
+        button.accessibilityHint = subtitle
         button.layer.cornerRadius = 20
         button.applyShadow(style: AppTheme.Shadow.small())
         button.contentHorizontalAlignment = .left
@@ -473,154 +475,116 @@ class HomeViewController: UIViewController {
         tabBarController?.selectedIndex = 2 // Switch to Plans tab (index 2)
     }
     
+    private var isLoadingCheckInPlans = false
+
     @objc private func checkInTapped() {
-        // Get active plans and auto-select for check-in
+        guard !isLoadingCheckInPlans else { return }
         guard let userId = AuthRepository.shared.getCurrentUserId() else {
-            showAlert(message: "请先登录")
+            showAlert(message: "请先登录，再记录体重。")
             return
         }
-        
-        // Fetch active plans from API
+        isLoadingCheckInPlans = true
         APIService.shared.getUserBettingPlans(userId: userId, status: "active") { [weak self] result in
             DispatchQueue.main.async {
-                guard let self = self else { return }
-                
+                guard let self else { return }
+                guard self.canShowCheckInResult(userId: userId) else {
+                    self.isLoadingCheckInPlans = false
+                    return
+                }
                 switch result {
                 case .success(let plans):
-                    if plans.isEmpty {
-                        self.showAlert(message: "您当前没有进行中的计划，请先创建一个计划或接受邀请")
+                    let today = Date()
+                    let active = plans.filter { $0.status == .active }
+                    let eligible = active.filter { today >= $0.startDate && today <= $0.endDate }
+                    guard !eligible.isEmpty else {
+                        self.isLoadingCheckInPlans = false
+                        self.showCheckInStatus(
+                            title: "今天没有可打卡的计划",
+                            message: active.isEmpty ? "可以先创建计划或接受好友邀请。" : "进行中的计划不在今天的打卡日期范围内。"
+                        )
                         return
                     }
-                    
-                    // Check if user has already checked in today
-                    let today = Date()
-                    let dateFormatter = DateFormatter()
-                    dateFormatter.dateFormat = "yyyy-MM-dd"
-                    let todayString = dateFormatter.string(from: today)
-                    
-                    // 等所有计划的查询完成后再决定展示哪一个页面，避免并发回调导致重复弹窗或过早进入打卡页。
-                    var alreadyCheckedInPlanIds: [String] = []
-                    var historyLoadFailed = false
-                    let group = DispatchGroup()
 
-                    for plan in plans {
+                    let dayFormatter = DateFormatter()
+                    dayFormatter.dateFormat = "yyyy-MM-dd"
+                    let todayString = dayFormatter.string(from: today)
+                    var checked = Set<String>()
+                    var unavailable = Set<String>()
+                    let group = DispatchGroup()
+                    for plan in eligible {
                         group.enter()
-                        // Check if already checked in today for this plan
-                        APIService.shared.getCheckInHistory(planId: plan.id, userId: userId) { checkInResult in
+                        APIService.shared.getCheckInHistory(planId: plan.id, userId: userId) { result in
                             DispatchQueue.main.async {
-                                if case .success(let checkIns) = checkInResult {
-                                    let checkedInToday = checkIns.contains { checkIn in
-                                        let checkInDateStr = dateFormatter.string(from: checkIn.checkInDate)
-                                        return checkInDateStr == todayString && checkIn.userId == userId
+                                defer { group.leave() }
+                                switch result {
+                                case .success(let history):
+                                    if history.contains(where: { $0.userId == userId && dayFormatter.string(from: $0.checkInDate) == todayString }) {
+                                        checked.insert(plan.id)
                                     }
-                                    if checkedInToday {
-                                        alreadyCheckedInPlanIds.append(plan.id)
-                                    }
-                                } else {
-                                    historyLoadFailed = true
+                                case .failure:
+                                    unavailable.insert(plan.id)
                                 }
-                                group.leave()
                             }
                         }
                     }
-
                     group.notify(queue: .main) {
-                        if historyLoadFailed {
-                            self.showAlert(message: "打卡状态加载失败，请检查网络后重试")
-                        } else if alreadyCheckedInPlanIds.count == plans.count {
-                            self.showAlreadyCheckedInAlert()
-                        } else {
-                            self.showPlanSelectionForCheckIn(
-                                plans: plans,
-                                alreadyCheckedInPlanIds: alreadyCheckedInPlanIds
-                            )
-                        }
+                        self.isLoadingCheckInPlans = false
+                        guard self.canShowCheckInResult(userId: userId) else { return }
+                        self.presentCheckInOptions(eligible, checked: checked, unavailable: unavailable)
                     }
-                    
                 case .failure(let error):
-                    self.showAlert(message: "获取计划失败：\(error.localizedDescription)")
+                    self.isLoadingCheckInPlans = false
+                    self.showCheckInStatus(title: "无法加载打卡计划", message: error.localizedDescription)
                 }
             }
         }
     }
-    
-    private func showPlanSelectionForCheckIn(plans: [BettingPlan], alreadyCheckedInPlanIds: [String]) {
-        // 过滤出进行中的计划、未打卡且在计划期间内的
-        let today = Date()
-        let availablePlans = plans.filter { 
-            $0.status == .active && 
-            !alreadyCheckedInPlanIds.contains($0.id) &&
-            today >= $0.startDate && 
-            today <= $0.endDate
-        }
-        
-        guard !availablePlans.isEmpty else {
-            // 没有可打卡的计划，提示用户
-            let alert = UIAlertController(
-                title: "无法打卡",
-                message: "您当前没有在计划期间内的可进行打卡的计划",
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(title: "确定", style: .default))
-            present(alert, animated: true)
+
+    private func canShowCheckInResult(userId: String) -> Bool {
+        AuthRepository.shared.getCurrentUserId() == userId &&
+            viewIfLoaded?.window != nil && navigationController?.topViewController === self && presentedViewController == nil
+    }
+
+    private func presentCheckInOptions(_ plans: [BettingPlan], checked: Set<String>, unavailable: Set<String>) {
+        let available = plans.filter { !checked.contains($0.id) && !unavailable.contains($0.id) }
+        let unavailableNames = plans.filter { unavailable.contains($0.id) }.map(\.checkInDisplayName)
+        guard !available.isEmpty else {
+            if unavailable.isEmpty {
+                showCheckInStatus(title: "今日已打卡", message: "今天可打卡的计划都已经记录。")
+            } else {
+                showCheckInStatus(title: "暂时无法确认打卡状态", message: "未能核对：\(unavailableNames.joined(separator: "、"))。请稍后从首页重试。")
+            }
             return
         }
-        
-        // 与安卓端保持一致：
-        // 如果只有 1 个计划，直接进入打卡页面
-        // 如果有多个计划，显示选择对话框
-        if availablePlans.count == 1 {
-            let plan = availablePlans.first!
-            print("✅ Only one active plan, auto-select for check-in: \(plan.id)")
-            navigateToCheckIn(planId: plan.id)
-        } else {
-            // 显示选择对话框
-            showPlanSelectionDialog(plans: availablePlans)
+        if available.count == 1, unavailable.isEmpty, let plan = available.first {
+            navigateToCheckIn(plan: plan)
+            return
         }
-    }
-    
-    private func showPlanSelectionDialog(plans: [BettingPlan]) {
-        let alert = UIAlertController(title: "选择计划", message: "请选择要进行打卡的计划", preferredStyle: .actionSheet)
-        
-        for plan in plans {
-            let planName = plan.creatorNickname ?? plan.creatorEmail ?? "计划 \(plan.id.prefix(8))"
-            alert.addAction(UIAlertAction(title: planName, style: .default) { [weak self] _ in
-                self?.navigateToCheckIn(planId: plan.id)
+        let message = unavailableNames.isEmpty ? "请选择今天要记录体重的计划。" :
+            "暂时无法核对：\(unavailableNames.joined(separator: "、"))。以下计划仍可打卡。"
+        let alert = UIAlertController(title: "选择打卡计划", message: message, preferredStyle: .alert)
+        for plan in available {
+            alert.addAction(UIAlertAction(title: plan.checkInDisplayName, style: .default) { [weak self] _ in
+                self?.navigateToCheckIn(plan: plan)
             })
         }
-        
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         present(alert, animated: true)
     }
-    
-    private func showAlreadyCheckedInAlert() {
-        let alert = UIAlertController(
-            title: "今日已打卡",
-            message: "您今天已经完成所有计划的打卡了，明天再来吧！",
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: "好的", style: .default))
+
+    private func showCheckInStatus(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "确定", style: .default))
         present(alert, animated: true)
     }
-    
-    private func navigateToCheckIn(planId: String) {
-        // Navigate to Plans tab first
-        tabBarController?.selectedIndex = 2
-        
-        // Then push check-in view controller after a short delay
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self = self,
-                  let plansNav = self.tabBarController?.viewControllers?[2] as? UINavigationController,
-                  let plansVC = plansNav.viewControllers.first as? PlansViewController else {
-                return
-            }
-            
-            // Create check-in VC with the selected plan
-            let checkInVC = CheckInViewController(planId: planId)
-            plansNav.pushViewController(checkInVC, animated: true)
-        }
+
+    private func navigateToCheckIn(plan: BettingPlan) {
+        guard let tabs = tabBarController,
+              let plansNav = tabs.viewControllers?[2] as? UINavigationController else { return }
+        tabs.selectedIndex = 2
+        plansNav.pushViewController(CheckInViewController(plan: plan), animated: true)
     }
-    
+
     @objc private func badgesTapped() {
         guard let userId = AuthRepository.shared.getCurrentUserId() else {
             return

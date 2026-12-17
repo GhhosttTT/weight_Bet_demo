@@ -5,18 +5,10 @@ class CheckInViewController: UIViewController {
     // MARK: - Properties
     
     private let viewModel = CheckInViewModel()
-    private var planId: String
-    private var selectedImage: UIImage?
-    
-    // Public property to set plan ID from notification navigation
-    var selectedPlanId: String? {
-        didSet {
-            if let selectedPlanId = selectedPlanId {
-                self.planId = selectedPlanId
-            }
-        }
-    }
-    
+    private let plan: BettingPlan
+    private var photoPreviewHeight: NSLayoutConstraint?
+    private var photoPreviewSpacing: NSLayoutConstraint?
+
     // MARK: - UI Components
     
     private let scrollView: UIScrollView = {
@@ -43,6 +35,7 @@ class CheckInViewController: UIViewController {
     private let weightTextField: UITextField = {
         let textField = UITextField()
         textField.placeholder = "当前体重 (kg)"
+        textField.accessibilityLabel = "当前体重，公斤"
         textField.keyboardType = .decimalPad
         textField.borderStyle = .roundedRect
         textField.backgroundColor = AppTheme.Colors.secondaryBackground
@@ -54,17 +47,19 @@ class CheckInViewController: UIViewController {
         return textField
     }()
     
-    private let photoLabel: UILabel = {
+    private let contextLabel: UILabel = {
         let label = UILabel()
-        label.text = "上传体重秤照片 (可选)"
-        label.font = .systemFont(ofSize: 14)
+        label.font = .preferredFont(forTextStyle: .subheadline)
+        label.adjustsFontForContentSizeCategory = true
         label.textColor = AppTheme.Colors.secondaryLabel
+        label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }()
-    
+
     private let photoImageView: UIImageView = {
         let imageView = UIImageView()
+        imageView.isHidden = true
         imageView.contentMode = .scaleAspectFill
         imageView.clipsToBounds = true
         imageView.backgroundColor = AppTheme.Colors.tertiaryBackground
@@ -75,7 +70,7 @@ class CheckInViewController: UIViewController {
     
     private let selectPhotoButton: UIButton = {
         let button = UIButton(type: .system)
-        button.setTitle("选择照片", for: .normal)
+        button.setTitle("添加体重秤照片（可选）", for: .normal)
         button.setTitleColor(AppTheme.Colors.primary, for: .normal)
         button.backgroundColor = AppTheme.Colors.secondaryBackground
         button.layer.borderColor = AppTheme.Colors.primary.cgColor
@@ -95,6 +90,7 @@ class CheckInViewController: UIViewController {
     private let noteTextView: UITextView = {
         let textView = UITextView()
         textView.font = .systemFont(ofSize: 16)
+        textView.accessibilityLabel = "备注（可选）"
         textView.layer.borderColor = AppTheme.Colors.separator.cgColor
         textView.layer.borderWidth = 1
         textView.backgroundColor = AppTheme.Colors.secondaryBackground
@@ -132,8 +128,8 @@ class CheckInViewController: UIViewController {
     
     // MARK: - Initialization
     
-    init(planId: String = "") {
-        self.planId = planId
+    init(plan: BettingPlan) {
+        self.plan = plan
         super.init(nibName: nil, bundle: nil)
     }
     
@@ -151,21 +147,21 @@ class CheckInViewController: UIViewController {
         setupUI()
         setupBindings()
         setupKeyboardHandling()
-        loadActivePlan()
+        updateContext()
     }
-    
-    private func loadActivePlan() {
-        guard let userId = AuthRepository.shared.getCurrentUserId(), !userId.isEmpty else {
-            return
-        }
-        
-        viewModel.loadActivePlan(userId: userId) { [weak self] hasPlan in
-            if !hasPlan {
-                self?.showAlert(title: "提示", message: "暂无进行中的计划")
-            }
-        }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        updateContext()
     }
-    
+
+    private func updateContext() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月d日"
+        contextLabel.text = "\(plan.checkInDisplayName) · \(formatter.string(from: Date()))"
+    }
+
     // MARK: - Setup
     
     private func setupUI() {
@@ -174,7 +170,7 @@ class CheckInViewController: UIViewController {
         
         contentView.addSubview(titleLabel)
         contentView.addSubview(weightTextField)
-        contentView.addSubview(photoLabel)
+        contentView.addSubview(contextLabel)
         contentView.addSubview(photoImageView)
         contentView.addSubview(selectPhotoButton)
         contentView.addSubview(photoProgressView)
@@ -183,6 +179,11 @@ class CheckInViewController: UIViewController {
         contentView.addSubview(submitButton)
         contentView.addSubview(loadingIndicator)
         
+        let previewHeight = photoImageView.heightAnchor.constraint(equalToConstant: 0)
+        let previewSpacing = photoImageView.topAnchor.constraint(equalTo: selectPhotoButton.bottomAnchor)
+        photoPreviewHeight = previewHeight
+        photoPreviewSpacing = previewSpacing
+
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -199,28 +200,29 @@ class CheckInViewController: UIViewController {
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             
-            weightTextField.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 24),
+            contextLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 8),
+            contextLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            contextLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
+
+            weightTextField.topAnchor.constraint(equalTo: contextLabel.bottomAnchor, constant: 20),
             weightTextField.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             weightTextField.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             weightTextField.heightAnchor.constraint(equalToConstant: 44),
             
-            photoLabel.topAnchor.constraint(equalTo: weightTextField.bottomAnchor, constant: 24),
-            photoLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
-            photoLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
-            
-            photoImageView.topAnchor.constraint(equalTo: photoLabel.bottomAnchor, constant: 8),
+            selectPhotoButton.topAnchor.constraint(equalTo: weightTextField.bottomAnchor, constant: 16),
+            selectPhotoButton.leadingAnchor.constraint(equalTo: weightTextField.leadingAnchor),
+            selectPhotoButton.trailingAnchor.constraint(equalTo: weightTextField.trailingAnchor),
+            selectPhotoButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+
+            previewSpacing,
             photoImageView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            photoImageView.widthAnchor.constraint(equalToConstant: 200),
-            photoImageView.heightAnchor.constraint(equalToConstant: 200),
-            
-            selectPhotoButton.topAnchor.constraint(equalTo: photoImageView.bottomAnchor, constant: 8),
-            selectPhotoButton.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            selectPhotoButton.heightAnchor.constraint(equalToConstant: 48),
-            
-            photoProgressView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            photoProgressView.topAnchor.constraint(equalTo: selectPhotoButton.bottomAnchor, constant: 8),
-            
-            noteTextView.topAnchor.constraint(equalTo: photoProgressView.bottomAnchor, constant: 16),
+            photoImageView.widthAnchor.constraint(equalToConstant: 160),
+            previewHeight,
+
+            photoProgressView.trailingAnchor.constraint(equalTo: selectPhotoButton.trailingAnchor, constant: -8),
+            photoProgressView.centerYAnchor.constraint(equalTo: selectPhotoButton.centerYAnchor),
+
+            noteTextView.topAnchor.constraint(equalTo: photoImageView.bottomAnchor, constant: 16),
             noteTextView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             noteTextView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             noteTextView.heightAnchor.constraint(equalToConstant: 100),
@@ -244,6 +246,7 @@ class CheckInViewController: UIViewController {
         noteTextView.delegate = self
         
         let tapGesture = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
+        tapGesture.cancelsTouchesInView = false
         view.addGestureRecognizer(tapGesture)
     }
     
@@ -286,7 +289,8 @@ class CheckInViewController: UIViewController {
                 self?.submitButton.isEnabled = false
                 let offline = record.id.hasPrefix("offline-")
                 let title = offline ? "已存本机，待同步" : "打卡已保存"
-                let message = offline ? "联网后会同步体重记录；照片尚未上传。" :
+                let pendingSync = self?.photoImageView.image == nil ? "联网后会同步体重记录。" : "联网后会同步体重记录；照片尚未上传。"
+                let message = offline ? pendingSync :
                     (record.reviewStatus == .pending ? "记录待审核，通过后会计入进度。" : "可在打卡历史查看这条记录。")
                 self?.showAlert(title: title, message: message) {
                     self?.navigationController?.popViewController(animated: true)
@@ -340,9 +344,13 @@ class CheckInViewController: UIViewController {
         
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         
+        if let popover = alert.popoverPresentationController {
+            popover.sourceView = selectPhotoButton
+            popover.sourceRect = selectPhotoButton.bounds
+        }
         present(alert, animated: true)
     }
-    
+
     @objc private func submitTapped() {
         view.endEditing(true)
         if retryPhotoOnly {
@@ -361,13 +369,10 @@ class CheckInViewController: UIViewController {
         
         let note = noteTextView.text.isEmpty ? nil : noteTextView.text
         
-        if planId.isEmpty {
-            viewModel.createCheckInForAllActivePlans(weight: weight, note: note)
-        } else {
-            viewModel.createCheckIn(planId: planId, weight: weight, note: note)
-        }
+        updateContext()
+        viewModel.createCheckIn(planId: plan.id, weight: weight, note: note)
     }
-    
+
     @objc private func dismissKeyboard() {
         view.endEditing(true)
     }
@@ -437,13 +442,16 @@ extension CheckInViewController: UIImagePickerControllerDelegate, UINavigationCo
             return
         }
         
-        selectedImage = image
-        photoImageView.image = image
-        
-        // Compress and upload image
-        if let imageData = compressImage(image) {
-            viewModel.uploadPhoto(imageData: imageData)
+        guard let imageData = compressImage(image) else {
+            showAlert(title: "无法添加照片", message: "请换一张照片，或不添加照片直接打卡。")
+            return
         }
+        photoImageView.image = image
+        photoImageView.isHidden = false
+        photoPreviewHeight?.constant = 144
+        photoPreviewSpacing?.constant = 12
+        selectPhotoButton.setTitle("更换体重秤照片", for: .normal)
+        viewModel.uploadPhoto(imageData: imageData)
     }
     
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {

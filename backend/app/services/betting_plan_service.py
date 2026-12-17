@@ -239,7 +239,7 @@ class BettingPlanService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能接受自己创建的计划")
 
         # 有指定邀请时，只有被邀请人可以接受；没有邀请记录的计划保持开放接受兼容。
-        from app.models.invitation import Invitation, InvitationStatus
+        from app.models.invitation import Invitation, InvitationStatus, invitation_expired
         invitation = db.query(Invitation).filter(
             Invitation.plan_id == plan_id
         ).first()
@@ -253,6 +253,11 @@ class BettingPlanService:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="该邀请已被处理，无法再次接受"
+                )
+            if invitation_expired(invitation.expires_at):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="邀请已过期，无法接受该计划",
                 )
             
         # Check if already accepted

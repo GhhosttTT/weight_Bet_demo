@@ -392,12 +392,29 @@ class ProfileViewController: UIViewController {
                 case .success:
                     self.navigateToLogin()
                 case .failure(let error):
-                    self.showAlert(title: "删除失败", message: error.localizedDescription)
+                    if self.isDeletionOutcomeUncertain(error) {
+                        self.showAlert(
+                            title: "暂未确认删除结果",
+                            message: "请先确认账户是否仍可登录，不要重复提交删除请求。"
+                        )
+                    } else {
+                        self.showAlert(title: "删除失败", message: error.localizedDescription)
+                    }
                 }
             }
         }
     }
     
+    private func isDeletionOutcomeUncertain(_ error: Error) -> Bool {
+        guard let networkError = error as? NetworkError else { return false }
+        switch networkError {
+        case .timeoutError, .networkError, .serverError(500...599, _):
+            return true
+        default:
+            return false
+        }
+    }
+
     private func performLogout() {
         viewModel.logout()
         

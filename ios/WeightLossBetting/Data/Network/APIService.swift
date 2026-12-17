@@ -305,6 +305,28 @@ class APIService {
                        method: .delete)
             .validate()
             .response { response in
+                if response.response?.statusCode == 400, let data = response.data,
+                   let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   let detail = payload["detail"] as? String ?? payload["message"] as? String {
+                    switch detail {
+                    case "无法删除账户: 存在进行中的对赌计划,请等待计划完成或取消",
+                         "账户还有未结束的计划，请先完成或取消计划，再注销账户。":
+                        completion(.failure(NetworkError.validationError("还有未结束的计划。请先完成或取消计划，再删除账户。")))
+                        return
+                    case "无法删除账户: 存在冻结资金,请等待结算完成",
+                         "账户还有冻结资金，请等待结算完成后再注销。":
+                        completion(.failure(NetworkError.validationError("账户仍有冻结资金。请先等待结算完成，再删除账户。")))
+                        return
+                    case "账户余额还未处理，请先处理余额；如果余额有误，请联系支持。":
+                        completion(.failure(NetworkError.validationError("账户还有待处理余额。请先处理余额；有疑问请联系支持。")))
+                        return
+                    case "账户还有待处理的到账或出款交易，请等待处理完成后再注销。":
+                        completion(.failure(NetworkError.validationError("账户还有交易在处理中。请等处理完成后再删除账户。")))
+                        return
+                    default:
+                        break
+                    }
+                }
                 if let error = response.error {
                     completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {

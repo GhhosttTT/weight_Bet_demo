@@ -31,6 +31,13 @@ final class AuthInterceptor: RequestInterceptor {
             return
         }
         
+        // Never replay the irreversible account-delete operation, even after a token refresh.
+        if request.request?.httpMethod == "DELETE",
+           request.request?.url?.pathComponents.dropLast().last == "users" {
+            completion(.doNotRetryWithError(error))
+            return
+        }
+
         // Token expired, try to refresh
         refreshTokenSerialized { result in
             switch result {

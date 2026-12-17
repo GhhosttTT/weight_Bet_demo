@@ -88,7 +88,9 @@ class CreatePlanViewModel {
                     print("❌ [CreatePlanVM] 计划创建失败：\(error.localizedDescription)")
                     switch error as? NetworkError {
                     case .serverError(402, _)?: self?.onInsufficientBalance?()
-                    case .timeoutError?, .networkError?: self?.onCreationOutcomeUnknown?()
+                    case .timeoutError?, .networkError?, .serverError(500...599, _)?:
+                        // A server error may arrive after the plan and invitation were saved.
+                        self?.onCreationOutcomeUnknown?()
                     default:
                         let errorMessage = self?.parseError(error) ?? error.localizedDescription
                         self?.onError?(errorMessage)

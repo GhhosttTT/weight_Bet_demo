@@ -8,12 +8,13 @@ class PlanDetailViewModel {
     private var planId: String
     private var detailRequestID: UUID?
     private var acceptingPlan = false
+    private var cancellingPlan = false
     
     var plan: BettingPlan?
     
     var onPlanLoadStarted: (() -> Void)?
     var onPlanLoadFailed: ((Error) -> Void)?
-    var onAcceptanceNeedsRefresh: ((String) -> Void)?
+    var onPlanActionNeedsRefresh: ((String) -> Void)?
     var onPlanUpdated: ((BettingPlan) -> Void)?
     var onError: ((String) -> Void)?
     var onLoadingChanged: ((Bool) -> Void)?
@@ -124,7 +125,7 @@ class PlanDetailViewModel {
                         self.onPlanLoadFailed?(error)
                     case .serverError(400...499, let message)?:
                         self.plan = nil
-                        self.onAcceptanceNeedsRefresh?("\(message)请重新加载计划确认当前状态。")
+                        self.onPlanActionNeedsRefresh?("\(message)请重新加载计划确认当前状态。")
                     default:
                         self.showUnconfirmedAcceptance()
                     }
@@ -137,7 +138,7 @@ class PlanDetailViewModel {
 
     private func showUnconfirmedAcceptance() {
         plan = nil
-        onAcceptanceNeedsRefresh?("暂未确认是否已接受。请先重新加载计划确认状态，不要重复提交。")
+        onPlanActionNeedsRefresh?("暂未确认是否已接受。请先重新加载计划确认状态，不要重复提交。")
     }
 
     func confirmPlan() {
@@ -181,19 +182,39 @@ class PlanDetailViewModel {
     }
     
     func cancelPlan() {
+        guard !cancellingPlan, let plan, let userID = AuthRepository.shared.getCurrentUserId(),
+              plan.creatorId == userID,
+              [.pending, .pendingConfirmation].contains(plan.status) else { return }
+        let requestedPlan = planId
+        cancellingPlan = true
         onLoadingChanged?(true)
-        
-        repository.cancelBettingPlan(planId: planId) { [weak self] result in
+
+        repository.cancelBettingPlan(planId: requestedPlan) { [weak self] result in
             DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
+                guard let self else { return }
+                self.cancellingPlan = false
+                guard self.planId == requestedPlan else { return }
+                self.onLoadingChanged?(false)
+                self.plan = nil
+                guard AuthRepository.shared.getCurrentUserId() == userID else {
+                    self.onPlanLoadFailed?(NetworkError.unauthorizedError("登录状态已变更，请重新登录。"))
+                    return
+                }
+
                 switch result {
                 case .success:
-                    self?.onActionSuccess?("计划已取消，赌金已返还")
-                    self?.loadPlanDetail()
-                    
+                    let message = plan.betAmount > 0 ? "计划已取消，赌金已返还" : "计划已取消"
+                    self.onActionSuccess?(message)
+                    self.loadPlanDetail()
                 case .failure(let error):
-                    self?.onError?(error.localizedDescription)
+                    switch error as? NetworkError {
+                    case .unauthorizedError?:
+                        self.onPlanLoadFailed?(error)
+                    case .serverError(400...499, let message)?:
+                        self.onPlanActionNeedsRefresh?("\(message)请重新加载计划确认当前状态。")
+                    default:
+                        self.onPlanActionNeedsRefresh?("暂未确认计划是否已取消。请先重新加载计划确认状态，不要重复提交。")
+                    }
                 }
             }
         }

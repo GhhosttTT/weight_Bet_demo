@@ -457,6 +457,14 @@ class APIService {
                        method: .post)
             .validate()
             .response { response in
+                if response.response?.statusCode == 400,
+                   let data = response.data,
+                   let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   let detail = payload["detail"] as? String ?? payload["message"] as? String,
+                   detail == "只有待接受或待二次确认的计划可以取消" {
+                    completion(.failure(NetworkError.serverError(400, "计划状态已变更，此次没有取消。")))
+                    return
+                }
                 if let error = response.error {
                     completion(.failure(self.userFacingError(error, response: response.response, data: response.data, request: response.request)))
                 } else {

@@ -526,7 +526,7 @@ class PlanDetailViewController: UIViewController {
         viewModel.onPlanLoadFailed = { [weak self] error in
             self?.showPlanUnavailable(error)
         }
-        viewModel.onAcceptanceNeedsRefresh = { [weak self] message in
+        viewModel.onPlanActionNeedsRefresh = { [weak self] message in
             guard let self else { return }
             self.scrollView.isHidden = true
             self.hideAllButtons()
@@ -958,7 +958,9 @@ class PlanDetailViewController: UIViewController {
     // MARK: - Actions
     
     @objc private func cancelTapped() {
-        let alert = UIAlertController(title: "确认", message: "确定要取消这个计划吗？取消后赌金将全额返还。", preferredStyle: .alert)
+        guard let plan = viewModel.plan else { return }
+        let message = plan.betAmount > 0 ? "确定要取消这个计划吗？取消后赌金将全额返还。" : "确定要取消这个计划吗？"
+        let alert = UIAlertController(title: "确认", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "确定", style: .destructive) { [weak self] _ in
             if self?.usesRevokeAction == true {

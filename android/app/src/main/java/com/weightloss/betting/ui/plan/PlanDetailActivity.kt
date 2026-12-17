@@ -142,6 +142,11 @@ class PlanDetailActivity : BaseActivity() {
                         state.message
                     }
                     binding.btnRetryPlanDetail.visibility = if (state.canRetry) View.VISIBLE else View.GONE
+                    binding.btnRetryPlanDetail.text = if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance) {
+                        "查询最新状态"
+                    } else {
+                        getString(R.string.plan_retry_loading)
+                    }
                     binding.layoutPlanError.visibility = View.VISIBLE
                 }
             }
@@ -177,6 +182,13 @@ class PlanDetailActivity : BaseActivity() {
                         intent.putExtra("plan_id", id)
                         chargeLauncher.launch(intent)
                     }
+                }
+                is AcceptPlanState.VerifyAcceptance -> {
+                    pendingInitialWeight = null
+                    pendingTargetWeight = null
+                    binding.etParticipantInitialWeight.text?.clear()
+                    binding.etParticipantTargetWeight.text?.clear()
+                    binding.layoutAcceptPlan.visibility = View.GONE
                 }
                 is AcceptPlanState.InvitationUnavailable -> {
                     binding.layoutAcceptPlan.visibility = View.GONE
@@ -407,7 +419,13 @@ class PlanDetailActivity : BaseActivity() {
     private fun setupListeners() {
         binding.btnBackFromPlanError.setOnClickListener { finish() }
         binding.btnRetryPlanDetail.setOnClickListener {
-            planId?.let { viewModel.loadPlanDetail(it, forceRefresh = true) }
+            planId?.let {
+                if (viewModel.acceptPlanState.value is AcceptPlanState.VerifyAcceptance) {
+                    viewModel.verifyAcceptance(it)
+                } else {
+                    viewModel.loadPlanDetail(it, forceRefresh = true)
+                }
+            }
         }
         binding.btnCheckIn.setOnClickListener {
             planId?.let { id ->

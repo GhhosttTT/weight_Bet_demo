@@ -30,6 +30,7 @@ sealed class AcceptPlanState {
     object Loading : AcceptPlanState()
     object Success : AcceptPlanState()
     object InvitationUnavailable : AcceptPlanState()
+    data class VerifyAcceptance(val actorId: String, val uncertain: Boolean) : AcceptPlanState()
     data class Error(val message: String) : AcceptPlanState()
     data class PaymentRequired(val requiredAmount: Double, val message: String) : AcceptPlanState()
 }
@@ -109,6 +110,7 @@ class PlanDetailViewModel @Inject constructor(
     private var planDetailJob: Job? = null
 
     fun loadPlanDetail(planId: String, forceRefresh: Boolean = false) {
+        if (_acceptPlanState.value is AcceptPlanState.VerifyAcceptance) return
         planDetailJob?.cancel()
         planDetailJob = viewModelScope.launch {
             _planDetailState.value = PlanDetailState.Loading
@@ -176,6 +178,54 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
 
+    private fun acceptanceNeedsVerification(verification: AcceptPlanState.VerifyAcceptance, message: String) {
+        _acceptPlanState.value = verification
+        _planDetailState.value = PlanDetailState.Error(message, canRetry = true)
+    }
+
+    /** A check after a submitted response reads server state; it never resends the old form. */
+    fun verifyAcceptance(planId: String) {
+        val verification = _acceptPlanState.value as? AcceptPlanState.VerifyAcceptance ?: return
+        planDetailJob?.cancel()
+        planDetailJob = viewModelScope.launch {
+            _planDetailState.value = PlanDetailState.Loading
+            val result = bettingPlanRepository.getPlanDetails(planId, forceRefresh = true)
+            ensureActive()
+            if (tokenManager.getUserId() != verification.actorId) {
+                _planDetailState.value = PlanDetailState.Error("登录状态已变更，请返回后重新登录。", false)
+                return@launch
+            }
+            when (result) {
+                is NetworkResult.Success -> {
+                    val plan = result.data
+                    if (plan.id == planId && plan.participantId == verification.actorId && plan.status != "pending") {
+                        _acceptPlanState.value = AcceptPlanState.Idle
+                        _planDetailState.value = PlanDetailState.Success(plan)
+                    } else if (plan.id == planId && plan.status == "pending" && plan.participantId == null) {
+                        acceptanceNeedsVerification(
+                            verification,
+                            if (verification.uncertain) {
+                                "暂未查到参与结果。请稍后再查，或返回邀请列表；不要重复提交。"
+                            } else {
+                                "没有接受这项邀请。请返回列表查看，或重新查询最新状态。"
+                            }
+                        )
+                    } else {
+                        _acceptPlanState.value = AcceptPlanState.InvitationUnavailable
+                    }
+                }
+                is NetworkResult.Error -> {
+                    if (isMissingInvitation(result.exception)) {
+                        _acceptPlanState.value = AcceptPlanState.InvitationUnavailable
+                    } else {
+                        acceptanceNeedsVerification(verification, "暂时查不到最新状态，请检查网络后再查，或返回。")
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
     fun acceptPlan(
         planId: String,
         initialWeight: String,
@@ -204,13 +254,33 @@ class PlanDetailViewModel @Inject constructor(
             targetWeight = targetWeightDouble
         )
         
-        if (_acceptPlanState.value in setOf(AcceptPlanState.Loading, AcceptPlanState.InvitationUnavailable)) return
+        if (_acceptPlanState.value is AcceptPlanState.VerifyAcceptance ||
+            _acceptPlanState.value in setOf(AcceptPlanState.Loading, AcceptPlanState.InvitationUnavailable)
+        ) return
         _acceptPlanState.value = AcceptPlanState.Loading
         viewModelScope.launch {
+            val actorId = tokenManager.getUserId()
+            if (actorId.isNullOrBlank()) {
+                _acceptPlanState.value = AcceptPlanState.Error("登录已失效，请重新登录。")
+                return@launch
+            }
             if (!checkInvitationBeforeResponding(planId)) return@launch
-            when (val result = bettingPlanRepository.acceptPlan(planId, request)) {
+            if (tokenManager.getUserId() != actorId) return@launch
+            val result = bettingPlanRepository.acceptPlan(planId, request)
+            ensureActive()
+            if (tokenManager.getUserId() != actorId) {
+                _planDetailState.value = PlanDetailState.Error("登录状态已变更，请返回后重新登录。", false)
+                return@launch
+            }
+            when (result) {
                 is NetworkResult.Success -> {
-                    _acceptPlanState.value = AcceptPlanState.Success
+                    val plan = result.data
+                    val review = AcceptPlanState.VerifyAcceptance(actorId, uncertain = true)
+                    acceptanceNeedsVerification(review, "尚未核实参与结果。请查询最新状态，不要重复提交。")
+                    if (plan.id == planId && plan.participantId == actorId && plan.status != "pending") {
+                        // The write response can omit names and other detail fields; render the fresh result.
+                        verifyAcceptance(planId)
+                    }
                 }
                 is NetworkResult.Error -> {
                     // 检查是否是余额不足错误
@@ -222,16 +292,18 @@ class PlanDetailViewModel @Inject constructor(
                             )
                         }
                         else -> {
-                            if (isMissingInvitation(exception)) {
-                                _acceptPlanState.value = AcceptPlanState.InvitationUnavailable
-                            } else {
-                                // A withdrawal may win after the preflight and return 400.
-                                if (checkInvitationBeforeResponding(planId)) {
-                                    _acceptPlanState.value = AcceptPlanState.Error(
-                                        exception.message ?: "接受计划失败"
-                                    )
+                            val definitiveRejection = exception is NetworkException.ServerError &&
+                                exception.code in setOf(400, 403, 404, 409, 410, 422)
+                            val review = AcceptPlanState.VerifyAcceptance(actorId, uncertain = !definitiveRejection)
+                            acceptanceNeedsVerification(
+                                review,
+                                if (definitiveRejection) {
+                                    "这次提交未被接受，请查询最新状态。"
+                                } else {
+                                    "未能确认是否已接受，请先查询最新状态，不要重复提交。"
                                 }
-                            }
+                            )
+                            if (definitiveRejection) verifyAcceptance(planId)
                         }
                     }
                 }

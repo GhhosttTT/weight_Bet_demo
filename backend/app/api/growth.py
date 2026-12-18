@@ -71,7 +71,7 @@ class ShareClickRequest(BaseModel):
 
 
 class CreateResultShareRequest(BaseModel):
-    display_mode: Literal["metric", "completion"] = "metric"
+    display_mode: Literal["metric", "completion"] = "completion"
 
 
 @router.post("/events")
@@ -149,7 +149,8 @@ def create_result_share(
     achieved = settlement.creator_achieved if user_id == plan.creator_id else settlement.participant_achieved
     if not achieved:
         raise HTTPException(status_code=409, detail="完成目标后才能分享成果")
-    display_mode = request.display_mode if request else "metric"
+    explicit_mode = request is not None and "display_mode" in request.model_fields_set
+    display_mode = request.display_mode if request else "completion"
     share = db.query(AchievementShare).filter(
         AchievementShare.plan_id == plan_id,
         AchievementShare.user_id == user_id,
@@ -179,7 +180,10 @@ def create_result_share(
             event_metadata={"plan_id": plan_id, "re_shared": True}, referral_code=share.share_token,
         )
         db.commit()
-    elif request is not None and share.display_mode != display_mode:
+    elif not explicit_mode and share.display_mode == "metric":
+        # Keep historical permissions unchanged without returning a metric link by default.
+        raise HTTPException(status_code=409, detail="此成果链接会展示减重数值，请明确选择要分享的内容。")
+    elif explicit_mode and share.display_mode != display_mode:
         share.display_mode = display_mode
         db.commit()
     share_path = f"/api/growth/result-shares/{share.share_token}/landing"

@@ -965,6 +965,7 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     response = client.post(
         f"/api/growth/plans/{plan_id}/result-share",
         headers=admin_context["member"],
+        json={"display_mode": "metric"},
     )
     assert response.status_code == 200
     share_url = response.json()["share_url"]
@@ -990,6 +991,16 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     assert preview.status_code == 200
     assert preview.headers["content-type"].startswith("image/svg+xml")
     assert "减重 6.0 kg" in preview.text
+    for payload in ({}, {"json": {}}):
+        unspecified = client.post(
+            f"/api/growth/plans/{plan_id}/result-share",
+            headers=admin_context["member"],
+            **payload,
+        )
+        assert unspecified.status_code == 409
+        assert "share_url" not in unspecified.json()
+        assert "减重 6.0 kg" in client.get(share_url).text
+
     support = client.post(
         share_url.replace("/landing", "/support"),
         json={"anonymous_id": "viewer-1", "reaction": "clap"},
@@ -1028,6 +1039,10 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     assert re_shared.status_code == 200
     assert re_shared.json()["share_token"] != response.json()["share_token"]
     assert client.get(re_shared.json()["share_url"]).status_code == 200
+    new_landing = client.get(re_shared.json()["share_url"])
+    assert "目标已完成" in new_landing.text
+    assert "6.0 kg" not in new_landing.text
+    assert client.get(share_url).status_code == 404
     plan_revoke = client.post(
         f"/api/growth/plans/{plan_id}/result-share/revoke",
         headers=admin_context["member"],
@@ -1037,7 +1052,8 @@ def test_winner_can_create_result_share_and_public_landing_is_sanitized(admin_co
     assert client.get(re_shared.json()["share_url"]).status_code == 404
 
 
-def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(admin_context):
+@pytest.mark.parametrize("payload", [{}, {"json": {}}, {"json": {"display_mode": "completion"}}])
+def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(admin_context, payload):
     client = admin_context["client"]
     plan_id = str(uuid.uuid4())
     db = Session()
@@ -1054,8 +1070,20 @@ def test_result_share_click_and_support_are_idempotent_for_anonymous_visitor(adm
     ))
     db.commit()
     db.close()
-    share = client.post(f"/api/growth/plans/{plan_id}/result-share", headers=admin_context["member"]).json()
+    created = client.post(f"/api/growth/plans/{plan_id}/result-share", headers=admin_context["member"], **payload)
+    assert created.status_code == 200
+    share = created.json()
     token = share["share_token"]
+    public = client.get(f"/api/growth/result-shares/{token}")
+    assert public.status_code == 200
+    assert public.json()["display_mode"] == "completion"
+    assert public.json()["weight_loss"] is None
+    landing = client.get(share["share_url"])
+    preview = client.get(share["share_url"].replace("/landing", "/og-image.svg"))
+    for rendered in (landing, preview):
+        assert rendered.status_code == 200
+        assert "目标已完成" in rendered.text
+        assert "6.0 kg" not in rendered.text
     click_url = f"/api/growth/result-shares/{token}/share-clicked"
     support_url = f"/api/growth/result-shares/{token}/support"
     assert client.post(support_url, json={"reaction": "clap"}).status_code == 422

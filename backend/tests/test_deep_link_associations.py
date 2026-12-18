@@ -91,13 +91,27 @@ def test_web_register_fallback_supports_existing_account_login():
     assert "script-src 'self' 'unsafe-inline'" in response.headers["content-security-policy"]
 
 
-def test_web_invitation_handoff_has_acceptance_form():
+def test_web_invitation_handoff_is_read_only():
     code = "handoff-code-abcdefghijklmnopqrstuvwxyz-123456"
-    response = TestClient(app).get(f"/accept-invite?handoff={code}")
+    client = TestClient(app)
+    response = client.get(f"/accept-invite?handoff={code}")
 
     assert response.status_code == 200
-    assert "接受好友的目标" in response.text
-    assert "/api/invitations?status=pending" in response.text
-    assert "/api/betting-plans/" in response.text
-    assert "接受这个目标" in response.text
+    assert "查看好友邀请" in response.text
+    assert "accept-form" not in response.text
+    assert "接受这个目标" not in response.text
+    assert code not in response.text
+    assert "src='/web-static/accept-invite.js'" in response.text
     assert response.headers["cache-control"] == "private, no-store, max-age=0"
+    assert response.headers["content-security-policy"] == "default-src 'self'"
+    script = client.get("/web-static/accept-invite.js")
+    assert script.status_code == 200
+    assert script.headers["content-type"].startswith("text/javascript")
+    assert 'new URLSearchParams(window.location.search)' in script.text
+    assert "/api/auth/handoff/redeem" in script.text
+    assert "/api/invitations" not in script.text
+    assert "/api/betting-plans/" not in script.text
+    assert "请打开 App，进入邀请列表确认具体邀请" in script.text
+    assert "请返回原页面重新登录" in script.text
+    style = client.get("/web-static/accept-invite.css")
+    assert style.status_code == 200 and style.headers["content-type"].startswith("text/css")

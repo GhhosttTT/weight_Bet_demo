@@ -2,6 +2,7 @@ package com.weightloss.betting.ui.auth
 
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.RegisterRequest
@@ -18,7 +19,8 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class RegisterViewModel @Inject constructor(
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val savedState: SavedStateHandle
 ) : ViewModel() {
     
     private val _registerState = MutableLiveData<RegisterState>()
@@ -31,17 +33,43 @@ class RegisterViewModel @Inject constructor(
         viewModelScope.launch { authRepository.recordRegisterStarted(referralCode, anonymousId, growthSource, growthCampaign) }
     }
 
+    // Preserve only the attempt outcome, never the one-time link or credentials.
+    private val _handoffState = MutableLiveData<HandoffState>(
+        when (savedState.get<String>(HANDOFF_ATTEMPT)) {
+            "expired" -> HandoffState.Expired
+            "success" -> HandoffState.Success
+            null -> null
+            else -> HandoffState.Unavailable
+        }
+    )
+    val handoffState: LiveData<HandoffState> = _handoffState
+
     fun redeemHandoff(code: String) {
-        _registerState.value = RegisterState.Loading
+        if (savedState.contains(HANDOFF_ATTEMPT)) return
+        savedState[HANDOFF_ATTEMPT] = "started"
+        _handoffState.value = HandoffState.Loading
         viewModelScope.launch {
             when (val result = authRepository.redeemHandoff(code)) {
-                is NetworkResult.Success -> _registerState.value = RegisterState.Success
-                is NetworkResult.Error -> _registerState.value = RegisterState.Error(result.exception.message ?: "登录交接失败")
+                is NetworkResult.Success -> {
+                    savedState[HANDOFF_ATTEMPT] = "success"
+                    _handoffState.value = HandoffState.Success
+                }
+                is NetworkResult.Error -> {
+                    val error = result.exception
+                    val expired = error is NetworkException.ServerError && error.code == 400 &&
+                        error.message == "登录交接链接已失效，请重新注册"
+                    savedState[HANDOFF_ATTEMPT] = if (expired) "expired" else "unavailable"
+                    _handoffState.value = if (expired) HandoffState.Expired else HandoffState.Unavailable
+                }
                 is NetworkResult.Loading -> Unit
             }
         }
     }
-    
+
+    private companion object {
+        const val HANDOFF_ATTEMPT = "handoff_attempt"
+    }
+
     /**
      * 用户注册
      */
@@ -176,4 +204,12 @@ sealed class RegisterState {
     object Loading : RegisterState()
     object Success : RegisterState()
     data class Error(val message: String) : RegisterState()
+}
+
+
+sealed class HandoffState {
+    object Loading : HandoffState()
+    object Success : HandoffState()
+    object Expired : HandoffState()
+    object Unavailable : HandoffState()
 }

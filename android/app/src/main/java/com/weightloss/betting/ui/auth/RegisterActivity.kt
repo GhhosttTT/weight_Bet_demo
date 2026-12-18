@@ -48,8 +48,12 @@ class RegisterActivity : BaseActivity() {
             viewModel.recordRegisterStarted(code, anonymousId, growthSource ?: "android_register", growthCampaign)
         }
         
-        setupViews()
-        observeViewModel()
+        if (handoffCode != null || viewModel.handoffState.value != null) {
+            showHandoff()
+        } else {
+            setupViews()
+            observeViewModel()
+        }
     }
     
     private fun setupViews() {
@@ -75,17 +79,42 @@ class RegisterActivity : BaseActivity() {
             )
         }
         
-        // 返回登录
-        binding.tvLogin.setOnClickListener {
-            startActivity(Intent(this, LoginActivity::class.java).apply {
-                referralCode?.let { putExtra("growth_referral_code", it) }
-                growthSource?.let { putExtra("growth_source", it) }
-                growthCampaign?.let { putExtra("growth_campaign", it) }
-            })
-            finish()
+        binding.tvLogin.setOnClickListener { openLogin() }
+    }
+
+    private fun showHandoff() {
+        binding.registrationFields.visibility = View.GONE
+        binding.tvTitle.setText(R.string.handoff_title)
+        binding.handoffPanel.visibility = View.VISIBLE
+        binding.handoffLogin.setOnClickListener { openLogin() }
+
+        viewModel.handoffState.observe(this) { state ->
+            when (state) {
+                HandoffState.Loading -> {
+                    binding.handoffMessage.setText(R.string.handoff_loading)
+                    binding.handoffLogin.visibility = View.GONE
+                }
+                HandoffState.Expired, HandoffState.Unavailable -> {
+                    binding.handoffMessage.setText(
+                        if (state == HandoffState.Expired) R.string.handoff_expired
+                        else R.string.handoff_unavailable
+                    )
+                    binding.handoffLogin.visibility = View.VISIBLE
+                }
+                HandoffState.Success -> navigateToMain()
+            }
         }
     }
-    
+
+    private fun openLogin() {
+        startActivity(Intent(this, LoginActivity::class.java).apply {
+            referralCode?.let { putExtra("growth_referral_code", it) }
+            growthSource?.let { putExtra("growth_source", it) }
+            growthCampaign?.let { putExtra("growth_campaign", it) }
+        })
+        finish()
+    }
+
     private fun observeViewModel() {
         // 观察注册状态
         viewModel.registerState.observe(this) { state ->

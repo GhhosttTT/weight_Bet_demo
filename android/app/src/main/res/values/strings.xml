@@ -58,4 +58,9 @@
     <string name="create_plan_result_unknown">暂时无法确认计划是否已创建。请先查看我的计划，不要重复提交。</string>
     <string name="create_plan_verify_list">查看我的计划</string>
     <string name="create_plan_insufficient_balance">余额不足，计划未创建。可调整金额后手动提交。</string>
+    <string name="handoff_title">在 App 登录</string>
+    <string name="handoff_loading">正在验证登录链接…</string>
+    <string name="handoff_expired">登录链接已失效。请用已有账号登录，或回到网页重新获取登录链接。</string>
+    <string name="handoff_unavailable">暂时无法使用这个链接登录。请用已有账号登录，或回到网页重新获取登录链接。</string>
+    <string name="handoff_login">用已有账号登录</string>
 </resources>

@@ -228,6 +228,41 @@
             android:clickable="true"
             android:focusable="true" />
 
+        <androidx.constraintlayout.widget.Group
+            android:id="@+id/registrationFields"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:constraint_referenced_ids="tilEmail,tilPassword,tilConfirmPassword,tilNickname,tvGenderLabel,spinnerGender,tilAge,tilHeight,tilCurrentWeight,btnRegister,tvLogin" />
+
+        <LinearLayout
+            android:id="@+id/handoffPanel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:orientation="vertical"
+            android:visibility="gone"
+            app:layout_constraintTop_toBottomOf="@id/tvTitle"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintEnd_toEndOf="parent">
+
+            <TextView
+                android:id="@+id/handoffMessage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:textAppearance="?attr/textAppearanceBody1"
+                android:textColor="@color/brand_text" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/handoffLogin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="@string/handoff_login"
+                android:textAllCaps="false"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <!-- Progress Bar -->
         <ProgressBar
             android:id="@+id/progressBar"

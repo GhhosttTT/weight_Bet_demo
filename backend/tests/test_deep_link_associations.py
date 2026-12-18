@@ -46,7 +46,9 @@ def test_web_register_fallback_preserves_referral_code():
     assert 'const attributionCampaign="winter"' in response.text
     assert "data.growth_source=attributionSource" in response.text
     assert "data.growth_campaign=attributionCampaign||undefined" in response.text
-    assert "账号已准备好，点击下方按钮继续创建目标" in response.text
+    assert "账号已准备好。点击「在 App 中继续」查看下一步。" in response.text
+    assert "id='continue-app' hidden>在 App 中继续" in response.text
+    assert "打开移动端继续创建目标" not in response.text
     assert "id='continue-app'" in response.text
     assert "/api/auth/handoff" in response.text
     assert "/api/auth/register" in response.text
@@ -71,15 +73,23 @@ def test_web_handoff_fallback_continues_into_first_plan_creation():
 
     assert register.status_code == 200
     assert "location.replace('/create-plan?handoff=" in register.text
+    assert "正在打开 App 操作指引" in register.text
     assert register.headers["cache-control"] == "no-store, max-age=0"
 
     create_plan = TestClient(app).get(f"/create-plan?handoff={code}")
     assert create_plan.status_code == 200
-    assert "/api/auth/handoff/redeem" in create_plan.text
-    assert "/api/betting-plans" in create_plan.text
-    assert "name='invitee_email'" in create_plan.text
-    assert "data.invitee_email" in create_plan.text
-    assert "创建我的目标" in create_plan.text
+    assert 'data-destination=' in create_plan.text
+    assert '<form' not in create_plan.text and code not in create_plan.text
+    assert "src='/web-static/accept-invite.js'" in create_plan.text
+    assert create_plan.headers["content-security-policy"] == "default-src 'self'"
+    assert create_plan.headers["cache-control"].startswith("private, no-store")
+    assert create_plan.headers["referrer-policy"] == "no-referrer"
+    missing = TestClient(app).get("/create-plan")
+    assert missing.status_code == 200 and '<form' not in missing.text
+    settings_script = TestClient(app).get("/web-static/accept-invite.js")
+    assert '打开 App，在 App 首页创建计划' in settings_script.text
+    assert "如有需要，请使用同一账号在 App 内登录" in settings_script.text
+    assert '/api/betting-plans' not in settings_script.text
 
 
 def test_web_register_fallback_supports_existing_account_login():
@@ -104,6 +114,7 @@ def test_web_invitation_handoff_is_read_only():
     assert "src='/web-static/accept-invite.js'" in response.text
     assert response.headers["cache-control"] == "private, no-store, max-age=0"
     assert response.headers["content-security-policy"] == "default-src 'self'"
+    assert response.headers["referrer-policy"] == "no-referrer"
     script = client.get("/web-static/accept-invite.js")
     assert script.status_code == 200
     assert script.headers["content-type"].startswith("text/javascript")

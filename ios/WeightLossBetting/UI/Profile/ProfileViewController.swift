@@ -333,8 +333,8 @@ class ProfileViewController: UIViewController {
                 case .authorized, .provisional, .ephemeral:
                     // Already authorized - show status
                     let alert = UIAlertController(
-                        title: "已启用通知",
-                        message: "您已经在接收通知。如需更改设置，请前往 iOS 设置 > Weight Loss Betting > 通知。",
+                        title: "已允许通知",
+                        message: "系统已允许通知。您可在 iOS 设置中更改通知权限。",
                         preferredStyle: .alert
                     )
                     alert.addAction(UIAlertAction(title: "好的", style: .default))

@@ -151,7 +151,8 @@ def export_user_data(
     return JSONResponse(
         content=export_data,
         headers={
-            "Content-Disposition": f"attachment; filename=user_data_{user_id}.json"
+            "Content-Disposition": f"attachment; filename=user_data_{user_id}.json",
+            "Cache-Control": "no-store",
         }
     )
 

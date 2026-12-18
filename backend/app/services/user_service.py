@@ -296,7 +296,9 @@ class UserService:
         ]
         
         # 收集结算记录 (作为创建者或参与者)
-        all_plan_ids = [p.id for p in creator_plans] + [p.id for p in participant_plans]
+        creator_plan_ids = {p.id for p in creator_plans}
+        participant_plan_ids = {p.id for p in participant_plans}
+        all_plan_ids = creator_plan_ids | participant_plan_ids
         settlements = db.query(Settlement).filter(Settlement.plan_id.in_(all_plan_ids)).all() if all_plan_ids else []
         settlements_data = [
             {
@@ -304,8 +306,12 @@ class UserService:
                 "plan_id": settlement.plan_id,
                 "creator_achieved": settlement.creator_achieved,
                 "participant_achieved": settlement.participant_achieved,
-                "creator_final_weight": settlement.creator_final_weight,
-                "participant_final_weight": settlement.participant_final_weight,
+                "creator_final_weight": (
+                    settlement.creator_final_weight if settlement.plan_id in creator_plan_ids else None
+                ),
+                "participant_final_weight": (
+                    settlement.participant_final_weight if settlement.plan_id in participant_plan_ids else None
+                ),
                 "creator_amount": settlement.creator_amount,
                 "participant_amount": settlement.participant_amount,
                 "platform_fee": settlement.platform_fee,

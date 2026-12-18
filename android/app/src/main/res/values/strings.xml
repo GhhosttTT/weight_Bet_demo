@@ -63,4 +63,5 @@
     <string name="handoff_expired">登录链接已失效。请用已有账号登录，或回到网页重新获取登录链接。</string>
     <string name="handoff_unavailable">暂时无法使用这个链接登录。请用已有账号登录，或回到网页重新获取登录链接。</string>
     <string name="handoff_login">用已有账号登录</string>
+    <string name="plan_local_cutoff">截止时间（设备时区）：%1$s（UTC%2$s）</string>
 </resources>

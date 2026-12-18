@@ -161,6 +161,7 @@ class PlanDetailViewController: UIViewController {
         // Date range
         let dateRangeTitleLabel = createTitleLabel(text: "计划时间")
         dateRangeLabel = createValueLabel()
+        dateRangeLabel.numberOfLines = 0
         
         // Creator info (name/email)
         let creatorInfoTitleLabel = createTitleLabel(text: "创建者")
@@ -807,7 +808,13 @@ class PlanDetailViewController: UIViewController {
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let startDateStr = dateFormatter.string(from: plan.startDate)
         let endDateStr = dateFormatter.string(from: plan.endDate)
-        dateRangeLabel.text = "\(startDateStr) 至 \(endDateStr)"
+        let cutoffFormatter = DateFormatter()
+        cutoffFormatter.locale = Locale(identifier: "en_US_POSIX")
+        cutoffFormatter.calendar = Calendar(identifier: .gregorian)
+        cutoffFormatter.timeZone = .current
+        cutoffFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss 'UTC'xxx"
+        let cutoff = cutoffFormatter.string(from: plan.endDate)
+        dateRangeLabel.text = "\(startDateStr) 至 \(endDateStr)\n实际截止（本地）：\(cutoff)"
         
         // Creator info
         let (creatorNickname, creatorEmail) = viewModel.getCreatorNicknameAndEmail()

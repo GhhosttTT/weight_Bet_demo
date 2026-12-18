@@ -69,6 +69,16 @@
                     android:inputType="none" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <TextView
+                android:id="@+id/tvLocalCutoff"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="@color/brand_text_secondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
             <!-- Initial Weight -->
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"

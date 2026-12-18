@@ -134,11 +134,30 @@ class CreatePlanActivity : BaseActivity() {
             val startStr = displayDateFormat.format(startDate)
             val endStr = displayDateFormat.format(endDate)
             binding.etDateRange.setText("$startStr 至 $endStr")
+            showLocalCutoffTime()
         }
         
         datePicker.show(supportFragmentManager, "DATE_RANGE_PICKER")
     }
     
+    override fun onResume() {
+        super.onResume()
+        showLocalCutoffTime()
+    }
+
+    private fun showLocalCutoffTime() {
+        val cutoff = endDate ?: return
+        val zone = TimeZone.getDefault()
+        val localTime = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply {
+            timeZone = zone
+        }.format(cutoff)
+        val offset = SimpleDateFormat("XXX", Locale.US).apply {
+            timeZone = zone
+        }.format(cutoff).let { if (it == "Z") "+00:00" else it }
+        binding.tvLocalCutoff.text = getString(R.string.plan_local_cutoff, localTime, offset)
+        binding.tvLocalCutoff.visibility = View.VISIBLE
+    }
+
     private fun showCreateStatus(message: String) {
         binding.tvCreateStatus.text = message
         binding.tvCreateStatus.visibility = View.VISIBLE

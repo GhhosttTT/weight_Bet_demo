@@ -362,6 +362,10 @@ class CheckInHistoryCell: UITableViewCell {
             accessibilityTraits.remove(.button)
         }
         let dateFormatter = DateFormatter()
+        // The API's check-in date is a calendar day decoded at UTC midnight.
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.calendar = Calendar(identifier: .gregorian)
+        dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
         dateFormatter.dateFormat = "yyyy-MM-dd"
         dateLabel.text = dateFormatter.string(from: checkIn.checkInDate)
         

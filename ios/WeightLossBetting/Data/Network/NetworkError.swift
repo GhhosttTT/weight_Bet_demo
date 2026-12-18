@@ -69,3 +69,20 @@ enum CheckInWriteError: LocalizedError {
         }
     }
 }
+
+
+enum HandoffLoginNotice: String, Error {
+    case expired
+    case unavailable
+
+    static let storageKey = "growth_handoff_login_notice"
+
+    var message: String {
+        switch self {
+        case .expired:
+            return "此登录链接已失效。请使用已有账号登录，或返回原网页获取新链接。"
+        case .unavailable:
+            return "暂时无法用链接登录。请使用已有账号登录，或返回原网页获取新链接。"
+        }
+    }
+}

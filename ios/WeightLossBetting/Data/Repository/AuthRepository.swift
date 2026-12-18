@@ -38,7 +38,6 @@ class AuthRepository {
                 self?.keychainManager.saveAccessToken(authResponse.accessToken)
                 self?.keychainManager.saveRefreshToken(authResponse.refreshToken)
                 self?.saveUserId(authResponse.userId)
-                UserDefaults.standard.removeObject(forKey: "growth_handoff_code")
             }
             completion(result)
         }
@@ -169,6 +168,7 @@ class AuthRepository {
 
     private func saveUserId(_ userId: String) {
         TokenManager.shared.saveUserId(userId)
+        UserDefaults.standard.removeObject(forKey: HandoffLoginNotice.storageKey)
         // 保留旧缓存，便于已安装旧版本的用户平滑迁移。
         UserDefaults.standard.set(userId, forKey: "currentUserId")
     }

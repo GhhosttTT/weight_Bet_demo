@@ -150,6 +150,11 @@ class LoginViewController: UIViewController {
     
     private func setupUI() {
         view.backgroundColor = AppTheme.Colors.background
+        if let rawNotice = UserDefaults.standard.string(forKey: HandoffLoginNotice.storageKey),
+           let notice = HandoffLoginNotice(rawValue: rawNotice) {
+            appSubtitleLabel.text = notice.message
+            appSubtitleLabel.numberOfLines = 0
+        }
 
         [emailTextField, passwordTextField].forEach { field in
             field.backgroundColor = AppTheme.Colors.secondaryBackground
@@ -181,7 +186,8 @@ class LoginViewController: UIViewController {
             appTitleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             
             appSubtitleLabel.topAnchor.constraint(equalTo: appTitleLabel.bottomAnchor, constant: 8),
-            appSubtitleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            appSubtitleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
+            appSubtitleLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
             
             emailTextField.topAnchor.constraint(equalTo: appSubtitleLabel.bottomAnchor, constant: 40),
             emailTextField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),

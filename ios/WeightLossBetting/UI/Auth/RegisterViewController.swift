@@ -112,13 +112,20 @@ class RegisterViewController: UIViewController {
         setupUI()
         setupActions()
         if let handoff = UserDefaults.standard.string(forKey: "growth_handoff_code"), !handoff.isEmpty {
+            // A delivered link is a single attempt, even if the process dies in flight.
+            UserDefaults.standard.removeObject(forKey: "growth_handoff_code")
+            UserDefaults.standard.removeObject(forKey: HandoffLoginNotice.storageKey)
             viewModel.redeemHandoff(code: handoff) { [weak self] result in
                 DispatchQueue.main.async {
                     switch result {
                     case .success:
                         self?.navigateToMainScreen()
                     case .failure(let error):
-                        self?.showAlert(message: error.localizedDescription)
+                        guard let self, let navigation = self.navigationController,
+                              navigation.topViewController === self else { return }
+                        let notice = error as? HandoffLoginNotice ?? .unavailable
+                        UserDefaults.standard.set(notice.rawValue, forKey: HandoffLoginNotice.storageKey)
+                        navigation.setViewControllers([LoginViewController()], animated: false)
                     }
                 }
             }

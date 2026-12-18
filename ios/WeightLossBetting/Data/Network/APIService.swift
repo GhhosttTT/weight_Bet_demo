@@ -217,6 +217,14 @@ class APIService {
                        encoding: JSONEncoding.default)
             .validate()
             .responseDecodable(of: AuthResponse.self) { response in
+                if response.response?.statusCode == 400,
+                   let data = response.data,
+                   let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                   [payload["message"] as? String, payload["detail"] as? String]
+                       .contains("登录交接链接已失效，请重新注册") {
+                    completion(.failure(HandoffLoginNotice.expired))
+                    return
+                }
                 self.handleDirectResponse(response, completion: completion)
             }
     }

@@ -155,19 +155,25 @@ cd android
 
 3. 同步 Gradle 依赖
 
-4. 配置后端 API 地址
-   - 修改 `app/src/main/res/values/strings.xml` 中的 `api_base_url`
-   - 本地 debug 可在 `app/src/debug/res/values/strings.xml` 覆盖地址
+4. 启动隔离的本地后端。在项目根目录打开单独的终端，使用已安装后端依赖的 Python 环境，确认没有加载正式凭据。
 
-5. 运行项目
-   - 连接 Android 设备或启动模拟器
-   - 点击 Run 按钮
+```bash
+cd backend
+QA_DIR=$(mktemp -d)
+export DATABASE_URL="sqlite:///$QA_DIR/qa.db" PAYMENT_PROVIDER=demo ENVIRONMENT=development
+export SECRET_KEY=$(openssl rand -hex 32)
+python3 -m alembic upgrade head && python3 -m uvicorn app.main:app --host 127.0.0.1 --port 18080
+```
+
+5. 连接测试设备或启动模拟器，在另一个终端运行 `adb reverse tcp:18080 tcp:18080`，然后在 Android Studio 点击 Run。多台设备时使用 `adb -s 设备序列号 reverse tcp:18080 tcp:18080`。只使用虚构测试资料。
+
+### 推荐服务联调
+
+可在独立终端启动本机模型 `llama-server -m "$MODEL_PATH" -c 4096 --parallel 1 --host 127.0.0.1 --port 8001`。先把 MODEL_PATH 设置为已有兼容 GGUF 文件的路径。使用虚构账户登录，打开「管家」，检查后端推荐接口返回 200 并显示内容。首次生成可能超过 30 秒。缓存命中只能验证读取和展示，不能验证冷启动耗时。调试模型输出仅用于接口联调。
 
 ## API 配置
 
-发布构建默认使用 HTTPS 占位地址；本地 debug 示例使用局域网 HTTP 地址，真实部署必须替换为 HTTPS。
-
-如果使用真机测试,需要修改为实际的服务器 IP 地址。
+调试包通过设备回环地址访问本机服务。结束时运行 `adb reverse --remove tcp:18080` 并停止本地服务。正式包使用独立的 HTTPS 域名，参见 [部署手册](../docs/DEPLOYMENT_RUNBOOK.md)。
 
 ## 下一步开发计划
 

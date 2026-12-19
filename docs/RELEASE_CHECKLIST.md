@@ -74,7 +74,7 @@
 
 ## 当前阻塞
 
-- Firebase 项目与 Android 配置已完成；Web OAuth、服务账号和推送密钥仍需按正式发布需要补齐。
+- Firebase 项目和 Web、Android 上传证书、iOS OAuth 客户端已创建。仍需验证正式网页来源、Play 分发证书、真机登录和推送。参见 [审核草稿](PLAY_REVIEW_DRAFT.md)。
 - Google Play 账号类型、身份验证和现金竞赛业务资格仍待确认。Apple Developer 会员及签名未完成。
 - 用户反馈已在 Render 添加银行卡。测试分支 `render-check-6b80ae5` 已创建新加坡 Free Web 服务并验证 Live，健康检查地址为 `https://weight-bet-check-6b80ae5.onrender.com/health`。正式分支 `codex/production-ready-20261212` 已推送，但正式 Blueprint 尚未创建
 - 尚无可验证的 ECS 主机或公网 API。注册入口已提供，尚未确认完成账号验证或采购。

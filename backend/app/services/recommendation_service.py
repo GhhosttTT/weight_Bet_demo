@@ -3,6 +3,7 @@
 """
 import json
 import re
+from urllib.parse import urlsplit
 import httpx
 from typing import Optional, List
 from datetime import datetime, timedelta
@@ -108,7 +109,9 @@ class RecommendationService:
             # Keep the legacy contract first, then adapt to Qwen locally.
             url = f"{self.model_url}/api/recommend"
             
-            async with httpx.AsyncClient(timeout=90.0) as client:
+            # Keep local health data off environment-configured HTTP proxies.
+            local = urlsplit(self.model_url).hostname in {"localhost", "127.0.0.1", "::1"}
+            async with httpx.AsyncClient(timeout=90.0, trust_env=not local) as client:
                 response = await client.post(
                     url,
                     content=request.model_dump_json(),
@@ -122,9 +125,8 @@ class RecommendationService:
                     return await self._call_local_qwen(client, request)
                 else:
                     logger.warning(
-                        "Model service returned error: status={}, body={}",
-                        response.status_code,
-                        response.text
+                        "Model service returned error: status={}",
+                        response.status_code
                     )
                     raise HTTPException(
                         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -233,7 +235,7 @@ class RecommendationService:
             headers={"Content-Type": "application/json"},
         )
         if response.status_code != 200:
-            logger.warning("Local Qwen returned error: status={}, body={}", response.status_code, response.text)
+            logger.warning("Local Qwen returned error: status={}", response.status_code)
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="本地 Qwen 模型暂时不可用")
 
         payload = response.json()

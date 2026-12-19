@@ -132,7 +132,7 @@ class LoginActivity : BaseActivity() {
     }
 
     private fun configuredGoogleClientId(): String? {
-        val value = getString(com.weightloss.betting.R.string.default_web_client_id).trim()
+        val value = getString(com.weightloss.betting.R.string.weight_bet_default_web_client_id).trim()
         if (value.isEmpty() || value.startsWith("\$")) return null
         if (value.startsWith("YOUR_") || value.equals("replace_me", ignoreCase = true)) return null
         return value.takeIf { it.matches(Regex("^[0-9]+-[a-z0-9-]+\\.apps\\.googleusercontent\\.com$")) }

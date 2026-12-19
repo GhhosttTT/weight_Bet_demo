@@ -33,9 +33,10 @@ Release 构建支持通过环境变量注入版本号和签名信息，不要把
 
 ### Google 登录配置
 
-Google 登录已接入 `play-services-auth`。请在 `app/src/main/res/values/strings.xml` 中将
-`default_web_client_id` 替换为 Google Cloud Console 的 Web OAuth Client ID，并放入未提交的
+Google 登录已接入 `play-services-auth`。`app/src/main/res/values/strings.xml` 中的
+`weight_bet_default_web_client_id` 使用 Weight Bet Web 的公开 ID。构建时在 app 目录放入未提交的
 `google-services.json`。登录成功后客户端会把 Google ID Token 交给后端 `/api/auth/google`，由后端完成身份校验。
+当前 Android OAuth 客户端对应上传证书。Play 分发前核对应用签名证书，若 SHA-1 不同，需另配对应的 Android 客户端。
 
 充值使用 Stripe PaymentSheet：客户端请求 `/api/payments/charge/intent` 获取 client secret，
 PaymentSheet 完成确认后由 Stripe Webhook 更新余额。开发环境仍可使用 Demo 模式，生产环境必须配置真实 Stripe 密钥。

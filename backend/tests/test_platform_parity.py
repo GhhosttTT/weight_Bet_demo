@@ -1,6 +1,8 @@
 """跨平台高影响页面文案与业务边界的静态一致性检查。"""
 
 from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -298,7 +300,19 @@ def test_google_login_configuration_state_matches_between_mobile_platforms():
     assert "updateGoogleSignInAvailability()" in android
     assert 'binding.btnGoogleLogin.isEnabled = googleSignInConfigured' in android
     assert "Google 登录未配置" in android
-    assert "default_web_client_id" in android_strings
+    resource = "weight_bet_default_web_client_id"
+    assert f"R.string.{resource}" in android
+    web_id = ET.fromstring(android_strings).findtext(f"string[@name='{resource}']")
+    pattern = r"[0-9]+-[a-z0-9-]+\.apps\.googleusercontent\.com"
+    assert re.fullmatch(pattern, web_id or "")
+    project = (ROOT / "ios/WeightLossBetting.xcodeproj/project.pbxproj").read_text()
+    ios_ids = re.findall(r'GOOGLE_CLIENT_ID = "([^"]+)";', project)
+    assert ios_ids and len(set(ios_ids)) == 1
+    ios_id = ios_ids[0]
+    assert re.fullmatch(pattern, ios_id) and ios_id != web_id
+    assert ios_id.split("-")[0] == web_id.split("-")[0]
+    scheme = ".".join(reversed(ios_id.split(".")))
+    assert project.count(f'GOOGLE_REVERSED_CLIENT_ID = "{scheme}";') == len(ios_ids)
     assert "updateGoogleSignInAvailability()" in ios
     assert "googleSignInButton.isEnabled = configured" in ios
     assert "Google 登录未配置" in ios

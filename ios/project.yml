@@ -28,6 +28,11 @@ targets:
       path: WeightLossBetting/Info.plist
       properties:
         API_BASE_URL: "$(API_BASE_URL)"
+        GIDClientID: "$(GOOGLE_CLIENT_ID)"
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - "$(GOOGLE_REVERSED_CLIENT_ID)"
         PAYMENT_PROVIDER: "$(PAYMENT_PROVIDER)"
         UILaunchStoryboardName: "LaunchScreen"
         UIApplicationSceneManifest:
@@ -40,6 +45,8 @@ targets:
       base:
         INFOPLIST_FILE: WeightLossBetting/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.weightlossbetting.WeightLossBetting
+        GOOGLE_CLIENT_ID: "309266394565-gauu05icnp6j5kn5gceiqrui594565ku.apps.googleusercontent.com"
+        GOOGLE_REVERSED_CLIENT_ID: "com.googleusercontent.apps.309266394565-gauu05icnp6j5kn5gceiqrui594565ku"
         DEVELOPMENT_TEAM: ""
         CODE_SIGN_ENTITLEMENTS: WeightLossBetting/WeightLossBetting.entitlements
         APP_LINK_HOST: app.invalid

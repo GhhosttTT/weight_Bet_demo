@@ -1,0 +1,4 @@
+{
+  "alice@example.com": "$pbkdf2-sha256$29000$iVGKkXIOwTjnfE8JAUCo1Q$/ukKeaBTVyCLdQXW/PsPFr7xifmuarzDFRX1wh9P97M",
+  "bob@example.com": "$pbkdf2-sha256$29000$zBmD8F6LsbY2ppTSGuOckw$A7rclTVtNkcWgVchwVgbqAQg7Z9pSsKhSzXaoRxJhvk"
+}

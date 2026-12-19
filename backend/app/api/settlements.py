@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from typing import Optional
 import uuid
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.user import User
@@ -226,7 +226,8 @@ async def submit_dispute(
             user_id=current_user.id,
             reason=dispute_data.reason,
             description=dispute_data.description,
-            status=DisputeStatus.PENDING
+            status=DisputeStatus.PENDING,
+            review_due_at=datetime.utcnow() + timedelta(hours=settings.DISPUTE_SLA_HOURS),
         )
         
         db.add(dispute)

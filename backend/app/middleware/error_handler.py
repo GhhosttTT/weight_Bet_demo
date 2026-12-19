@@ -34,6 +34,9 @@ def create_error_response(
     content = {
         "error": error_type,
         "message": message,
+        # Keep a FastAPI-compatible alias for browser fallbacks and clients
+        # that already read HTTPException responses from `detail`.
+        "detail": message,
         "timestamp": datetime.utcnow().isoformat()
     }
     

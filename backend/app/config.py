@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     STRIPE_PUBLISHABLE_KEY: str = "pk_test_dummy"
     STRIPE_WEBHOOK_SECRET: str = "whsec_test_dummy"
     PAYMENT_PROVIDER: str = "demo"
+    # 后台单笔争议补偿上限；生产环境应按风控/财务政策覆盖。
+    ADMIN_MAX_REFUND_AMOUNT: float = 10000.0
+    # 投诉首次响应/处理的运营时限，后台据此标记逾期案件。
+    DISPUTE_SLA_HOURS: int = 48
     STRIPE_CURRENCY: str = "cny"
     STRIPE_CONNECT_COUNTRY: str = "US"
     STRIPE_CONNECT_RETURN_URL: str = "http://localhost:3000/payment/connect/complete"
@@ -81,11 +85,14 @@ class Settings(BaseSettings):
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
     ENVIRONMENT: str = "development"
-    ALLOWED_ORIGINS: str = "http://localhost:3000"
+    ALLOWED_ORIGINS: str = "http://localhost:3000,http://localhost:8000,http://127.0.0.1:8000"
     ALLOWED_HOSTS: str = "*"
     # Public URLs used by achievement pages and mobile share sheets.
-    PUBLIC_API_URL: str = "https://api.example.com"
-    PUBLIC_APP_URL: str = "https://weightbet.app"
+    # Local development should generate links that can be opened immediately
+    # against the local FastAPI server. Production deployments must override
+    # both values with real HTTPS domains.
+    PUBLIC_API_URL: str = "http://127.0.0.1:8000"
+    PUBLIC_APP_URL: str = "http://127.0.0.1:8000"
     # Mobile deep-link association values. Certificate/team values must be
     # supplied by the release environment; they are intentionally not secrets
     # but must match the signed binaries exactly.
@@ -137,6 +144,8 @@ def validate_runtime_configuration(current: Settings = None) -> None:
         errors.append("SECRET_KEY 必须是至少 32 位的生产密钥")
     if is_production and runtime.ALLOW_LEGACY_ACCESS_TOKENS:
         errors.append("生产环境必须关闭 ALLOW_LEGACY_ACCESS_TOKENS")
+    if is_production and runtime.DEBUG:
+        errors.append("生产环境和预发布环境必须关闭 DEBUG")
     if is_production and not 5 <= runtime.ACCESS_TOKEN_EXPIRE_MINUTES <= 60:
         errors.append("生产环境 ACCESS_TOKEN_EXPIRE_MINUTES 必须在 5 到 60 分钟之间")
     if "localhost" in runtime.ALLOWED_ORIGINS or "127.0.0.1" in runtime.ALLOWED_ORIGINS:
@@ -197,4 +206,4 @@ def validate_runtime_configuration(current: Settings = None) -> None:
 
 
 # 创建全局配置实例
-settings = Settings()
+settings = Settings(_env_file=None) if os.getenv("WEIGHT_BET_SKIP_DOTENV") == "1" else Settings()

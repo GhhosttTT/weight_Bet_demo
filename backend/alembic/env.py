@@ -5,7 +5,7 @@ from sqlalchemy import pool
 
 from alembic import context
 from alembic.script import ScriptDirectory
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -76,16 +76,27 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
-    # Commit both the schema and Alembic stamp after a successful bootstrap.
-    with connectable.begin() as connection:
+    with connectable.connect() as connection:
         # 历史链从 001 开始时默认业务表已经存在，空库直接升级会在
         # invitations 外键和 betting_plans 字段处失败。空库使用当前完整
         # metadata 建立初始结构，再记录当前 head；已有库仍按历史迁移顺序升级。
         if not inspect(connection).get_table_names():
             Base.metadata.create_all(bind=connection)
-            context.configure(connection=connection, target_metadata=target_metadata)
-            with context.begin_transaction():
-                context.get_context().stamp(ScriptDirectory.from_config(config), "head")
+            # create_all bootstraps the current schema, so record the current
+            # Alembic head explicitly. Calling MigrationContext.stamp alone
+            # here can be rolled back when the outer connection closes.
+            heads = ScriptDirectory.from_config(config).get_heads()
+            connection.execute(text(
+                "CREATE TABLE alembic_version ("
+                "version_num VARCHAR(32) NOT NULL, "
+                "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
+            ))
+            for head in heads:
+                connection.execute(
+                    text("INSERT INTO alembic_version (version_num) VALUES (:version)"),
+                    {"version": head},
+                )
+            connection.commit()
             return
         context.configure(
             connection=connection, target_metadata=target_metadata
@@ -93,6 +104,10 @@ def run_migrations_online() -> None:
 
         with context.begin_transaction():
             context.run_migrations()
+        # SQLAlchemy 2.x connections use an explicit transaction. Without an
+        # explicit commit here, the schema changes may be visible in-process
+        # but alembic_version is rolled back when the connection closes.
+        connection.commit()
 
 
 if context.is_offline_mode():

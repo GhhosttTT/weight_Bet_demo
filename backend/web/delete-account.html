@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>删除账户 · Weight Bet</title>
+  <style nonce="{{nonce}}">
+    *{box-sizing:border-box}
+    :root{font:16px/1.65 system-ui,sans-serif;color:#163b35;background:#f4f7f4}
+    body{margin:0;padding:0 24px 40px}
+    header,main{max-width:960px;margin:auto}
+    header{display:flex;align-items:center;gap:11px;padding:30px 0;border-bottom:1px solid #d8e1da}
+    header strong{font-size:21px;letter-spacing:-.7px}
+    #language{margin-left:auto;width:auto;background:none;color:#126051;font-size:14px}
+    main{display:grid;grid-template-columns:1fr 1.03fr;gap:9%;padding:9vh 0;align-items:start}
+    h1{font-size:clamp(32px,4vw,46px);line-height:1.18;letter-spacing:-.04em;margin:12px 0 32px}
+    h2{font-size:23px;letter-spacing:-.02em;margin:10px 0 20px;line-height:1.35}
+    h3{font-size:16px;margin:22px 0 4px}
+    p{margin:0 0 18px;color:#45635c;font-size:15px}
+    .tag{color:#147462;font-size:13px;font-weight:700;letter-spacing:.05em}
+    article{border:1px solid #dce6df;border-radius:20px;padding:30px;background:#fff;box-shadow:0 10px 25px #1a4a3310}
+    label{display:block;font-size:14px;font-weight:600}
+    button,input{font:inherit;width:100%;border-radius:9px;padding:11px 14px}
+    input{border:1px solid #aec4bb;margin:6px 0 18px;color:inherit;background:#fbfdfb}
+    input:focus,button:focus-visible{outline:3px solid #77c6ab;outline-offset:2px}
+    button{border:none;background:#116854;color:#fff;font-weight:650;cursor:pointer}
+    button:disabled{opacity:.55;cursor:default}
+    .secondary{background:#ecf4f0;color:#145f4e;margin-top:10px}
+    #erase{background:#a5372b}
+    #agree{width:auto;accent-color:#a5372b;margin:0 8px 0 0}
+    .check{margin:20px 0;font-weight:500}
+    #identity{overflow-wrap:anywhere;color:#163b35;font-weight:700}
+    #jump{display:none;color:#116854;font-weight:650;text-underline-offset:4px}
+    #notice:not(:empty){margin:16px 0 0;color:#9b3325}
+    #google-signin:not(:empty){margin:18px auto 0;display:flex;justify-content:center;overflow:hidden}
+    @media(max-width:730px){body{padding:0 17px}header{padding:15px 0}
+      main{display:block;padding:30px 0}article{padding:22px;margin-top:30px}h1{margin-bottom:20px}
+      #jump{display:inline-block}}
+  </style>
+</head>
+<body data-google="{{google_id}}">
+  <header>
+    <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36">
+      <rect width="36" height="36" rx="11" fill="#116854"/>
+      <path d="M7 12l6 13 5-11 5 11 6-13" stroke="#fff" stroke-width="3" stroke-linejoin="round" fill="none"/>
+      <circle cx="29" cy="11" r="3.2" fill="#b9ea87"/>
+    </svg>
+    <strong>Weight Bet</strong><button id="language" type="button">English</button>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <span class="tag" data-en="PRIVACY &amp; ACCOUNTS">隐私与账户</span>
+      <h1 id="title" data-en="Delete your account">删除账户</h1>
+      <p data-en="You can delete your Weight Bet account here without reinstalling the app. Sign in, then confirm which account to delete.">无需重新安装应用。登录后核对账户，再确认是否删除。</p>
+      <a id="jump" href="#account" data-en="Go to account verification ↓">前往身份验证 ↓</a>
+      <h3 data-en="Before you continue">删除前请先处理</h3>
+      <p data-en="Finish or cancel open plans, settle frozen funds and withdraw any remaining balance. Download any records you need before deleting.">完成或取消尚未结束的计划，等待冻结资金结算并提取余额。请提前保存需要的记录。</p>
+      <h3 data-en="What changes">删除后会怎样</h3>
+      <p data-en="Sessions end, your email and nickname are anonymized, and the app removes linked sign-in details, push tokens, check-in notes and local check-in photos.">所有设备退出登录。邮箱和昵称会匿名化，登录关联、推送令牌、打卡备注及本地打卡照片会被移除。</p>
+      <h3 data-en="What remains">仍会保留的记录</h3>
+      <p data-en="Some body measurements, plan history, transactions and audit records can remain linked to an internal ID. Deleting the account cannot be undone.">部分身体测量数据、计划、交易和审计记录仍可能关联内部编号保留。账户删除后无法恢复。</p>
+    </section>
+    <article id="account" tabindex="-1">
+      <noscript>请启用 JavaScript 以验证身份。 Enable JavaScript to verify your account.</noscript>
+      <section id="access">
+        <span class="tag" data-en="STEP 1 OF 2">第 1 步，共 2 步</span>
+        <h2 data-en="Verify your identity">验证身份</h2>
+        <form id="signin" method="post">
+          <label for="email" data-en="Email address">注册邮箱</label>
+          <input id="email" required type="email" autocomplete="username">
+          <label for="password" data-en="Password">密码</label>
+          <input id="password" required type="password" autocomplete="current-password">
+          <button id="verify" data-en="Sign in and continue">登录并继续</button>
+        </form>
+        <div id="google-signin"></div>
+      </section>
+      <section id="confirm" hidden>
+        <span class="tag" data-en="STEP 2 OF 2">第 2 步，共 2 步</span>
+        <h2 data-en="Confirm account deletion">确认删除以下账户</h2>
+        <p id="identity"></p>
+        <label class="check"><input type="checkbox" id="agree"><span data-en="I understand that deleting this account is permanent.">我了解删除账户后无法恢复。</span></label>
+        <button id="erase" disabled data-en="Permanently delete account">永久删除账户</button>
+        <button class="secondary" id="cancel" data-en="Cancel and sign out">取消并退出登录</button>
+      </section>
+      <section id="done" hidden>
+        <span class="tag">Weight Bet</span>
+        <h2 data-en="Account deleted">账户已删除</h2>
+        <p data-en="You are signed out. You can close this page.">你已退出登录，可以关闭此页面。</p>
+      </section>
+      <p id="notice" role="alert"></p>
+    </article>
+  </main>
+  <script nonce="{{nonce}}">
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const notice = byId('notice');
+    const fields = document.querySelectorAll('[data-en]');
+    fields.forEach(el => { el.dataset.zh = el.textContent; });
+    let english = !navigator.language.toLowerCase().startsWith('zh');
+    function language() {
+      document.documentElement.lang = english ? 'en' : 'zh-CN';
+      fields.forEach(el => { el.textContent = english ? el.dataset.en : el.dataset.zh; });
+      byId('language').textContent = english ? '简体中文' : 'English';
+      document.title = byId('title').textContent + ' · Weight Bet';
+    }
+    language();
+    byId('language').onclick = () => { english = !english; language(); };
+    let session = null, busy = false, timeout;
+    function step(name) {
+      for (const id of ['access', 'confirm', 'done']) byId(id).hidden = id !== name;
+      byId('jump').style.display = name === 'access' ? '' : 'none';
+      byId('signin').reset();
+      byId('identity').textContent = session?.email || '';
+      byId('agree').checked = false;
+      byId('erase').disabled = true;
+      notice.textContent = '';
+    }
+    function clear() {
+      clearTimeout(timeout);
+      session = null;
+    }
+    function cancel() {
+      const token = session?.refresh_token;
+      clear();
+      step('access');
+      if (token) fetch('/api/auth/logout', {
+        method:'POST', keepalive:true, headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({refresh_token:token})
+      }).catch(() => {});
+    }
+    byId('cancel').onclick = cancel;
+    window.addEventListener('pagehide', () => { if (session) cancel(); });
+    async function signIn(path, payload) {
+      if (busy || session) return;
+      busy = byId('verify').disabled = true;
+      notice.textContent = '';
+      try {
+        const response = await fetch('/api/auth/' + path, {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(payload), cache:'no-store', redirect:'error'
+        });
+        const data = await response.json();
+        if (!response.ok || !data.user_id || !data.access_token) {
+          notice.textContent = english ? 'Unable to verify this account. Check your sign-in method.' :
+            (typeof data.detail === 'string' ? data.detail : '无法验证此账户，请检查登录方式。');
+          return;
+        }
+        session = data;
+        step('confirm');
+        timeout = setTimeout(cancel, 300000);
+        byId('agree').focus();
+      } catch {
+        notice.textContent = english ? 'Connection failed. Try again.' : '连接失败，请重试。';
+      } finally {
+        byId('password').value = '';
+        busy = byId('verify').disabled = false;
+      }
+    }
+    byId('signin').onsubmit = event => {
+      event.preventDefault();
+      signIn('login', {email:byId('email').value.trim(), password:byId('password').value});
+    };
+    byId('agree').onchange = () => { byId('erase').disabled = !byId('agree').checked; };
+    byId('erase').onclick = async () => {
+      if (busy || !session || !byId('agree').checked) return;
+      busy = byId('erase').disabled = byId('cancel').disabled = byId('agree').disabled = true;
+      notice.textContent = '';
+      try {
+        const response = await fetch('/api/users/' + encodeURIComponent(session.user_id), {
+          method:'DELETE', headers:{Authorization:'Bearer ' + session.access_token},
+          cache:'no-store', redirect:'error'
+        });
+        if (response.ok) { clear(); step('done'); byId('account').focus(); return; }
+        if (response.status === 401 || response.status === 403) cancel();
+        const data = await response.json();
+        notice.textContent = english ? 'Account not deleted. Check your session, open plans and balance.' :
+          (typeof data.detail === 'string' ? data.detail : '未能删除账户，请核对登录状态和余额。');
+      } catch {
+        notice.textContent = english ? 'No confirmation received. Verify your account status.' : '未收到删除确认，请核实账户状态。';
+      } finally {
+        busy = byId('cancel').disabled = byId('agree').disabled = byId('agree').checked = false;
+      }
+    };
+    const clientId = document.body.dataset.google;
+    if (clientId) {
+      const sdk = document.createElement('script');
+      sdk.src = 'https://accounts.google.com/gsi/client';
+      sdk.onload = () => {
+        const nonce = crypto.randomUUID();
+        google.accounts.id.initialize({client_id:clientId, nonce, auto_select:false,
+          callback:result => signIn('google', {id_token:result.credential, nonce, existing_only:true})});
+        google.accounts.id.renderButton(byId('google-signin'), {theme:'outline', size:'large'});
+      };
+      document.head.appendChild(sdk);
+    }
+  </script>
+</body>
+</html>

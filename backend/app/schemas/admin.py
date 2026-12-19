@@ -11,6 +11,13 @@ class AdminDisputeUpdate(BaseModel):
     admin_notes: Optional[str] = Field(None, max_length=2000)
 
 
+class AdminDisputeRefund(BaseModel):
+    amount: float = Field(gt=0, le=100000000)
+    reason: str = Field(min_length=10, max_length=1000)
+    method: str = Field(default="balance_credit", pattern="^(balance_credit|stripe_original)$")
+    source_transaction_id: Optional[str] = Field(None, min_length=1, max_length=36)
+
+
 class AdminCheckInReview(BaseModel):
     review_status: ReviewStatus
     review_comment: Optional[str] = Field(None, max_length=500)

@@ -61,6 +61,8 @@ def create_plan(
     - **invitee_id**: 已注册邀请对象 ID (可选)
     - **invitee_email**: 邀请对象邮箱；支持未注册用户 (可选)
     """
+    if request.invitee_email and str(request.invitee_email).lower() not in {"alice@example.com", "bob@example.com"}:
+        raise HTTPException(status_code=400, detail="仅限受邀内测账号")
     # “首个计划”只代表用户主动创建的第一份计划；参与别人的计划不能提前消耗该增长阶段。
     had_plan = db.query(BettingPlan.id).filter(
         BettingPlan.creator_id == current_user_id

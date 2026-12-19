@@ -9,6 +9,9 @@ import retrofit2.http.*
  * API 服务接口定义
  */
 interface ApiService {
+
+    @GET("api/config/locale")
+    suspend fun getLocale(): Response<LocaleConfig>
     
     // ==================== 认证 API ====================
     

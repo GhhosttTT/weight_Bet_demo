@@ -59,6 +59,8 @@ class HandoffResponse(BaseModel):
 class GoogleLoginRequest(BaseModel):
     """Google 登录请求"""
     id_token: str
+    # Account management must never create a new identity or link one by email.
+    existing_only: bool = False
     # 原生客户端必须提交与 Google 请求绑定的随机 nonce。
     nonce: str = Field(..., min_length=16, max_length=255)
     referral_code: Optional[str] = Field(default=None, max_length=100)

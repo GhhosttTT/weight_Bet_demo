@@ -61,6 +61,24 @@ class AuthService:
         invitation.invitee_id = user.id
 
     @staticmethod
+    def _parse_gender(value: str) -> Gender:
+        """兼容客户端传入的英文枚举值和中文展示值。"""
+        normalized = {
+            "男": Gender.MALE,
+            "女": Gender.FEMALE,
+            "其他": Gender.OTHER,
+        }.get(value, None)
+        if normalized is not None:
+            return normalized
+        try:
+            return Gender(value)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="性别必须是 male、female、other 或 男、女、其他",
+            ) from exc
+
+    @staticmethod
     def _issue_token_pair(db: Session, user: User):
         """创建访问令牌和可撤销的 Refresh Token 会话。"""
         token_id = str(uuid.uuid4())
@@ -98,7 +116,7 @@ class AuthService:
         if not handoff:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="登录交接链接已失效，请重新注册")
         user = db.query(User).filter(User.id == handoff.user_id).first()
-        if not user:
+        if not user or user.password_hash == "DELETED":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="用户不存在")
         handoff.consumed_at = datetime.utcnow()
         access_token, refresh_token, _ = AuthService._issue_token_pair(db, user)
@@ -143,7 +161,7 @@ class AuthService:
             email=request.email,
             password_hash=hashed_password,
             nickname=request.nickname,
-            gender=Gender(request.gender),
+            gender=AuthService._parse_gender(request.gender),
             age=request.age,
             height=request.height,
             current_weight=request.current_weight,
@@ -155,6 +173,8 @@ class AuthService:
         
         db.add(new_user)
         AuthService._claim_invitation_referral(db, new_user, request.referral_code)
+        # SessionLocal 关闭了 autoflush。增长事件立即执行 INSERT，需要先写入外键指向的用户。
+        db.flush([new_user])
         
         # 初始化用户余额账户
         new_balance = Balance(
@@ -206,7 +226,7 @@ class AuthService:
         """
         # 查找用户
         user = db.query(User).filter(User.email == request.email).first()
-        if not user:
+        if not user or user.password_hash == "DELETED":
             logger.warning("Login failed: user {} not found", request.email)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -285,7 +305,7 @@ class AuthService:
 
         # 查找用户
         user = db.query(User).filter(User.id == user_id).first()
-        if not user:
+        if not user or user.password_hash == "DELETED":
             logger.warning("Token refresh failed: user {} not found", user_id)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -317,6 +337,8 @@ class AuthService:
         referral_code: str = None,
         growth_source: str = None,
         growth_campaign: str = None,
+        *,
+        existing_only: bool = False,
     ) -> AuthResult:
         """
         Google 第三方登录
@@ -377,6 +399,11 @@ class AuthService:
 
             # 查找或创建用户
             user = db.query(User).filter(User.google_subject == subject).first()
+            if existing_only and user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="未找到已绑定的 Google 账号。若曾用邮箱注册，请使用邮箱和密码登录。",
+                )
             email_user = db.query(User).filter(User.email == email).first()
 
             if user and email_user and user.id != email_user.id:
@@ -386,6 +413,8 @@ class AuthService:
                 )
             if user is None:
                 user = email_user
+            if user and user.password_hash == "DELETED":
+                raise HTTPException(status_code=401, detail="账号已注销")
             
             if not user:
                 # 创建新用户
@@ -407,6 +436,8 @@ class AuthService:
                     growth_campaign=growth_campaign,
                 )
                 db.add(user)
+                # 与邮箱注册一致，在同一事务内写入用户，邀请绑定失败仍可整体回滚。
+                db.flush([user])
                 
                 # 初始化余额
                 new_balance = Balance(

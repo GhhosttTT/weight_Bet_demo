@@ -40,6 +40,12 @@ class TestAuthService:
         assert mock_user_data["email"] == "test@example.com"
         assert len(mock_user_data["password"]) >= 8
         print("✓ 用户注册成功测试通过")
+
+    def test_parse_gender_accepts_chinese_values(self, auth_service):
+        """中文客户端提交的性别值应被规范化为后端枚举。"""
+        assert auth_service._parse_gender("男").value == "male"
+        assert auth_service._parse_gender("女").value == "female"
+        assert auth_service._parse_gender("其他").value == "other"
     
     def test_register_invalid_email(self, auth_service):
         """测试无效邮箱注册"""

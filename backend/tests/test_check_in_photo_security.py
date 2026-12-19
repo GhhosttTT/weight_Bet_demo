@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +6,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.api.check_ins import UPLOAD_ROOT, _matches_image_signature
+from app.api.check_ins import _matches_image_signature
+from app.check_in_photos import local_photo_path
 from app.database import Base, get_db
 from app.main import app
 from app.models import BettingPlan, CheckIn, Gender, PlanStatus, ReviewStatus, User
@@ -31,7 +31,7 @@ def photo_context(tmp_path, monkeypatch):
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     app.dependency_overrides[get_db] = override_db
-    monkeypatch.setattr("app.api.check_ins.UPLOAD_ROOT", tmp_path)
+    monkeypatch.setattr("app.check_in_photos.UPLOAD_ROOT", tmp_path)
 
     db = Session()
     users = [
@@ -47,12 +47,11 @@ def photo_context(tmp_path, monkeypatch):
     )
     check_in = CheckIn(
         id="photo-check-in", user_id="photo-owner", plan_id=plan.id, weight=79,
-        check_in_date=datetime.utcnow().date(), photo_url="/uploads/checkins/photo.jpg", review_status=ReviewStatus.APPROVED,
+        check_in_date=datetime.utcnow().date(), photo_url=None, review_status=ReviewStatus.APPROVED,
     )
     db.add_all(users + [plan, check_in])
     db.commit()
     db.close()
-    (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xffphoto")
 
     client = TestClient(app)
     yield client
@@ -67,9 +66,24 @@ def headers(user_id):
 
 def test_photo_file_requires_plan_access(photo_context):
     client = photo_context
-    assert client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-owner")).status_code == 200
+    photo = b"\xff\xd8\xffphoto"
+    upload = client.post("/api/check-ins/photo-check-in/photo/upload", headers=headers("photo-owner"),
+                         files={"photo": ("photo.jpg", photo, "image/jpeg")})
+    assert upload.status_code == 200
+    retrieved = client.get(upload.json()["photo_url"], headers=headers("photo-owner"))
+    assert retrieved.status_code == 200
+    assert retrieved.content == photo
+    assert retrieved.headers["content-type"] == "image/jpeg"
     assert client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-participant")).status_code == 200
     assert client.get("/api/check-ins/photo-check-in/photo", headers=headers("photo-outsider")).status_code == 403
+
+
+def test_photo_paths_are_bound_to_their_record(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.check_in_photos.UPLOAD_ROOT", tmp_path)
+    assert local_photo_path("first", "/uploads/checkins/second_photo.jpg") is None
+    assert local_photo_path("first", "/uploads/checkins/first_../second_photo.jpg") is None
+    (tmp_path / "first_alias.jpg").symlink_to(tmp_path / "second_photo.jpg")
+    assert local_photo_path("first", "/uploads/checkins/first_alias.jpg") is None
 
 
 def test_upload_signature_rejects_content_type_spoofing():

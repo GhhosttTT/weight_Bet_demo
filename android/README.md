@@ -4,6 +4,33 @@
 
 这是减肥对赌 APP 的 Android 原生客户端,使用 Kotlin 开发,采用 MVVM 架构模式。
 
+### 本地 Debug 构建
+
+没有 `app/google-services.json` 时，Debug 构建会跳过 Google Services 插件，并跳过推送 Token 注册；登录、计划、结算等核心业务仍可测试。接入真实 Firebase 推送时，再将 Firebase 控制台下载的文件放到 `android/app/google-services.json`。
+
+```bash
+cd android
+bash gradlew :app:assembleDebug
+```
+
+本机访问 Google Maven 出现 TLS 错误时，已验证可在 `android/` 下用 `bash gradlew --offline --init-script gradle/google-mirror.init.gradle :app:compileDebugKotlin` 复用本机的阿里云镜像缓存。仅在信任该镜像且需要下载缺失依赖时移除 `--offline`。镜像脚本需显式指定，默认构建和 CI 仍使用官方源。
+
+### Release 构建配置
+
+项目使用 Android Gradle Plugin 8.11.1、Gradle 8.13 和 JDK 17。编译和目标 SDK 都是 36，最低系统版本仍是 API 24。
+
+正式打包前设置 `PUBLIC_API_URL` 和 `PUBLIC_APP_URL` 两个 HTTPS 源地址。从仓库根目录运行 `python3 scripts/build_mobile.py check` 检查格式，运行 `python3 scripts/build_mobile.py android` 构建。无域名的未签名 Release 只用于编译检查。详见[部署手册](../docs/DEPLOYMENT_RUNBOOK.md#移动端构建)。
+
+Release 构建支持通过环境变量注入版本号和签名信息，不要把 keystore 或密码提交到仓库：
+
+- `ANDROID_VERSION_CODE` / `ANDROID_VERSION_NAME`
+- `ANDROID_KEYSTORE_PATH`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+正式构建还需要从 Firebase 控制台下载 `google-services.json`，放在 `app/google-services.json`；该文件已加入 Git 忽略规则。
+
 ### Google 登录配置
 
 Google 登录已接入 `play-services-auth`。请在 `app/src/main/res/values/strings.xml` 中将
@@ -110,10 +137,10 @@ app/src/main/java/com/weightloss/betting/
 
 ### 前置要求
 
-- Android Studio Hedgehog | 2023.1.1 或更高版本
+- 支持 AGP 8.11.1 的 Android Studio 或命令行工具
 - JDK 17
-- Android SDK (API 24-34)
-- Gradle 8.2+
+- Android SDK Platform 36 和 Build Tools 35.0.0
+- Gradle 8.13（仓库提供 Wrapper）
 
 ### 构建步骤
 

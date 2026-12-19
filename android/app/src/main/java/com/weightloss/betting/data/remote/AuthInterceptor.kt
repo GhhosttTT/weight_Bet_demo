@@ -7,6 +7,7 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Provider
 
@@ -27,13 +28,14 @@ class AuthInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val originalRequest = chain.request()
         val path = originalRequest.url.encodedPath
+        val language = Locale.getDefault().toLanguageTag()
         
         Log.d(TAG, "Intercepting request: $path")
         
         // 如果是登录/注册/刷新令牌请求，直接放行
         if (isAuthRequest(path)) {
             Log.d(TAG, "Proceeding without token (auth request)")
-            return chain.proceed(originalRequest)
+            return chain.proceed(originalRequest.newBuilder().header("Accept-Language", language).build())
         }
         
         // 获取访问令牌
@@ -65,6 +67,7 @@ class AuthInterceptor @Inject constructor(
         // 添加 Authorization 头并执行请求
         val authenticatedRequest = originalRequest.newBuilder()
             .header("Authorization", "Bearer $token")
+            .header("Accept-Language", language)
             .build()
         
         Log.d(TAG, "Added Authorization header")
@@ -92,6 +95,7 @@ class AuthInterceptor @Inject constructor(
                 if (newToken != null) {
                     val newRequest = originalRequest.newBuilder()
                         .header("Authorization", "Bearer $newToken")
+                        .header("Accept-Language", language)
                         .build()
                     
                     return chain.proceed(newRequest)

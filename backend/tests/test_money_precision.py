@@ -30,4 +30,5 @@ def test_alembic_online_migration_has_empty_database_bootstrap_path():
     content = open(env, encoding="utf-8").read()
     assert "if not inspect(connection).get_table_names()" in content
     assert "Base.metadata.create_all(bind=connection)" in content
-    assert 'context.get_context().stamp(ScriptDirectory.from_config(config), "head")' in content
+    assert "CREATE TABLE alembic_version" in content
+    assert "connection.commit()" in content

@@ -1,0 +1,19 @@
+// Local build only: replace Google's Maven repository when explicitly requested.
+def mirrorGoogle = { repos ->
+    repos.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.name == 'Google' && repo.url.host == 'dl.google.com') {
+            repo.url = 'https://maven.aliyun.com/repository/google'
+            repo.content {
+                includeGroupByRegex 'com[.]android(\\..*)?'
+                includeGroupByRegex 'com[.]google[.](android|testing|gms|firebase|mlkit)(\\..*)?'
+                includeGroupByRegex 'androidx(\\..*)?'
+            }
+        }
+    }
+}
+
+settingsEvaluated { settings ->
+    mirrorGoogle(settings.pluginManagement.repositories)
+    mirrorGoogle(settings.dependencyResolutionManagement.repositories)
+}
+beforeProject { project -> mirrorGoogle(project.buildscript.repositories) }

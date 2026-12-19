@@ -30,6 +30,18 @@ public enum Gender: String, Codable {
     case female
 }
 
+struct DemoChargeResponse: Codable {
+    let success: Bool
+    let message: String
+    let amount: Double
+    let newBalance: Double
+
+    enum CodingKeys: String, CodingKey {
+        case success, message, amount
+        case newBalance = "newBalance"
+    }
+}
+
 // MARK: - Betting Plan Model
 
 struct BettingPlan: Codable {
@@ -546,11 +558,23 @@ struct DisputeResponse: Codable {
     let settlementId: String
     let status: String
     let adminNotes: String?
+    let refundAmount: Double?
+    let refundTransactionId: String?
+    let refundMethod: String?
+    let externalRefundId: String?
+    let refundStatus: String?
+    let refundedAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case id, status
         case settlementId = "settlement_id"
         case adminNotes = "admin_notes"
+        case refundAmount = "refund_amount"
+        case refundTransactionId = "refund_transaction_id"
+        case refundMethod = "refund_method"
+        case externalRefundId = "external_refund_id"
+        case refundStatus = "refund_status"
+        case refundedAt = "refunded_at"
     }
 }
 
@@ -577,12 +601,26 @@ struct SettlementSelectionStatus: Codable {
         case inArbitration = "in_arbitration"
         case settlementId = "settlement_id"
         case disputeStatus = "dispute_status"
+        case disputeReviewDueAt = "dispute_review_due_at"
         case disputeAdminNotes = "dispute_admin_notes"
+        case disputeRefundAmount = "dispute_refund_amount"
+        case disputeRefundTransactionId = "dispute_refund_transaction_id"
+        case disputeRefundMethod = "dispute_refund_method"
+        case disputeExternalRefundId = "dispute_external_refund_id"
+        case disputeRefundStatus = "dispute_refund_status"
+        case disputeRefundedAt = "dispute_refunded_at"
     }
 
     let settlementId: String?
     let disputeStatus: String?
+    let disputeReviewDueAt: Date?
     let disputeAdminNotes: String?
+    let disputeRefundAmount: Double?
+    let disputeRefundTransactionId: String?
+    let disputeRefundMethod: String?
+    let disputeExternalRefundId: String?
+    let disputeRefundStatus: String?
+    let disputeRefundedAt: Date?
 }
 
 // Lightweight model for user search results (invite preview)

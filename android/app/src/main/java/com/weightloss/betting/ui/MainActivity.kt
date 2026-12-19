@@ -100,11 +100,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerCurrentPushToken() {
-        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-            if (!task.isSuccessful || task.result.isNullOrBlank()) return@addOnCompleteListener
-            CoroutineScope(Dispatchers.IO).launch {
-                notificationRepository.registerDeviceToken(task.result)
+        // 没有 google-services.json 的本地构建不应因为推送配置缺失而阻断主流程。
+        try {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful || task.result.isNullOrBlank()) return@addOnCompleteListener
+                CoroutineScope(Dispatchers.IO).launch {
+                    notificationRepository.registerDeviceToken(task.result)
+                }
             }
+        } catch (_: IllegalStateException) {
+            // Firebase 未初始化时静默跳过，登录、计划和结算仍可正常使用。
         }
     }
     

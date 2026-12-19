@@ -5,7 +5,31 @@
     <string name="default_web_client_id">YOUR_WEB_CLIENT_ID.apps.googleusercontent.com</string>
     <!-- Configure via a release-specific resource or local overlay; never commit a real key. -->
     <string name="stripe_publishable_key">pk_test_replace_me</string>
-    <string name="api_base_url">https://api.example.com/</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_coach">管家</string>
+    <string name="nav_plans">计划</string>
+    <string name="nav_profile">我的</string>
+    <string name="login_subtitle">减肥对赌挑战</string>
+    <string name="email">邮箱</string>
+    <string name="password">密码</string>
+    <string name="login">登录</string>
+    <string name="or">或者</string>
+    <string name="google_login">使用 Google 登录</string>
+    <string name="register_now">还没有账号？立即注册</string>
+    <string name="register_title">注册账号</string>
+    <string name="password_minimum">密码 (至少8位)</string>
+    <string name="confirm_password">确认密码</string>
+    <string name="nickname_range">昵称 (2-20字符)</string>
+    <string name="gender">性别</string>
+    <string name="age_range">年龄 (13-120)</string>
+    <string name="height_range">身高 (cm, 100-250)</string>
+    <string name="current_weight_range">当前体重 (kg, 30-300)</string>
+    <string name="register">注册</string>
+    <string name="have_account">已有账号？立即登录</string>
+    <string name="language">语言</string>
+    <string name="language_auto">跟随地区自动选择</string>
+    <string name="language_chinese">中文</string>
+    <string name="language_english">English</string>
     
     <!-- Gender options -->
     <string-array name="gender_options">

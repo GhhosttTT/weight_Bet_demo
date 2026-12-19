@@ -70,12 +70,12 @@ class TestPayment:
                 assert login_response.status_code == 200
                 login_data = login_response.json()
                 tokens[user_key] = login_data["access_token"]
-                user_ids[user_key] = login_data["user"]["id"]
+                user_ids[user_key] = login_data["user_id"]
             else:
                 assert register_response.status_code == 201
                 register_data = register_response.json()
                 tokens[user_key] = register_data["access_token"]
-                user_ids[user_key] = register_data["user"]["id"]
+                user_ids[user_key] = register_data["user_id"]
         
         return {"tokens": tokens, "user_ids": user_ids}
     
@@ -93,7 +93,7 @@ class TestPayment:
         balances = []
         for i in range(5):
             response = requests.get(
-                f"{api_base_url}/users/me/balance",
+                f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
                 headers=headers_a
             )
             assert response.status_code == 200
@@ -120,7 +120,7 @@ class TestPayment:
         
         # Android 查询交易历史
         transactions_android = requests.get(
-            f"{api_base_url}/users/me/transactions",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/transactions",
             headers=headers_a
         )
         assert transactions_android.status_code == 200
@@ -128,7 +128,7 @@ class TestPayment:
         
         # iOS 查询交易历史 (模拟)
         transactions_ios = requests.get(
-            f"{api_base_url}/users/me/transactions",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/transactions",
             headers=headers_a
         )
         assert transactions_ios.status_code == 200
@@ -158,7 +158,7 @@ class TestPayment:
         
         # 获取充值前余额
         balance_before = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         
@@ -178,7 +178,7 @@ class TestPayment:
         if charge_response.status_code == 200:
             # 获取充值后余额
             balance_after = requests.get(
-                f"{api_base_url}/users/me/balance",
+                f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
                 headers=headers_a
             ).json()
             
@@ -187,7 +187,7 @@ class TestPayment:
             
             # 验证交易记录
             transactions = requests.get(
-                f"{api_base_url}/users/me/transactions",
+                f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/transactions",
                 headers=headers_a
             ).json()
             
@@ -216,7 +216,7 @@ class TestPayment:
         
         # 获取提现前余额
         balance_before = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         
@@ -238,7 +238,7 @@ class TestPayment:
             if withdraw_response.status_code == 200:
                 # 获取提现后余额
                 balance_after = requests.get(
-                    f"{api_base_url}/users/me/balance",
+                    f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
                     headers=headers_a
                 ).json()
                 
@@ -247,7 +247,7 @@ class TestPayment:
                 
                 # 验证交易记录
                 transactions = requests.get(
-                    f"{api_base_url}/users/me/transactions",
+                    f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/transactions",
                     headers=headers_a
                 ).json()
                 
@@ -277,7 +277,7 @@ class TestPayment:
         
         # 获取初始余额
         balance_before = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         
@@ -302,7 +302,7 @@ class TestPayment:
             
             # 验证资金被冻结
             balance_after_create = requests.get(
-                f"{api_base_url}/users/me/balance",
+                f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
                 headers=headers_a
             ).json()
             
@@ -318,7 +318,7 @@ class TestPayment:
             if cancel_response.status_code == 200:
                 # 验证资金被解冻
                 balance_after_cancel = requests.get(
-                    f"{api_base_url}/users/me/balance",
+                    f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
                     headers=headers_a
                 ).json()
                 
@@ -343,14 +343,14 @@ class TestPayment:
         
         # Android 查询余额
         balance_android = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         
         # iOS 查询余额 (模拟)
         time.sleep(0.1)  # 模拟网络延迟
         balance_ios = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         
@@ -380,7 +380,7 @@ class TestPayment:
         if create_response.status_code == 201:
             # 立即在另一个平台查询
             balance_after = requests.get(
-                f"{api_base_url}/users/me/balance",
+                f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
                 headers=headers_a
             ).json()
             
@@ -415,7 +415,7 @@ class TestPayment:
         
         # 获取初始余额
         balance_before = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         
@@ -440,7 +440,7 @@ class TestPayment:
         
         # 验证余额没有变化
         balance_after = requests.get(
-            f"{api_base_url}/users/me/balance",
+            f"{api_base_url}/payments/users/{user_tokens['user_ids']['user_a']}/balance",
             headers=headers_a
         ).json()
         

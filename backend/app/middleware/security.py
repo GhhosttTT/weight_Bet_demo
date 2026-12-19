@@ -122,6 +122,12 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = (
+            "camera=(), microphone=(), geolocation=(), payment=()"
+        )
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         if request.url.path.startswith("/admin"):
             # 当前同源后台是单文件控制台，脚本和样式内嵌在页面中；
             # 仅对后台页面放行 inline，API 继续使用严格的默认策略。
@@ -130,6 +136,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                 "font-src 'self' https://fonts.gstatic.com"
             )
+        elif request.url.path == "/delete-account" and "Content-Security-Policy" in response.headers:
+            # This page supplies a fresh nonce for its own scripts and styles.
+            if settings.GOOGLE_WEB_CLIENT_ID.strip():
+                response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
         elif request.url.path == "/register":
             # 注册页是服务端生成的单页 fallback，包含注册/登录交互所需的内联脚本和样式。
             # 仅在配置 Google Web 登录时放行其 SDK、iframe 与请求域名。
@@ -140,6 +150,15 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; script-src 'self' 'unsafe-inline'" + google_script_source + "; "
                 "style-src 'self' 'unsafe-inline'; connect-src " + connect_sources + ";" + google_frame_source
+            )
+        elif request.url.path in {"/accept-invite", "/create-plan"}:
+            # These browser handoff fallbacks also contain the small inline
+            # script that redeems the one-time handoff token and continues the
+            # invitation/first-plan flow. Keep the policy narrow: same-origin
+            # scripts and API calls only, with no third-party sources.
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; connect-src 'self'"
             )
         else:
             response.headers["Content-Security-Policy"] = "default-src 'self'"
@@ -156,6 +175,11 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         # 必须匹配服务端允许的来源，避免跨站页面直接调用写接口。
         origin = request.headers.get("origin") or request.headers.get("referer", "")
         if not origin:
+            return True
+        # The account page is served from the configured API origin itself.
+        api_origin = settings.PUBLIC_API_URL.rstrip("/")
+        if (api_origin and request.headers.get("origin") == api_origin
+                and request.headers.get("host") == api_origin.partition("://")[2]):
             return True
         return any(origin == allowed or origin.startswith(f"{allowed}/")
                    for allowed in settings.allowed_origins_list)

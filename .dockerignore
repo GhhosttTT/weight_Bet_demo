@@ -1,0 +1,15 @@
+# Only backend runtime files belong in a Docker build context.
+**
+!backend/Dockerfile
+!backend/requirements.txt
+!backend/alembic.ini
+!backend/alembic/env.py
+!backend/alembic/versions/*.py
+!backend/app/**/*.py
+!backend/admin/index.html
+!backend/web/delete-account.html
+!backend/scripts/release_preflight.py
+**/.*
+**/__pycache__
+**/uploads
+**/logs

@@ -6,7 +6,7 @@ import json
 import secrets
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,8 +26,13 @@ from app.middleware.error_handler import (
 )
 from pathlib import Path
 from app.api import growth
+from app.api import account_deletion
+from app.i18n import SUPPORTED_LANGUAGES, resolve_language
 
 logger = get_logger()
+
+DEPLOYED_ENVIRONMENTS = {"production", "prod", "staging"}
+EXPOSE_API_DOCS = settings.ENVIRONMENT.strip().lower() not in DEPLOYED_ENVIRONMENTS
 
 # API 标签元数据
 tags_metadata = [
@@ -113,9 +118,9 @@ Authorization: Bearer <access_token>
 ```
     """,
     debug=settings.DEBUG,
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    docs_url="/api/docs" if EXPOSE_API_DOCS else None,
+    redoc_url="/api/redoc" if EXPOSE_API_DOCS else None,
+    openapi_url="/api/openapi.json" if EXPOSE_API_DOCS else None,
     openapi_tags=tags_metadata,
     contact={
         "name": "API Support",
@@ -194,6 +199,21 @@ async def root():
 async def health_check():
     """健康检查"""
     return {"status": "healthy"}
+
+
+@app.get("/api/config/locale", tags=["配置"])
+async def locale_config(request: Request, lang: Optional[str] = Query(None, max_length=20)):
+    """Negotiate presentation language; never use this result for business rules."""
+    language, source, country = resolve_language(request, lang)
+    response = JSONResponse({
+        "language": language,
+        "source": source,
+        "country": country,
+        "supported_languages": list(SUPPORTED_LANGUAGES),
+    })
+    response.headers["Content-Language"] = language
+    response.headers["Vary"] = "Accept-Language, X-App-Language, CF-IPCountry, X-Country-Code"
+    return response
 
 
 @app.get("/register", response_class=HTMLResponse, include_in_schema=False)
@@ -293,6 +313,7 @@ async def apple_app_site_association():
 
 # 导入路由
 from app.api import auth, users, payments, betting_plans, check_ins, settlements, settlement_choices, notifications, social, invitations, pending_actions, recommendations, admin
+app.include_router(account_deletion.router)
 app.include_router(auth.router, prefix="/api/auth", tags=["认证"])
 app.include_router(users.router, prefix="/api/users", tags=["用户"])
 app.include_router(payments.router, prefix="/api/payments", tags=["支付"])

@@ -1,0 +1,105 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    # Synthetic values only. This job uses a disposable runner and never deploys.
+    env:
+      COMPOSE_PROJECT_NAME: weight-bet-ci
+      COMPOSE_FILE: docker-compose.production.yml
+      ENVIRONMENT: staging
+      POSTGRES_PASSWORD: local-ci-only
+      SECRET_KEY: ephemeral-ci-signing-secret-not-for-production
+      ALLOWED_HOSTS: api.weight.test
+      ALLOWED_ORIGINS: https://app.weight.test
+      PUBLIC_API_URL: https://api.weight.test
+      PUBLIC_APP_URL: https://app.weight.test
+      STRIPE_SECRET_KEY: sk_test_ci_fixture
+      STRIPE_PUBLISHABLE_KEY: pk_test_ci_fixture
+      STRIPE_WEBHOOK_SECRET: whsec_ci_fixture
+      STRIPE_CONNECT_RETURN_URL: https://app.weight.test/complete
+      STRIPE_CONNECT_REFRESH_URL: https://app.weight.test/retry
+      STRIPE_CONNECT_COUNTRY: US
+      STRIPE_CURRENCY: usd
+      GOOGLE_CLIENT_IDS: 12345-web.apps.googleusercontent.com
+      ANDROID_APP_LINK_SHA256_CERT_FINGERPRINT: "AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA:AA"
+      IOS_APPLE_TEAM_ID: A123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Start an isolated API with PostgreSQL and Redis
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Verify the running service and photo volume
+        run: |
+          curl --fail --silent --show-error --header 'Host: api.weight.test' http://127.0.0.1:8000/health
+          curl --fail --silent --show-error --header 'Host: api.weight.test' http://127.0.0.1:8000/delete-account | grep -q 'id="signin"'
+          docker compose exec -T api alembic current
+          docker compose exec -T api test -w /app/backend/uploads
+
+  android-gradle-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Validate Android Gradle configuration
+        working-directory: android
+        run: bash ./gradlew :app:tasks --no-daemon
+      - name: Compile Android release artifact
+        working-directory: android
+        run: bash ./gradlew :app:assembleRelease --no-daemon
+      - name: Upload unsigned Android test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: weight-bet-android-release-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+  ios-release-simulator:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CocoaPods dependencies
+        working-directory: ios
+        run: pod install --deployment
+      - name: Build iOS release simulator artifact
+        working-directory: ios
+        run: >-
+          xcodebuild -workspace WeightLossBetting.xcworkspace
+          -scheme WeightLossBetting -configuration Release
+          -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/weight-bet-derived"
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Upload iOS simulator artifact
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: weight-bet-ios-release-simulator
+          path: ${{ runner.temp }}/weight-bet-derived/Build/Products/Release-iphonesimulator/WeightLossBetting.app

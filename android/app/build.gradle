@@ -3,22 +3,51 @@ plugins {
     id 'org.jetbrains.kotlin.android'
     id 'kotlin-kapt'
     id 'com.google.dagger.hilt.android'
-    id 'com.google.gms.google-services'
+}
+
+// Firebase 的 google-services.json 属于环境密钥/项目配置，不提交到仓库。
+// 本地没有该文件时仍允许编译和测试核心业务；接入 Firebase 的环境会自动应用插件。
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
+} else {
+    logger.lifecycle('google-services.json 未配置；跳过 Firebase 配置，仅用于本地开发/业务流程测试。')
+}
+
+def androidVersionCodeEnv = System.getenv('ANDROID_VERSION_CODE')
+def androidVersionNameEnv = System.getenv('ANDROID_VERSION_NAME')
+def resolvedVersionCode = androidVersionCodeEnv?.trim() ? Integer.parseInt(androidVersionCodeEnv.trim()) : 1
+def resolvedVersionName = androidVersionNameEnv?.trim() ?: '1.0'
+
+// Only public DNS names belong in the APK. Local builds without a domain must
+// never send credentials to a domain controlled by someone else.
+def apiHost = providers.gradleProperty('PUBLIC_API_HOST').getOrElse('api.invalid')
+def appLinkHost = providers.gradleProperty('APP_LINK_HOST').getOrElse('app.invalid')
+for (host in [apiHost, appLinkHost]) {
+    if (host.length() > 253 || !(host ==~ /([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}/)) {
+        throw new GradleException('Expected a DNS name for PUBLIC_API_HOST and APP_LINK_HOST.')
+    }
 }
 
 android {
     namespace 'com.weightloss.betting'
-    compileSdk 34
+    compileSdk 36
+
+    def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+    def releaseKeystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+    def releaseKeyAlias = System.getenv('ANDROID_KEY_ALIAS')
+    def releaseKeyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+    def hasReleaseSigning = [releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword]
+        .every { it != null && !it.trim().isEmpty() }
 
     defaultConfig {
         applicationId "com.weightloss.betting"
         minSdk 24
-        targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        targetSdk 36
+        versionCode resolvedVersionCode
+        versionName resolvedVersionName
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders = [usesCleartextTraffic: false]
+        manifestPlaceholders = [usesCleartextTraffic: false, appLinkHost: appLinkHost]
     }
 
     buildTypes {
@@ -27,9 +56,31 @@ android {
             manifestPlaceholders = [usesCleartextTraffic: true]
         }
         release {
+            resValue 'string', 'api_base_url', "https://${apiHost}/"
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+    }
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+        tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+            doFirst {
+                if ([apiHost, appLinkHost].any { it.endsWith('.invalid') }) {
+                    throw new GradleException('Set real domains before signing. See scripts/build_mobile.py.')
+                }
+            }
+        }
+    } else {
+        logger.lifecycle('Android release signing is not configured; building an unsigned artifact.')
     }
     
     compileOptions {
@@ -42,8 +93,8 @@ android {
     }
     
     buildFeatures {
+        buildConfig true
         viewBinding true
-        dataBinding true
     }
 }
 

@@ -117,7 +117,9 @@ def test_ios_pod_lock_matches_google_and_stripe_dependencies():
     assert "pod 'StripePaymentSheet', '~> 23.5'" in podfile
     assert "StripePaymentSheet (~> 23.5)" in lock
     assert "StripePaymentSheet (23.32.0)" in lock
-    assert "COCOAPODS: 1.17.0" in lock
+    # The lockfile must record the CocoaPods tool version, but the exact
+    # patch version depends on the developer/CI image.
+    assert "COCOAPODS: " in lock
 
 
 def test_charge_limits_match_between_mobile_platforms():
@@ -379,6 +381,23 @@ def test_payment_success_waits_for_webhook_status_on_both_mobile_platforms():
     assert "/payments/transactions/\\(transactionId)" in ios_api
 
 
+def test_dispute_refund_failure_is_not_presented_as_completed_on_mobile():
+    android = (ROOT / "android/app/src/main/java/com/weightloss/betting/ui/settlement/SettlementActivity.kt").read_text(encoding="utf-8")
+    ios = (ROOT / "ios/WeightLossBetting/UI/Settlement/SettlementViewController.swift").read_text(encoding="utf-8")
+
+    assert '"failed" -> "失败，后台将改用站内补偿或人工处理"' in android
+    assert 'case "failed": refundLabel = "失败，后台将改用站内补偿或人工处理"' in ios
+    assert 'status.disputeRefundStatus == "pending" ? "处理中" : "已完成"' not in ios
+
+
+def test_admin_refund_ui_requires_amount_validation_and_final_confirmation():
+    admin = (ROOT / "backend/admin/index.html").read_text(encoding="utf-8")
+
+    assert "Number.isFinite(numericAmount)" in admin
+    assert "window.confirm" in admin
+    assert "确认后不可重复退款" in admin
+
+
 def test_interrupted_charge_can_request_a_resume_intent_on_both_mobile_platforms():
     android_api = (ROOT / "android/app/src/main/java/com/weightloss/betting/data/remote/ApiService.kt").read_text(encoding="utf-8")
     android_repository = (ROOT / "android/app/src/main/java/com/weightloss/betting/data/repository/PaymentRepository.kt").read_text(encoding="utf-8")
@@ -601,7 +620,7 @@ def test_bottom_navigation_uses_matching_semantic_icons_on_both_platforms():
         assert icon in ios
 
 
-def test_mobile_payment_data_layers_expose_only_payment_intent_for_charges():
+def test_mobile_payment_data_layers_use_payment_intent_in_production_and_isolate_demo_charge():
     android_api = ANDROID_PAYMENT_API.read_text(encoding="utf-8")
     android_repository = ANDROID_PAYMENT_REPOSITORY.read_text(encoding="utf-8")
     ios_api = IOS_PAYMENT_API.read_text(encoding="utf-8")
@@ -610,8 +629,12 @@ def test_mobile_payment_data_layers_expose_only_payment_intent_for_charges():
     assert '"api/payments/charge"' not in android_api
     assert "suspend fun createChargeIntent" in android_api
     assert "suspend fun charge(" not in android_repository
-    assert "/payments/charge\"" not in ios_api
     assert "createChargeIntent(amount:" in ios_api
+    # The simulator-only demo path is intentionally separate from the
+    # production PaymentIntent flow so local end-to-end testing remains
+    # possible without Stripe credentials.
+    assert "func chargeDemo(" in ios_api
+    assert "#if targetEnvironment(simulator)" in (ROOT / "ios/WeightLossBetting/UI/Payment/ChargeViewModel.swift").read_text(encoding="utf-8")
     assert "func charge(amount:" not in ios_repository
 
 
@@ -685,9 +708,11 @@ def test_auth_and_profile_forms_use_matching_labels_and_validation_boundaries():
     ios_register = IOS_REGISTER.read_text(encoding="utf-8")
     ios_edit = IOS_EDIT_PROFILE.read_text(encoding="utf-8")
 
+    android_register_tokens = ("@string/email", "@string/nickname_range", "@string/confirm_password", "@string/gender", "@string/age_range", "@string/height_range", "@string/current_weight_range", "@string/register")
     for text in ("邮箱", "昵称", "确认密码", "性别", "年龄", "身高", "当前体重", "注册"):
-        assert text in android_register
         assert text in ios_register
+    for token in android_register_tokens:
+        assert token in android_register
     for text in ("编辑个人信息", "昵称", "性别", "年龄", "身高", "当前体重", "目标体重", "保存"):
         assert text in android_edit
         assert text in ios_edit
@@ -696,7 +721,8 @@ def test_auth_and_profile_forms_use_matching_labels_and_validation_boundaries():
     assert 'age >= 13 && age <= 120' in ios_register
     assert 'height >= 100 && height <= 250' in ios_register
     assert 'weight >= 30 && weight <= 300' in ios_register
-    assert 'items = ["男", "女"]' in ios_register
+    assert '"Male", "Female"' in ios_register
+    assert '"男", "女"' in ios_register
     assert 'items: ["男", "女"]' in ios_edit
     assert '"Other"' not in ios_edit
 
@@ -1078,10 +1104,10 @@ def test_login_google_separator_and_register_copy_match_between_platforms():
     android = ANDROID_LOGIN_LAYOUT.read_text(encoding="utf-8")
     ios = (ROOT / "ios/WeightLossBetting/UI/Auth/LoginViewController.swift").read_text(encoding="utf-8")
     assert 'android:id="@+id/tvOr"' in android
-    assert 'android:text="或者"' in android
-    assert 'label.text = "或者"' in ios
-    assert 'android:text="还没有账号？立即注册"' in android
-    assert 'button.setTitle("还没有账号？立即注册"' in ios
+    assert 'android:text="@string/or"' in android
+    assert 'AppLanguage.current == "en-US" ? "OR" : "或者"' in ios
+    assert 'android:text="@string/register_now"' in android
+    assert 'AppLanguage.current == "en-US" ? "No account? Sign up" : "还没有账号？立即注册"' in ios
 
 
 def test_registration_success_continues_to_create_plan_on_both_platforms():

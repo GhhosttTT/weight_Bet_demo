@@ -28,5 +28,12 @@ data class SettlementSelectionStatus(
     @SerializedName("in_arbitration") val inArbitration: Boolean,
     @SerializedName("settlement_id") val settlementId: String? = null,
     @SerializedName("dispute_status") val disputeStatus: String? = null,
-    @SerializedName("dispute_admin_notes") val disputeAdminNotes: String? = null
+    @SerializedName("dispute_review_due_at") val disputeReviewDueAt: String? = null,
+    @SerializedName("dispute_admin_notes") val disputeAdminNotes: String? = null,
+    @SerializedName("dispute_refund_amount") val disputeRefundAmount: Double? = null,
+    @SerializedName("dispute_refund_transaction_id") val disputeRefundTransactionId: String? = null,
+    @SerializedName("dispute_refund_method") val disputeRefundMethod: String? = null,
+    @SerializedName("dispute_external_refund_id") val disputeExternalRefundId: String? = null,
+    @SerializedName("dispute_refund_status") val disputeRefundStatus: String? = null,
+    @SerializedName("dispute_refunded_at") val disputeRefundedAt: String? = null
 )

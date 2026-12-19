@@ -18,6 +18,7 @@ import com.weightloss.betting.data.remote.TokenManager
 import com.weightloss.betting.databinding.FragmentProfileBinding
 import com.weightloss.betting.util.GenderMapper
 import com.weightloss.betting.util.NotificationPermissionHelper
+import com.weightloss.betting.util.LanguageManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -111,6 +112,8 @@ class ProfileFragment : Fragment() {
         binding.btnNotificationSettings.setOnClickListener {
             openNotificationSettings()
         }
+
+        binding.btnLanguage.setOnClickListener { showLanguagePicker() }
         
         binding.btnLogout.setOnClickListener {
             lifecycleScope.launch {
@@ -123,6 +126,27 @@ class ProfileFragment : Fragment() {
             }
         }
         binding.btnDeleteAccount.setOnClickListener { confirmDeleteAccount() }
+    }
+
+    private fun showLanguagePicker() {
+        val labels = arrayOf(
+            getString(com.weightloss.betting.R.string.language_auto),
+            getString(com.weightloss.betting.R.string.language_chinese),
+            getString(com.weightloss.betting.R.string.language_english)
+        )
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(getString(com.weightloss.betting.R.string.language))
+            .setItems(labels) { _, which ->
+                LanguageManager.setUserLanguage(
+                    requireContext(), when (which) {
+                        1 -> "zh-CN"
+                        2 -> "en-US"
+                        else -> "auto"
+                    }
+                )
+                requireActivity().recreate()
+            }
+            .show()
     }
 
     private fun confirmDeleteAccount() {

@@ -72,7 +72,16 @@ final class PendingActionsCoreStore {
         container = NSPersistentContainer(name: modelName, managedObjectModel: model)
 
         // Store in Application Support directory to avoid conflicts
-        let storeURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let applicationSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        do {
+            try FileManager.default.createDirectory(
+                at: applicationSupportURL,
+                withIntermediateDirectories: true
+            )
+        } catch {
+            print("Failed to create Application Support directory: \(error)")
+        }
+        let storeURL = applicationSupportURL
             .appendingPathComponent("PendingActionsStore.sqlite")
         let description = NSPersistentStoreDescription(url: storeURL)
         description.shouldMigrateStoreAutomatically = true

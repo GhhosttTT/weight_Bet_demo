@@ -126,6 +126,25 @@ class BettingPlanService:
                     "Auto-created invitation: id={}, plan_id={}, inviter_id={}, invitee_id={}",
                     invitation.id, plan_id, creator_id, invitation.invitee_id
                 )
+                # 已注册用户立即发送站内邀请通知；未注册邮箱先保留待投递状态。
+                if invitee:
+                    try:
+                        notification_result = NotificationService.send_plan_invitation_notification(
+                            db=db,
+                            user_id=invitee.id,
+                            plan_id=plan_id,
+                            creator_name=plan.creator.nickname if plan.creator else "用户"
+                        )
+                        if notification_result.success:
+                            logger.info("Invitation notification sent to user {}", invitee.id)
+                        else:
+                            logger.warning(
+                                "Invitation created but notification was not delivered to user {}: {}",
+                                invitee.id,
+                                notification_result.message,
+                            )
+                    except Exception as e:
+                        logger.error("Failed to send invitation notification: {}", str(e))
             except Exception as e:
                 try:
                     db.rollback()

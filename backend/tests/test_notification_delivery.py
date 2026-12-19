@@ -158,10 +158,27 @@ def test_dispute_status_notification_targets_user_with_status_and_notes(monkeypa
         "status": "resolved",
         "admin_notes": "已核实并完成处理",
         "plan_id": "plan-1",
+        "compensation_pending": False,
     }
     normalized = NotificationService._normalized_data(captured[0])
     assert normalized["type"] == "dispute_updated"
     assert normalized["relatedId"] == "plan-1"
+
+
+def test_dispute_resolved_notification_can_distinguish_pending_compensation(monkeypatch):
+    captured = []
+
+    def capture(db, request):
+        captured.append(request)
+        return SimpleNamespace(success=True)
+
+    monkeypatch.setattr(NotificationService, "send_notification", capture)
+    NotificationService.send_dispute_status_notification(
+        object(), "user-1", "dispute-1", "settlement-1", "resolved", None, "plan-1", True
+    )
+
+    assert captured[0].title == "结算争议审核通过，待处理补偿"
+    assert captured[0].data["compensation_pending"] is True
 
 
 def test_daily_reminders_are_idempotent_per_user_plan_day(reminder_db, monkeypatch):

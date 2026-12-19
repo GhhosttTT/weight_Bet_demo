@@ -4,10 +4,13 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.lifecycle.lifecycleScope
 import com.weightloss.betting.data.remote.TokenManager
+import com.weightloss.betting.data.remote.ApiService
+import com.weightloss.betting.util.LanguageManager
 import com.weightloss.betting.ui.MainActivity
 import com.weightloss.betting.ui.base.BaseActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
@@ -18,6 +21,9 @@ class SplashActivity : BaseActivity() {
     
     @Inject
     lateinit var tokenManager: TokenManager
+
+    @Inject
+    lateinit var apiService: ApiService
     
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,6 +34,12 @@ class SplashActivity : BaseActivity() {
     
     private fun checkLoginStatus() {
         lifecycleScope.launch {
+            if (!LanguageManager.hasUserOverride(this@SplashActivity)) {
+                withTimeoutOrNull(2000) { runCatching { apiService.getLocale() }.getOrNull() }
+                    ?.body()?.language?.let {
+                    LanguageManager.applyServerLanguage(this@SplashActivity, it)
+                }
+            }
             val accessToken = tokenManager.getAccessToken()
             
             if (accessToken != null) {

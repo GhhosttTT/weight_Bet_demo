@@ -27,6 +27,8 @@ targets:
     info:
       path: WeightLossBetting/Info.plist
       properties:
+        API_BASE_URL: "$(API_BASE_URL)"
+        PAYMENT_PROVIDER: "$(PAYMENT_PROVIDER)"
         UILaunchStoryboardName: "LaunchScreen"
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -39,11 +41,17 @@ targets:
         INFOPLIST_FILE: WeightLossBetting/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.weightlossbetting.WeightLossBetting
         DEVELOPMENT_TEAM: ""
-        CODE_SIGN_ENTITLEMENTS: ""
+        CODE_SIGN_ENTITLEMENTS: WeightLossBetting/WeightLossBetting.entitlements
+        APP_LINK_HOST: app.invalid
       configs:
         Debug:
+          API_BASE_URL: "http://127.0.0.1:8000/api"
+          PAYMENT_PROVIDER: demo
           xcconfig: Pods/Target Support Files/Pods-WeightLossBetting/Pods-WeightLossBetting.debug.xcconfig
         Release:
+          PUBLIC_API_HOST: api.invalid
+          API_BASE_URL: "https://$(PUBLIC_API_HOST)/api"
+          PAYMENT_PROVIDER: stripe
           xcconfig: Pods/Target Support Files/Pods-WeightLossBetting/Pods-WeightLossBetting.release.xcconfig
     dependencies:
       - sdk: UIKit.framework

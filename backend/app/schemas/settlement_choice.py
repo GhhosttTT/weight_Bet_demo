@@ -64,7 +64,14 @@ class SettlementSelectionStatus(BaseModel):
     in_arbitration: bool = False
     settlement_id: Optional[str] = None
     dispute_status: Optional[DisputeStatus] = None
+    dispute_review_due_at: Optional[datetime] = None
     dispute_admin_notes: Optional[str] = None
+    dispute_refund_amount: Optional[float] = None
+    dispute_refund_transaction_id: Optional[str] = None
+    dispute_refund_method: Optional[str] = None
+    dispute_external_refund_id: Optional[str] = None
+    dispute_refund_status: Optional[str] = None
+    dispute_refunded_at: Optional[datetime] = None
 
 
 class SettlementMatchingResult(BaseModel):

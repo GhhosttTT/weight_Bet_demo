@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Weight Bet</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_coach">Coach</string>
+    <string name="nav_plans">Plans</string>
+    <string name="nav_profile">Profile</string>
+    <string name="login_subtitle">Weight-loss challenges with friends</string>
+    <string name="email">Email</string>
+    <string name="password">Password</string>
+    <string name="login">Log in</string>
+    <string name="or">OR</string>
+    <string name="google_login">Continue with Google</string>
+    <string name="register_now">No account? Sign up</string>
+    <string name="register_title">Create an account</string>
+    <string name="password_minimum">Password (8+ characters)</string>
+    <string name="confirm_password">Confirm password</string>
+    <string name="nickname_range">Nickname (2–20 characters)</string>
+    <string name="gender">Gender</string>
+    <string name="age_range">Age (13–120)</string>
+    <string name="height_range">Height (cm, 100–250)</string>
+    <string name="current_weight_range">Current weight (kg, 30–300)</string>
+    <string name="register">Sign up</string>
+    <string name="have_account">Already have an account? Log in</string>
+    <string name="language">Language</string>
+    <string name="language_auto">Automatic by region</string>
+    <string name="language_chinese">中文</string>
+    <string name="language_english">English</string>
+    <string-array name="gender_options"><item>Other</item><item>Male</item><item>Female</item></string-array>
+</resources>

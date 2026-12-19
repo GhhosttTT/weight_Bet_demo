@@ -198,6 +198,16 @@ class CoachViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "刷新",
+            style: .plain,
+            target: self,
+            action: #selector(refreshRecommendation)
+        )
+        loadRecommendation()
+    }
+
+    @objc private func refreshRecommendation() {
         loadRecommendation()
     }
     
@@ -368,9 +378,20 @@ class CoachViewController: UIViewController {
                 print("❌ [CoachVC] Failed to load recommendation: \(error.localizedDescription)")
                 // 显示占位内容而不是弹窗
                 self.displayPlaceholder()
-                // 只在非 503/500 错误时显示弹窗
-                let errorMessage = error.localizedDescription
-                if !errorMessage.contains("503") && !errorMessage.contains("500") && !errorMessage.contains("推荐服务") {
+                // 推荐模型是可选的：模型服务不可用时保留占位内容，
+                // 不应弹窗阻断首页/管家页面；认证和业务错误仍需提示。
+                let isRecommendationServiceUnavailable: Bool = {
+                    guard let networkError = error as? NetworkError else { return false }
+                    switch networkError {
+                    case .serverError(let statusCode, _):
+                        return (500...599).contains(statusCode)
+                    case .timeoutError:
+                        return true
+                    default:
+                        return false
+                    }
+                }()
+                if !isRecommendationServiceUnavailable {
                     self.showError(error)
                 }
             }

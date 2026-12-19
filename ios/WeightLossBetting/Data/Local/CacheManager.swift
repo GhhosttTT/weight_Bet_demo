@@ -93,11 +93,17 @@ class CacheManager {
     
     func invalidateCache(for key: String) {
         userDefaults.removeObject(forKey: "cache_timestamp_\(key)")
+        userDefaults.removeObject(forKey: "cache_data_\(key)")
+        userDefaults.removeObject(forKey: "cache_expiration_\(key)")
     }
     
     func invalidateAllCache() {
         let keys = userDefaults.dictionaryRepresentation().keys
-        keys.filter { $0.hasPrefix("cache_timestamp_") }.forEach {
+        keys.filter {
+            $0.hasPrefix("cache_timestamp_") ||
+            $0.hasPrefix("cache_data_") ||
+            $0.hasPrefix("cache_expiration_")
+        }.forEach {
             userDefaults.removeObject(forKey: $0)
         }
         // 禁用CoreData 清除，避免模型加载错误

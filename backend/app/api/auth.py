@@ -113,4 +113,5 @@ def google_login(
     return AuthService.google_login(
         db, request.id_token, request.nonce, request.referral_code,
         request.growth_source, request.growth_campaign,
+        existing_only=request.existing_only,
     )

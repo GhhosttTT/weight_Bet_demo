@@ -14,6 +14,7 @@ from app.models import (
     User, Gender, BettingPlan, PlanStatus, CheckIn, ReviewStatus,
     Settlement, Dispute, DisputeStatus,
     Transaction, TransactionType, TransactionStatus,
+    Balance, AuditLog,
     PlatformLedgerEntry,
     GrowthEvent,
     AchievementShare,
@@ -23,7 +24,9 @@ from app.models import (
 from app.utils.security import create_access_token, create_refresh_token, hash_password
 from app.services.notification_service import NotificationService
 from app.services.betting_plan_service import BettingPlanService
+from app.services.stripe_payment_service import StripePaymentService
 from app.redis_client import get_redis
+from app.schemas.dispute import DisputeCreate
 
 
 engine = create_engine(
@@ -214,6 +217,50 @@ def test_admin_rejects_refresh_and_invalid_tokens(admin_context):
     ).status_code == 401
 
 
+def test_admin_dashboard_and_dispute_queue_flag_overdue_cases(admin_context):
+    db = Session()
+    db.add_all([
+        Dispute(
+            id="overdue-dispute",
+            settlement_id="settlement-overdue",
+            user_id="member-user",
+            reason="这是一个已经超过处理时限的投诉",
+            status=DisputeStatus.PENDING,
+            review_due_at=datetime.utcnow() - timedelta(minutes=1),
+        ),
+        Dispute(
+            id="future-dispute",
+            settlement_id="settlement-future",
+            user_id="member-user",
+            reason="这是一个尚未超过处理时限的投诉",
+            status=DisputeStatus.UNDER_REVIEW,
+            review_due_at=datetime.utcnow() + timedelta(hours=1),
+        ),
+    ])
+    db.commit()
+    db.close()
+
+    client = admin_context["client"]
+    headers = admin_context["admin"]
+    dashboard = client.get("/api/admin/dashboard", headers=headers)
+    assert dashboard.status_code == 200
+    assert dashboard.json()["overdue_disputes"] == 1
+
+    queue = client.get("/api/admin/disputes", headers=headers)
+    assert queue.status_code == 200
+    by_id = {item["id"]: item for item in queue.json()}
+    assert by_id["overdue-dispute"]["is_overdue"] is True
+    assert by_id["future-dispute"]["is_overdue"] is False
+
+
+def test_dispute_reason_rejects_whitespace_only_content():
+    with pytest.raises(ValueError):
+        DisputeCreate(reason="          ")
+
+    request = DisputeCreate(reason="  结算金额与页面展示不一致  ")
+    assert request.reason == "结算金额与页面展示不一致"
+
+
 def test_demoted_admin_loses_access_without_reissuing_token(admin_context):
     db = Session()
     db.query(User).filter(User.id == "admin-user").update({"role": "user"})
@@ -331,6 +378,7 @@ def test_admin_page_persists_refresh_token_and_revokes_it_on_logout(admin_contex
     assert "value=\"dispute_updated\"" in response.text
     assert "/platform-fees" in response.text
     assert "platform-fees-table" in response.text
+    assert "x.settlement_id||x.dispute_id" in response.text
 
 
 def test_admin_page_refreshes_expired_access_token_before_logging_out(admin_context):
@@ -464,6 +512,216 @@ def test_growth_events_are_attributed_and_visible_to_admin(admin_context):
     assert public_event.referral_code is None
     assert public_event.campaign == "winter-challenge"
     db.close()
+
+
+def _seed_resolved_dispute():
+    db = Session()
+    plan_id, settlement_id, dispute_id = "refund-plan", "refund-settlement", "refund-dispute"
+    db.add(Balance(user_id="member-user", available_balance=5, frozen_balance=0))
+    db.add(BettingPlan(
+        id=plan_id, creator_id="member-user", status=PlanStatus.COMPLETED,
+        bet_amount=20, start_date=datetime.utcnow(), end_date=datetime.utcnow() + timedelta(days=7),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+    ))
+    db.add(Settlement(
+        id=settlement_id, plan_id=plan_id, creator_achieved=True, participant_achieved=False,
+        creator_final_weight=75, participant_final_weight=80, creator_weight_loss=5,
+        participant_weight_loss=0, creator_amount=20, participant_amount=0, platform_fee=0,
+    ))
+    db.add(Dispute(
+        id=dispute_id, settlement_id=settlement_id, user_id="member-user",
+        reason="资金扣除与结算结果不一致", status=DisputeStatus.RESOLVED,
+    ))
+    db.commit()
+    db.close()
+    return dispute_id
+
+
+def test_admin_refund_is_atomic_audited_and_idempotent(admin_context, monkeypatch):
+    dispute_id = _seed_resolved_dispute()
+    monkeypatch.setattr(NotificationService, "send_dispute_status_notification", lambda *args, **kwargs: None)
+    client, headers = admin_context["client"], admin_context["admin"]
+    response = client.post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 12.345, "reason": "核实后补偿用户的结算差额"},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "refunded"
+    assert body["amount"] == 12.35
+
+    db = Session()
+    balance = db.query(Balance).filter_by(user_id="member-user").one()
+    assert balance.available_balance == 17.35
+    refunds = db.query(Transaction).filter(Transaction.type == TransactionType.REFUND).all()
+    assert len(refunds) == 1
+    assert db.query(AuditLog).filter_by(action="admin.refund_dispute").count() == 1
+    ledger = db.query(PlatformLedgerEntry).filter_by(dispute_id=dispute_id).one()
+    assert ledger.entry_type == "dispute_compensation"
+    assert ledger.amount == -12.35
+    db.close()
+
+    fees = client.get("/api/admin/platform-fees", headers=headers)
+    assert fees.status_code == 200
+    assert any(row["dispute_id"] == dispute_id and row["amount"] == -12.35 for row in fees.json())
+
+    duplicate = client.post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 99, "reason": "重复点击不应该再次入账"},
+        headers=headers,
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["status"] == "already_refunded"
+    db = Session()
+    assert db.query(Transaction).filter(Transaction.type == TransactionType.REFUND).count() == 1
+    assert db.query(Balance).filter_by(user_id="member-user").one().available_balance == 17.35
+    db.close()
+
+
+def test_admin_refund_cannot_exceed_plan_stake(admin_context, monkeypatch):
+    dispute_id = _seed_resolved_dispute()
+    monkeypatch.setattr(NotificationService, "send_dispute_status_notification", lambda *args, **kwargs: None)
+    response = admin_context["client"].post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 20.01, "reason": "不能超过该计划单个用户实际投入的金额"},
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 422
+    assert "计划赌金" in response.json()["detail"]
+
+
+def test_dispute_refund_requires_resolved_and_admin(admin_context):
+    db = Session()
+    db.add(Balance(user_id="member-user", available_balance=0, frozen_balance=0))
+    db.add(BettingPlan(
+        id="pending-refund-plan", creator_id="member-user", status=PlanStatus.COMPLETED,
+        bet_amount=20, start_date=datetime.utcnow(), end_date=datetime.utcnow() + timedelta(days=7),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+    ))
+    db.add(Settlement(id="pending-refund-settlement", plan_id="pending-refund-plan", creator_achieved=True,
+                      participant_achieved=False, creator_final_weight=75, participant_final_weight=80,
+                      creator_weight_loss=5, participant_weight_loss=0, creator_amount=20,
+                      participant_amount=0, platform_fee=0))
+    db.add(Dispute(id="pending-refund-dispute", settlement_id="pending-refund-settlement",
+                   user_id="member-user", reason="待审核退款测试", status=DisputeStatus.PENDING))
+    db.commit(); db.close()
+    client = admin_context["client"]
+    payload = {"amount": 10, "reason": "这是一个足够长的退款测试理由"}
+    assert client.post("/api/admin/disputes/pending-refund-dispute/refund", json=payload,
+                       headers=admin_context["admin"]).status_code == 409
+    assert client.post("/api/admin/disputes/pending-refund-dispute/refund", json=payload,
+                       headers=admin_context["member"]).status_code == 403
+
+
+def test_stripe_original_refund_is_bound_to_completed_charge_and_does_not_credit_balance(admin_context, monkeypatch):
+    dispute_id = _seed_resolved_dispute()
+    db = Session()
+    db.add(Transaction(
+        id="source-charge-001", user_id="member-user", type=TransactionType.CHARGE,
+        amount=30, status=TransactionStatus.COMPLETED, external_payment_id="pi_source_001",
+    ))
+    db.commit(); db.close()
+    calls = []
+    monkeypatch.setattr(
+        StripePaymentService, "create_refund",
+        lambda payment_intent_id, amount, idempotency_key: calls.append(
+            (payment_intent_id, amount, idempotency_key)
+        ) or {"id": "re_001", "status": "succeeded", "amount": amount},
+    )
+    response = admin_context["client"].post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 12, "reason": "按原充值订单退回争议金额", "method": "stripe_original",
+              "source_transaction_id": "source-charge-001"},
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 200
+    assert response.json()["refund_id"] == "re_001"
+    assert calls == [("pi_source_001", 12.0, f"admin-dispute-refund:{dispute_id}")]
+    db = Session()
+    assert db.query(Balance).filter_by(user_id="member-user").one().available_balance == 5
+    refund = db.query(Transaction).filter(Transaction.external_payment_id == "re_001").one()
+    assert refund.status == TransactionStatus.COMPLETED
+    dispute = db.query(Dispute).filter_by(id=dispute_id).one()
+    assert dispute.refund_method == "stripe_original"
+    assert dispute.external_refund_id == "re_001"
+    db.close()
+
+
+def test_stripe_original_refund_requires_source_transaction(admin_context, monkeypatch):
+    dispute_id = _seed_resolved_dispute()
+    monkeypatch.setattr(StripePaymentService, "create_refund", lambda *args: pytest.fail("must not call Stripe"))
+    response = admin_context["client"].post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 12, "reason": "原路退款必须绑定真实充值订单", "method": "stripe_original"},
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 422
+
+
+def test_failed_stripe_refund_can_fallback_to_one_time_balance_compensation(admin_context):
+    dispute_id = _seed_resolved_dispute()
+    db = Session()
+    dispute = db.query(Dispute).filter_by(id=dispute_id).one()
+    dispute.refund_amount = 12
+    dispute.refund_transaction_id = "failed-external-refund-tx"
+    dispute.refund_method = "stripe_original"
+    dispute.external_refund_id = "re_failed_001"
+    dispute.refund_status = "failed"
+    db.add(Transaction(
+        id="failed-external-refund-tx", user_id="member-user", type=TransactionType.REFUND,
+        amount=12, status=TransactionStatus.FAILED, external_payment_id="re_failed_001",
+        related_plan_id="refund-plan", idempotency_key=f"admin-dispute-refund:{dispute_id}",
+    ))
+    db.add(PlatformLedgerEntry(
+        id="failed-refund-ledger", dispute_id=dispute_id, amount=-12, entry_type="dispute_refund",
+    ))
+    db.add(PlatformLedgerEntry(
+        id="failed-refund-reversal", dispute_id=dispute_id, amount=12,
+        entry_type="dispute_refund_reversal",
+    ))
+    db.commit(); db.close()
+    response = admin_context["client"].post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 12, "reason": "Stripe 原路退款失败后改为站内补偿", "method": "balance_credit"},
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 200
+    db = Session()
+    assert db.query(Balance).filter_by(user_id="member-user").one().available_balance == 17
+    assert db.query(Transaction).filter(
+        Transaction.user_id == "member-user", Transaction.type == TransactionType.REFUND,
+        Transaction.status == TransactionStatus.COMPLETED,
+    ).count() == 1
+    final = db.query(Dispute).filter_by(id=dispute_id).one()
+    assert final.refund_method == "balance_credit"
+    assert final.refund_status == "succeeded"
+    db.close()
+
+
+def test_pending_stripe_refund_cannot_be_replaced_by_balance_compensation(admin_context):
+    dispute_id = _seed_resolved_dispute()
+    db = Session()
+    dispute = db.query(Dispute).filter_by(id=dispute_id).one()
+    dispute.refund_amount = 12
+    dispute.refund_transaction_id = "pending-external-refund-tx"
+    dispute.refund_method = "stripe_original"
+    dispute.external_refund_id = "re_pending_001"
+    dispute.refund_status = "pending"
+    db.add(Transaction(
+        id="pending-external-refund-tx", user_id="member-user", type=TransactionType.REFUND,
+        amount=12, status=TransactionStatus.PENDING, external_payment_id="re_pending_001",
+        related_plan_id="refund-plan", idempotency_key=f"admin-dispute-refund:{dispute_id}",
+    ))
+    db.commit(); db.close()
+
+    response = admin_context["client"].post(
+        f"/api/admin/disputes/{dispute_id}/refund",
+        json={"amount": 12, "reason": "原路退款仍在处理中，不能重复补偿", "method": "balance_credit"},
+        headers=admin_context["admin"],
+    )
+    assert response.status_code == 409
+    assert "处理中" in response.json()["detail"]
 
 
 def test_growth_event_endpoints_reject_client_owned_business_events(admin_context):

@@ -115,6 +115,12 @@ def test_production_rejects_legacy_access_token_compatibility():
         validate_runtime_configuration(runtime)
 
 
+def test_production_rejects_debug_mode():
+    runtime = _secure_stripe_runtime(ENVIRONMENT="staging", DEBUG=True)
+    with pytest.raises(RuntimeError, match="关闭 DEBUG"):
+        validate_runtime_configuration(runtime)
+
+
 def test_production_rejects_long_access_token_lifetime():
     runtime = _secure_stripe_runtime(
         ENVIRONMENT="production",

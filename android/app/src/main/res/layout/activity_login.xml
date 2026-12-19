@@ -27,7 +27,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="减肥对赌挑战"
+            android:text="@string/login_subtitle"
             android:textSize="16sp"
             android:textStyle="normal"
             android:textColor="@color/brand_text_secondary"
@@ -38,7 +38,7 @@
             android:id="@+id/tilEmail"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="邮箱"
+            android:hint="@string/email"
             android:layout_marginBottom="16dp"
             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -56,7 +56,7 @@
             android:id="@+id/tilPassword"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="密码"
+            android:hint="@string/password"
             android:layout_marginBottom="32dp"
             app:passwordToggleEnabled="true"
             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
@@ -75,7 +75,7 @@
             android:id="@+id/btnLogin"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="登录"
+            android:text="@string/login"
             android:textSize="16sp"
             android:paddingTop="14dp"
             android:paddingBottom="14dp"
@@ -87,7 +87,7 @@
             android:id="@+id/tvOr"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="或者"
+            android:text="@string/or"
             android:textSize="14sp"
             android:textColor="@color/brand_text_secondary"
             android:layout_marginTop="16dp" />
@@ -97,7 +97,7 @@
             android:id="@+id/btnGoogleLogin"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="使用 Google 登录"
+            android:text="@string/google_login"
             android:textSize="16sp"
             android:layout_marginTop="16dp"
             android:paddingTop="14dp"
@@ -113,7 +113,7 @@
             android:id="@+id/tvRegister"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="还没有账号？立即注册"
+            android:text="@string/register_now"
             android:textSize="14sp"
             android:textColor="@color/brand_primary"
             android:layout_marginTop="32dp"

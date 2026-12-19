@@ -2,7 +2,9 @@
 用户服务
 """
 import json
-from pathlib import Path
+from app.check_in_photos import local_photo_path
+from app.config import settings
+from app.models.auth_handoff import AuthHandoff
 from typing import Dict, Any
 from datetime import datetime
 from sqlalchemy.orm import Session
@@ -21,15 +23,10 @@ from app.logger import get_logger
 logger = get_logger()
 
 
-def _remove_local_check_in_photo(photo_url: str) -> None:
+def _remove_local_check_in_photo(check_in_id: str, photo_url: str) -> None:
     """删除账户匿名化时的本地照片，且限制路径在上传目录内。"""
-    prefix = "/uploads/checkins/"
-    if not photo_url or not photo_url.startswith(prefix):
-        return
-    filename = photo_url[len(prefix):]
-    upload_root = (Path(__file__).resolve().parents[1] / "uploads" / "checkins").resolve()
-    photo_path = (upload_root / filename).resolve()
-    if Path(filename).name != filename or upload_root not in photo_path.parents:
+    photo_path = local_photo_path(check_in_id, photo_url)
+    if not photo_path:
         return
     try:
         if photo_path.is_file():
@@ -375,8 +372,8 @@ class UserService:
                 detail="无法删除账户: 存在进行中的对赌计划,请等待计划完成或取消"
             )
         
-        # 检查是否有冻结余额
-        balance = db.query(Balance).filter(Balance.user_id == user_id).first()
+        # 结算检查和匿名化在同一事务内完成，避免注销时抹掉尚未处理的真实余额。
+        balance = db.query(Balance).filter(Balance.user_id == user_id).with_for_update().first()
         if balance and balance.frozen_balance > 0:
             logger.warning("Cannot delete user {}: has frozen balance {}", user_id, balance.frozen_balance)
             raise HTTPException(
@@ -384,20 +381,27 @@ class UserService:
                 detail="无法删除账户: 存在冻结资金,请等待结算完成"
             )
         
+        if balance and balance.available_balance > 0 and settings.PAYMENT_PROVIDER.strip().lower() != "demo":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="账户仍有可用余额。请先提现并确认到账，再删除账户。",
+            )
+
         # 匿名化用户个人信息 (保留数据用于审计和统计)
         user.email = f"deleted_{user_id}@deleted.com"
         user.nickname = f"已删除用户_{user_id[:8]}"
         user.password_hash = "DELETED"
+        user.google_subject = None
         user.payment_method_id = None
         
         # 删除打卡记录中的敏感信息
         check_ins = db.query(CheckIn).filter(CheckIn.user_id == user_id).all()
+        photos = [(item.id, item.photo_url) for item in check_ins if item.photo_url]
         for check_in in check_ins:
-            _remove_local_check_in_photo(check_in.photo_url)
             check_in.photo_url = None
             check_in.note = None
         
-        # 清空余额 (如果还有可用余额,应该先提现)
+        # 只有演示环境允许丢弃模拟余额。
         if balance:
             if balance.available_balance > 0:
                 logger.warning("User {} has available balance {}, will be cleared", user_id, balance.available_balance)
@@ -411,7 +415,12 @@ class UserService:
         db.query(DeviceToken).filter(DeviceToken.user_id == user_id).delete(
             synchronize_session=False
         )
+        db.query(AuthHandoff).filter(AuthHandoff.user_id == user_id).delete(
+            synchronize_session=False
+        )
         
         db.commit()
         
+        for check_in_id, photo_url in photos:
+            _remove_local_check_in_photo(check_in_id, photo_url)
         logger.info("User account deleted/anonymized: {}", user_id)

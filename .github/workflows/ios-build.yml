@@ -67,3 +67,4 @@ jobs:
           name: ios-xcresult-${{ github.run_id }}
           path: ios/build/WeightLossBetting.xcresult
           if-no-files-found: ignore
+          retention-days: 7

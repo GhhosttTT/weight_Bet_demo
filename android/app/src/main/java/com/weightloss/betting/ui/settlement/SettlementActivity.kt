@@ -150,15 +150,32 @@ class SettlementActivity : BaseActivity() {
         } else {
             binding.btnDispute.isEnabled = false
             binding.btnDispute.text = "争议已提交"
-            val label = mapOf(
+            val defaultLabel = mapOf(
                 "pending" to "待处理",
                 "under_review" to "审核中",
                 "resolved" to "已解决",
                 "rejected" to "已拒绝"
             )[disputeStatus] ?: disputeStatus
+            val label = if (disputeStatus == "resolved" && status.disputeRefundAmount == null) {
+                "审核通过，补偿待处理"
+            } else defaultLabel
             val notes = status.disputeAdminNotes?.takeIf { it.isNotBlank() }
                 ?.let { "\n管理员备注：$it" } ?: ""
-            binding.tvDisputeStatus.text = "争议状态：$label$notes"
+            val due = status.disputeReviewDueAt?.let { "\n预计处理截止：$it" } ?: ""
+            val refund = status.disputeRefundAmount?.let {
+                if (status.disputeRefundMethod == "stripe_original") {
+                    val refundLabel = when (status.disputeRefundStatus) {
+                        "pending" -> "处理中"
+                        "succeeded" -> "已完成"
+                        "failed" -> "失败，后台将改用站内补偿或人工处理"
+                        else -> "待确认"
+                    }
+                    "\n原路退款 ¥${String.format(java.util.Locale.US, "%.2f", it)}，状态：$refundLabel"
+                } else {
+                    "\n已补偿 ¥${String.format(java.util.Locale.US, "%.2f", it)}，已入账户余额"
+                }
+            } ?: ""
+            binding.tvDisputeStatus.text = "争议状态：$label$due$refund$notes"
         }
     }
 

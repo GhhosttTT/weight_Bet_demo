@@ -24,6 +24,8 @@
 	<string>$(GOOGLE_CLIENT_ID)</string>
 	<key>API_BASE_URL</key>
 	<string>$(API_BASE_URL)</string>
+	<key>PAYMENT_PROVIDER</key>
+	<string>$(PAYMENT_PROVIDER)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -51,7 +51,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="weightbet.app" android:pathPrefix="/register" />
+                <data android:scheme="https" android:host="${appLinkHost}" android:pathPrefix="/register" />
             </intent-filter>
         </activity>
         

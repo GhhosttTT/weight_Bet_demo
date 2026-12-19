@@ -105,7 +105,7 @@ class MainTabBarController: UITabBarController {
         let homeVC = HomeViewController()
         let homeNav = UINavigationController(rootViewController: homeVC)
         homeNav.tabBarItem = UITabBarItem(
-            title: "首页",
+            title: AppLanguage.current == "en-US" ? "Home" : "首页",
             image: UIImage(systemName: "house"),
             selectedImage: UIImage(systemName: "house.fill")
         )
@@ -114,7 +114,7 @@ class MainTabBarController: UITabBarController {
         let coachVC = CoachViewController()
         let coachNav = UINavigationController(rootViewController: coachVC)
         coachNav.tabBarItem = UITabBarItem(
-            title: "管家",
+            title: AppLanguage.current == "en-US" ? "Coach" : "管家",
             image: UIImage(systemName: "heart.fill"),
             selectedImage: UIImage(systemName: "heart.fill")
         )
@@ -123,7 +123,7 @@ class MainTabBarController: UITabBarController {
         let plansVC = PlansViewController()
         let plansNav = UINavigationController(rootViewController: plansVC)
         plansNav.tabBarItem = UITabBarItem(
-            title: "计划",
+            title: AppLanguage.current == "en-US" ? "Plans" : "计划",
             image: UIImage(systemName: "list.bullet"),
             selectedImage: UIImage(systemName: "list.bullet")
         )
@@ -132,7 +132,7 @@ class MainTabBarController: UITabBarController {
         let profileVC = ProfileViewController()
         let profileNav = UINavigationController(rootViewController: profileVC)
         profileNav.tabBarItem = UITabBarItem(
-            title: "我的",
+            title: AppLanguage.current == "en-US" ? "Profile" : "我的",
             image: UIImage(systemName: "person"),
             selectedImage: UIImage(systemName: "person.fill")
         )

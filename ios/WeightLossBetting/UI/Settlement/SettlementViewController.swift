@@ -220,11 +220,30 @@ class SettlementViewController: UIViewController {
             "resolved": "已解决",
             "rejected": "已拒绝"
         ]
-        let label = labels[disputeStatus] ?? disputeStatus
+        let defaultLabel = labels[disputeStatus] ?? disputeStatus
+        let label = disputeStatus == "resolved" && status.disputeRefundAmount == nil
+            ? "审核通过，补偿待处理"
+            : defaultLabel
         let notes = status.disputeAdminNotes?.isEmpty == false
             ? "\n管理员备注：\(status.disputeAdminNotes!)"
             : ""
-        disputeStatusLabel.text = "争议状态：\(label)\(notes)"
+        let due = status.disputeReviewDueAt.map {
+            "\n预计处理截止：\(DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short))"
+        } ?? ""
+        let refund = status.disputeRefundAmount.map { amount -> String in
+            if status.disputeRefundMethod == "stripe_original" {
+                let refundLabel: String
+                switch status.disputeRefundStatus {
+                case "pending": refundLabel = "处理中"
+                case "succeeded": refundLabel = "已完成"
+                case "failed": refundLabel = "失败，后台将改用站内补偿或人工处理"
+                default: refundLabel = "待确认"
+                }
+                return String(format: "\n原路退款 ¥%.2f，状态：%@", amount, refundLabel)
+            }
+            return String(format: "\n已补偿 ¥%.2f，已入账户余额", amount)
+        } ?? ""
+        disputeStatusLabel.text = "争议状态：\(label)\(due)\(refund)\(notes)"
     }
 
     @objc private func disputeTapped() {

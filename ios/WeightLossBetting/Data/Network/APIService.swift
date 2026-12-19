@@ -5,24 +5,28 @@ class APIService {
     static let shared = APIService()
     
     private let baseURL: String
+    let isDemoPaymentProvider: Bool
     private let session: Session
     private let decoder: JSONDecoder
     
     private init() {
+        let info = Bundle.main.infoDictionary ?? [:]
         // Read base URL from Info.plist for environment configuration
-        if let info = Bundle.main.infoDictionary,
-           let configured = info["API_BASE_URL"] as? String,
+        if let configured = info["API_BASE_URL"] as? String,
            !configured.isEmpty,
            !configured.contains("$(") {
             baseURL = configured
         } else {
-            baseURL = "https://api.example.com/api"
+            baseURL = "https://api.invalid/api"
         }
+        let configuredPaymentProvider = (info["PAYMENT_PROVIDER"] as? String) ?? "stripe"
+        isDemoPaymentProvider = configuredPaymentProvider.lowercased() == "demo"
 
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 60  // 增加请求超时时间
         configuration.timeoutIntervalForResource = 120  // 增加资源超时时间
         configuration.waitsForConnectivity = false  // 不等待网络连接
+        configuration.httpAdditionalHeaders = ["Accept-Language": AppLanguage.current]
         
         // Combine auth and retry interceptors
         let authInterceptor = AuthInterceptor()
@@ -90,6 +94,14 @@ class APIService {
     }
     
     // MARK: - Auth Endpoints
+
+    func fetchLocale(completion: @escaping (Result<LocaleConfigResponse, Error>) -> Void) {
+        session.request("\(baseURL)/config/locale", method: .get)
+            .validate()
+            .responseDecodable(of: LocaleConfigResponse.self, decoder: decoder) { response in
+                self.handleDirectResponse(response, completion: completion)
+            }
+    }
     
     func login(email: String, password: String, completion: @escaping (Result<AuthResponse, Error>) -> Void) {
         let request = LoginRequest(email: email, password: password)
@@ -651,6 +663,37 @@ class APIService {
                        encoding: JSONEncoding.default)
             .validate()
             .responseDecodable(of: ChargeIntentResult.self, decoder: decoder) { response in
+                self.handleDirectResponse(response, completion: completion)
+            }
+    }
+
+    func bindPaymentMethod(userId: String, paymentMethodId: String, completion: @escaping (Result<Void, Error>) -> Void) {
+        let parameters = ["payment_method_id": paymentMethodId]
+        session.request("\(baseURL)/users/\(userId)/payment-methods",
+                       method: .post,
+                       parameters: parameters,
+                       encoding: JSONEncoding.default)
+            .validate()
+            .response { response in
+                if let error = response.error {
+                    completion(.failure(error))
+                } else {
+                    completion(.success(()))
+                }
+            }
+    }
+
+    func chargeDemo(amount: Double, paymentMethodId: String, completion: @escaping (Result<DemoChargeResponse, Error>) -> Void) {
+        let parameters: [String: Any] = [
+            "amount": amount,
+            "paymentMethodId": paymentMethodId
+        ]
+        session.request("\(baseURL)/payments/charge",
+                       method: .post,
+                       parameters: parameters,
+                       encoding: JSONEncoding.default)
+            .validate()
+            .responseDecodable(of: DemoChargeResponse.self, decoder: decoder) { response in
                 self.handleDirectResponse(response, completion: completion)
             }
     }

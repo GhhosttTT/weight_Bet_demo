@@ -3,7 +3,6 @@
 """
 import pytest
 import json
-from pathlib import Path
 from datetime import datetime
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
@@ -249,7 +248,7 @@ class TestAccountDeletion:
         assert db.query(RefreshToken).filter(RefreshToken.user_id == user.id).one().revoked_at is not None
         assert db.query(DeviceToken).filter(DeviceToken.user_id == user.id).count() == 0
 
-    def test_delete_user_account_removes_local_check_in_photo(self, db: Session):
+    def test_delete_user_account_removes_local_check_in_photo(self, db: Session, tmp_path, monkeypatch):
         user = User(
             id="test_user_photo_delete",
             email="photo-delete@example.com",
@@ -267,25 +266,18 @@ class TestAccountDeletion:
             creator_initial_weight=70, creator_target_weight=65, creator_target_weight_loss=5,
         )
         db.add(plan)
-        # 使用实际上传目录验证删除逻辑，结束后清理测试文件。
-        import app.services.user_service as user_service_module
-        actual_root = Path(user_service_module.__file__).resolve().parents[1] / "uploads" / "checkins"
-        actual_root.mkdir(parents=True, exist_ok=True)
-        actual_photo = actual_root / "photo-delete-test.jpg"
+        monkeypatch.setattr("app.check_in_photos.UPLOAD_ROOT", tmp_path)
+        actual_photo = tmp_path / "photo-delete-check-in_test.jpg"
         actual_photo.write_bytes(b"private-photo")
         check_in = CheckIn(
             id="photo-delete-check-in", user_id=user.id, plan_id=plan.id,
             weight=70, check_in_date=datetime.utcnow().date(),
-            photo_url="/uploads/checkins/photo-delete-test.jpg",
+            photo_url=f"/uploads/checkins/{actual_photo.name}",
         )
         db.add(check_in)
         db.commit()
-        try:
-            UserService.delete_user_account(db=db, user_id=user.id, current_user_id=user.id)
-            assert not actual_photo.exists()
-        finally:
-            if actual_photo.exists():
-                actual_photo.unlink()
+        UserService.delete_user_account(db=db, user_id=user.id, current_user_id=user.id)
+        assert not actual_photo.exists()
     
     def test_delete_with_active_plan(self, db: Session):
         """测试有活跃计划时无法删除"""

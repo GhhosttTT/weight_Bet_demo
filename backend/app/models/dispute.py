@@ -1,7 +1,7 @@
 """
 争议记录数据模型
 """
-from sqlalchemy import Column, String, DateTime, ForeignKey, Text, Enum as SQLEnum, UniqueConstraint
+from sqlalchemy import Column, String, DateTime, ForeignKey, Text, Enum as SQLEnum, UniqueConstraint, Numeric
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -42,6 +42,18 @@ class Dispute(Base):
     admin_notes = Column(Text, nullable=True)
     resolved_by = Column(String(36), nullable=True)  # 处理管理员 ID
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+    review_due_at = Column(DateTime(timezone=True), nullable=True, index=True)
+
+    # 退款/补偿必须与争议绑定，保证后台重复点击不会重复入账。
+    refund_amount = Column(Numeric(12, 2, asdecimal=False), nullable=True)
+    refund_transaction_id = Column(String(36), nullable=True, unique=True, index=True)
+    refund_method = Column(String(30), nullable=True)
+    refund_source_transaction_id = Column(String(36), nullable=True, index=True)
+    external_refund_id = Column(String(255), nullable=True, unique=True, index=True)
+    refund_status = Column(String(30), nullable=True)
+    refund_reason = Column(Text, nullable=True)
+    refunded_by = Column(String(36), nullable=True)
+    refunded_at = Column(DateTime(timezone=True), nullable=True)
     
     # 时间戳
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

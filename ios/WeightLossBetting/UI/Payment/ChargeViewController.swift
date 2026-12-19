@@ -100,6 +100,10 @@ class ChargeViewController: UIViewController {
         setupBindings()
         setupKeyboardHandling()
         viewModel.restorePendingCharge()
+
+        if APIService.shared.isDemoPaymentProvider {
+            noteLabel.text = "提示：当前为本地演示支付，充值会立即入账"
+        }
         
         // 如果有预填金额，在视图加载完成后设置
         if let amount = preFillAmountValue {
@@ -349,15 +353,16 @@ class ChargeViewController: UIViewController {
             print("💬 [ChargeVC] 显示 Toast 提示")
             showToast(message: "充值成功，正在返回...")
             
-            // 调用充值成功回调
-            onChargeSuccess?()
-            
-            // 延迟 1.5 秒后关闭
+            // 先关闭充值页，再回调父页面，避免父页面在当前 modal 仍在展示时发起二次跳转。
             print("⏱️ [ChargeVC] 延迟 1.5 秒后关闭充值页面")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self else { return }
                 print("🚪 [ChargeVC] 正在关闭充值页面...")
-                self?.dismiss(animated: true)
-                print("✅ [ChargeVC] 充值页面已关闭")
+                let completion = self.onChargeSuccess
+                self.dismiss(animated: true) {
+                    print("✅ [ChargeVC] 充值页面已关闭")
+                    completion?()
+                }
             }
             
         case .error(let message):

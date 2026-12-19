@@ -16,6 +16,8 @@ from app.models.balance import Balance
 from app.models.transaction import Transaction, TransactionStatus, TransactionType
 from app.models.user import User
 from app.models.growth_event import GrowthEvent, add_growth_event_once
+from app.models.dispute import Dispute
+from app.models.platform_ledger import PlatformLedgerEntry
 from app.services.payment_service import PaymentService
 
 
@@ -133,6 +135,29 @@ class StripePaymentService:
         }
 
     @classmethod
+    def create_refund(cls, payment_intent_id: str, amount: float, idempotency_key: str) -> dict:
+        """创建 Stripe 原路退款；调用方负责校验本地订单归属和余额业务。"""
+        cls._require_stripe_mode()
+        normalized = PaymentService._normalize_amount(amount)
+        if normalized is None:
+            raise HTTPException(status_code=422, detail="退款金额必须至少为 0.01")
+        stripe.api_key = settings.STRIPE_SECRET_KEY
+        try:
+            refund = stripe.Refund.create(
+                payment_intent=payment_intent_id,
+                amount=int(normalized * 100),
+                reason="requested_by_customer",
+                idempotency_key=idempotency_key,
+            )
+        except stripe.error.StripeError as error:
+            raise HTTPException(status_code=502, detail="Stripe 原路退款失败，请稍后重试") from error
+        refund_id = refund.get("id") if isinstance(refund, dict) else getattr(refund, "id", None)
+        refund_status = refund.get("status") if isinstance(refund, dict) else getattr(refund, "status", None)
+        if not refund_id or refund_status not in {"succeeded", "pending"}:
+            raise HTTPException(status_code=502, detail="Stripe 原路退款返回了不可确认的状态")
+        return {"id": refund_id, "status": refund_status, "amount": float(normalized)}
+
+    @classmethod
     def resume_charge_intent(cls, db: Session, user_id: str, transaction_id: str) -> dict:
         """恢复当前用户的待处理充值，避免应用中断后丢失 PaymentSheet。"""
         cls._require_stripe_mode()
@@ -213,6 +238,58 @@ class StripePaymentService:
             return StripePayoutService.handle_payout_webhook(
                 db, event_type, intent, connected_account=event.get("account")
             )
+        if event_type in (
+            "refund.created", "refund.succeeded", "refund.failed", "refund.canceled",
+            "refund.updated", "charge.refund.updated",
+        ):
+            refund_id = intent.get("id")
+            dispute = db.query(Dispute).filter(
+                Dispute.external_refund_id == refund_id
+            ).with_for_update().first() if refund_id else None
+            # 其他 Stripe 退款不属于本平台争议，正常确认收到，避免无关事件反复重试。
+            if not dispute:
+                return {"received": True, "handled": False}
+            transaction = db.query(Transaction).filter(
+                Transaction.external_payment_id == refund_id,
+                Transaction.type == TransactionType.REFUND,
+            ).with_for_update().first()
+            if not transaction:
+                raise HTTPException(status_code=404, detail="本地退款交易不存在")
+            # 失败后若后台已经改走站内补偿，旧 Stripe 尝试的迟到事件
+            # 不能覆盖争议当前最终处理结果。
+            if dispute.refund_method != "stripe_original" or dispute.refund_transaction_id != transaction.id:
+                return {"received": True, "handled": False, "stale": True}
+            actual_amount = intent.get("amount")
+            expected_amount = int(round(float(transaction.amount) * 100))
+            if actual_amount is not None and int(actual_amount) != expected_amount:
+                raise HTTPException(status_code=400, detail="Stripe 退款金额与本地记录不匹配")
+            refund_status = intent.get("status") or {
+                "refund.succeeded": "succeeded",
+                "refund.failed": "failed",
+                "refund.canceled": "failed",
+            }.get(event_type, "pending")
+            if refund_status not in {"pending", "succeeded", "failed", "canceled"}:
+                raise HTTPException(status_code=400, detail="Stripe 退款状态无法识别")
+            dispute.refund_status = "failed" if refund_status in {"failed", "canceled"} else refund_status
+            if refund_status == "succeeded":
+                transaction.status = TransactionStatus.COMPLETED
+                transaction.completed_at = transaction.completed_at or datetime.utcnow()
+            elif refund_status in {"failed", "canceled"}:
+                transaction.status = TransactionStatus.FAILED
+                # pending 时已经预记了一笔负向支出；失败后用独立正向分录冲回，
+                # 保留完整审计轨迹而不是直接修改历史分录。
+                reversal_exists = db.query(PlatformLedgerEntry.id).filter(
+                    PlatformLedgerEntry.dispute_id == dispute.id,
+                    PlatformLedgerEntry.entry_type == "dispute_refund_reversal",
+                ).first()
+                if not reversal_exists:
+                    db.add(PlatformLedgerEntry(
+                        id=str(uuid.uuid4()), settlement_id=None, dispute_id=dispute.id,
+                        amount=float(transaction.amount), entry_type="dispute_refund_reversal",
+                    ))
+            db.commit()
+            return {"received": True, "handled": True, "status": dispute.refund_status,
+                    "idempotent": refund_status == "pending" and transaction.status == TransactionStatus.PENDING}
         if event_type in ("setup_intent.succeeded", "setup_intent.setup_failed", "setup_intent.canceled"):
             metadata = intent.get("metadata") or {}
             user_id = metadata.get("user_id")

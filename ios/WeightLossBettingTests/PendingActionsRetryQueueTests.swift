@@ -16,27 +16,20 @@ final class PendingActionsRetryQueueTests: XCTestCase {
 
     func testAddAndPersistAction() async throws {
         let action = PendingNetworkAction(id: "inv123", type: .markSeen, parameters: ["userId": "user_b"], attempt: 0, createdAt: Date())
+        await PendingActionsRetryQueue.shared.remove(id: action.id, type: action.type)
         await PendingActionsRetryQueue.shared.add(action: action)
         
         // Give it a moment to persist
         try await Task.sleep(nanoseconds: 100_000_000)
 
-        // Read raw data from UserDefaults and decode
-        guard let data = UserDefaults.standard.data(forKey: "pending_network_actions_queue") else {
-            XCTFail("No data persisted")
-            return
-        }
+        // The queue now persists in its Core Data store rather than UserDefaults.
+        let arr = await PendingActionsCoreStore.shared.fetchPendingNetworkActions()
+        XCTAssertEqual(arr.count, 1)
+        XCTAssertEqual(arr.first?.id, "inv123")
+        XCTAssertEqual(arr.first?.type, .markSeen)
+        XCTAssertEqual(arr.first?.parameters?["userId"], "user_b")
 
-        let decoder = JSONDecoder()
-        do {
-            let arr = try decoder.decode([PendingNetworkAction].self, from: data)
-            XCTAssertEqual(arr.count, 1)
-            XCTAssertEqual(arr.first?.id, "inv123")
-            XCTAssertEqual(arr.first?.type, .markSeen)
-            XCTAssertEqual(arr.first?.parameters?["userId"], "user_b")
-        } catch {
-            XCTFail("Decoding failed: \(error)")
-        }
+        await PendingActionsRetryQueue.shared.remove(id: action.id, type: action.type)
     }
 }
 

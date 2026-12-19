@@ -14,6 +14,13 @@ from app.models.check_in import CheckIn
 from app.models.settlement import Settlement
 from app.models.invitation import Invitation
 from app.models.device_token import DeviceToken
+from app.models.refresh_token import RefreshToken
+from app.models.comment import Comment
+from app.models.badge import UserBadge
+from app.models.platform_ledger import PlatformLedgerEntry
+# Import the model package as a whole so newly added tables/columns (including
+# dispute compensation fields) are present before create_all runs.
+import app.models  # noqa: F401
 
 print(f"PWD={os.getcwd()}")
 print(f"Using DATABASE_URL={settings.DATABASE_URL}")

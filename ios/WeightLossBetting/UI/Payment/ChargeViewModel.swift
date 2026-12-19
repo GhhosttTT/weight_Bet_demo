@@ -42,6 +42,14 @@ final class ChargeViewModel {
             chargeState = .error("单次充值金额不能超过10000元")
             return
         }
+
+#if targetEnvironment(simulator)
+        if APIService.shared.isDemoPaymentProvider {
+            chargeInDemoMode(amount: amount)
+            return
+        }
+#endif
+
         chargeState = .loading
         Task {
             let idempotencyKey = chargeIdempotencyKey ?? UUID().uuidString
@@ -66,6 +74,28 @@ final class ChargeViewModel {
             }
         }
     }
+
+#if targetEnvironment(simulator)
+    private func chargeInDemoMode(amount: Double) {
+        guard let userId = AuthRepository.shared.getCurrentUserId(), !userId.isEmpty else {
+            chargeState = .error("登录状态已失效，请重新登录")
+            return
+        }
+        chargeState = .loading
+        Task {
+            let result = await paymentRepository.chargeInDemoMode(amount: amount, userId: userId)
+            switch result {
+            case .success:
+                CacheManager.shared.invalidateAllCache()
+                chargeState = .success
+            case .failure(let error):
+                chargeState = .error(parseError(error))
+            case .loading:
+                break
+            }
+        }
+    }
+#endif
 
     func paymentCompleted() {
         guard let transactionId = pendingTransactionId else {

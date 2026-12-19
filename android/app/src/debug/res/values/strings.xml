@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 本地调试地址；发布构建使用 main 中的 HTTPS 地址。 -->
-    <string name="api_base_url">http://192.168.1.108:8000/</string>
+    <string name="app_name">减肥对赌 · 本地内测</string>
+    <string name="login_subtitle">本地内测 · 仅使用测试账号和模拟资金</string>
+    <!-- 本地调试使用 adb reverse tcp:18080 tcp:18080。 -->
+    <string name="api_base_url">http://127.0.0.1:18080/</string>
 </resources>

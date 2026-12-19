@@ -23,9 +23,24 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          # Reuse the same cache across source-only changes.
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle.properties
+            android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+        with:
+          # setup-java owns the cache. Keep Gradle wrapper validation enabled.
+          cache-provider: external
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: "platforms;android-36 build-tools;35.0.0"
 
       - name: Provide placeholder Google services configuration
         working-directory: android
@@ -52,8 +67,8 @@ jobs:
           }))
           PY
 
-      - name: Compile debug Kotlin
+      - name: Compile debug Kotlin and check the unsigned release bundle
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:compileDebugKotlin --no-daemon
+          ./gradlew :app:compileDebugKotlin :app:bundleRelease --no-daemon

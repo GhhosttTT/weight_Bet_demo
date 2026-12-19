@@ -6,7 +6,7 @@ class RegisterViewController: UIViewController {
     
     private let emailTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "邮箱"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Email" : "邮箱"
         textField.borderStyle = .roundedRect
         textField.keyboardType = .emailAddress
         textField.autocapitalizationType = .none
@@ -16,7 +16,7 @@ class RegisterViewController: UIViewController {
     
     private let nicknameTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "昵称"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Nickname" : "昵称"
         textField.borderStyle = .roundedRect
         textField.translatesAutoresizingMaskIntoConstraints = false
         return textField
@@ -24,7 +24,7 @@ class RegisterViewController: UIViewController {
     
     private let passwordTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "密码（至少8位）"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Password (8+ characters)" : "密码（至少8位）"
         textField.borderStyle = .roundedRect
         textField.isSecureTextEntry = true
         textField.translatesAutoresizingMaskIntoConstraints = false
@@ -33,7 +33,7 @@ class RegisterViewController: UIViewController {
     
     private let confirmPasswordTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "确认密码"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Confirm password" : "确认密码"
         textField.borderStyle = .roundedRect
         textField.isSecureTextEntry = true
         textField.translatesAutoresizingMaskIntoConstraints = false
@@ -41,7 +41,7 @@ class RegisterViewController: UIViewController {
     }()
     
     private let genderSegmentedControl: UISegmentedControl = {
-        let items = ["男", "女"]
+        let items = AppLanguage.current == "en-US" ? ["Male", "Female"] : ["男", "女"]
         let segmentedControl = UISegmentedControl(items: items)
         segmentedControl.selectedSegmentIndex = 0
         segmentedControl.translatesAutoresizingMaskIntoConstraints = false
@@ -50,7 +50,7 @@ class RegisterViewController: UIViewController {
 
     private let genderLabel: UILabel = {
         let label = UILabel()
-        label.text = "性别"
+        label.text = AppLanguage.current == "en-US" ? "Gender" : "性别"
         label.font = .systemFont(ofSize: 14, weight: .medium)
         label.textColor = AppTheme.Colors.secondaryLabel
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -59,7 +59,7 @@ class RegisterViewController: UIViewController {
     
     private let heightTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "身高 (cm)"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Height (cm)" : "身高 (cm)"
         textField.borderStyle = .roundedRect
         textField.keyboardType = .decimalPad
         textField.translatesAutoresizingMaskIntoConstraints = false
@@ -68,7 +68,7 @@ class RegisterViewController: UIViewController {
     
     private let weightTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "当前体重 (kg)"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Current weight (kg)" : "当前体重 (kg)"
         textField.borderStyle = .roundedRect
         textField.keyboardType = .decimalPad
         textField.translatesAutoresizingMaskIntoConstraints = false
@@ -77,7 +77,7 @@ class RegisterViewController: UIViewController {
     
     private let ageTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "年龄"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Age" : "年龄"
         textField.borderStyle = .roundedRect
         textField.keyboardType = .numberPad
         textField.translatesAutoresizingMaskIntoConstraints = false
@@ -86,7 +86,7 @@ class RegisterViewController: UIViewController {
     
     private let registerButton: UIButton = {
         let button = UIButton(type: .system)
-        button.setTitle("注册", for: .normal)
+        button.setTitle(AppLanguage.current == "en-US" ? "Sign up" : "注册", for: .normal)
         button.backgroundColor = AppTheme.Colors.primary
         button.setTitleColor(.white, for: .normal)
         button.layer.cornerRadius = AppTheme.CornerRadius.medium
@@ -140,7 +140,7 @@ class RegisterViewController: UIViewController {
     // MARK: - Setup
     
     private func setupUI() {
-        title = "注册账号"
+        title = AppLanguage.current == "en-US" ? "Create an account" : "注册账号"
         view.backgroundColor = AppTheme.Colors.background
 
         [emailTextField, nicknameTextField, passwordTextField, confirmPasswordTextField,

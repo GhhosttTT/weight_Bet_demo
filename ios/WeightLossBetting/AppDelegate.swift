@@ -4,6 +4,39 @@ import IQKeyboardManagerSwift
 import GoogleSignIn
 import StripePaymentSheet
 
+enum AppLanguage {
+    private static let userKey = "user_language"
+    private static let automaticKey = "automatic_language"
+
+    static var hasUserOverride: Bool { UserDefaults.standard.string(forKey: userKey) != nil }
+
+    static var current: String {
+        if let user = UserDefaults.standard.string(forKey: userKey) { return user }
+        if let automatic = UserDefaults.standard.string(forKey: automaticKey) { return automatic }
+        let preferred = Locale.preferredLanguages.first?.lowercased() ?? "zh"
+        return preferred.hasPrefix("en") ? "en-US" : "zh-CN"
+    }
+
+    static func setAutomatic(_ language: String) {
+        guard !hasUserOverride, ["zh-CN", "en-US"].contains(language) else { return }
+        UserDefaults.standard.set(language, forKey: automaticKey)
+    }
+
+    static func setUser(_ language: String?) {
+        if let language, ["zh-CN", "en-US"].contains(language) {
+            UserDefaults.standard.set(language, forKey: userKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: userKey)
+        }
+    }
+}
+
+struct LocaleConfigResponse: Codable {
+    let language: String
+    let source: String
+    let country: String?
+}
+
 enum GoogleSignInConfiguration {
     static var clientID: String? {
         guard let value = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String else { return nil }
@@ -54,6 +87,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
            !publishableKey.isEmpty,
            !publishableKey.contains("$(") {
             STPAPIClient.shared.publishableKey = publishableKey
+        }
+
+        if !AppLanguage.hasUserOverride {
+            APIService.shared.fetchLocale { result in
+                if case .success(let locale) = result {
+                    AppLanguage.setAutomatic(locale.language)
+                }
+            }
         }
         
         print("✅ [AppDelegate] IQKeyboardManager configured")

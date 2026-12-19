@@ -271,7 +271,14 @@ class SettlementChoiceService:
             in_arbitration=bool(settlement and settlement.in_arbitration),
             settlement_id=settlement.id if settlement else None,
             dispute_status=current_user_dispute.status if current_user_dispute else None,
+            dispute_review_due_at=(current_user_dispute.review_due_at if current_user_dispute else None),
             dispute_admin_notes=current_user_dispute.admin_notes if current_user_dispute else None,
+            dispute_refund_amount=current_user_dispute.refund_amount if current_user_dispute else None,
+            dispute_refund_transaction_id=(current_user_dispute.refund_transaction_id if current_user_dispute else None),
+            dispute_refund_method=(current_user_dispute.refund_method if current_user_dispute else None),
+            dispute_external_refund_id=(current_user_dispute.external_refund_id if current_user_dispute else None),
+            dispute_refund_status=(current_user_dispute.refund_status if current_user_dispute else None),
+            dispute_refunded_at=current_user_dispute.refunded_at if current_user_dispute else None,
         )
     
     @staticmethod

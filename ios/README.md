@@ -172,6 +172,16 @@ View (ViewController) ←→ ViewModel ←→ Repository ←→ API/Database
 
 ## 安装和运行
 
+必须打开 `WeightLossBetting.xcworkspace`，不要直接打开 `WeightLossBetting.xcodeproj`；后者不会加载 CocoaPods，编译时会出现 `no such module Alamofire` 等误导性错误。
+
+```bash
+cd ios
+pod install
+open WeightLossBetting.xcworkspace
+```
+
+模拟器使用本地后端时，将 `API_BASE_URL` 设置为 `http://127.0.0.1:8000`；真机不能使用 127.0.0.1，应改成同一局域网中的开发机地址。
+
 ### 前置要求
 - Xcode 15.0+
 - iOS 14.0+
@@ -369,3 +379,12 @@ A: 离线时数据保存到 Core Data 的离线队列,网络恢复后自动调�
 ## 联系方式
 
 如有问题,请联系开发团队或提交 Issue。
+# 构建入口
+
+项目使用 CocoaPods 管理 Alamofire、Google Sign-In、Stripe 等依赖。构建或运行时必须打开 `WeightLossBetting.xcworkspace`，不要直接构建 `WeightLossBetting.xcodeproj`；否则会出现 `no such module 'Alamofire'` 等依赖缺失错误。
+
+```bash
+xcodebuild -workspace WeightLossBetting.xcworkspace \
+  -scheme WeightLossBetting -configuration Release \
+  -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
+```

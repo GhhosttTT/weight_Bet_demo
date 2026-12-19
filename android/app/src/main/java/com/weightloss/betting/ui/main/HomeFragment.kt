@@ -178,7 +178,11 @@ class HomeFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             when (val result = userRepository.getBalance(userId)) {
                 is NetworkResult.Success -> binding.tvBalance.text =
-                    "钱包余额：¥%.2f".format(result.data.availableBalance)
+                    if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+                        "模拟余额：%.2f".format(result.data.availableBalance)
+                    } else {
+                        "钱包余额：¥%.2f".format(result.data.availableBalance)
+                    }
                 is NetworkResult.Error -> binding.tvBalance.text = "钱包余额：--"
                 else -> Unit
             }

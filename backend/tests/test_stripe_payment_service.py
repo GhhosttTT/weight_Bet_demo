@@ -1,6 +1,7 @@
 """Stripe PaymentIntent 与 Webhook 入账测试。"""
 
 from unittest.mock import patch
+from datetime import datetime
 import hashlib
 import hmac
 import json
@@ -16,6 +17,10 @@ from app.config import settings
 from app.database import Base
 from app.models.balance import Balance
 from app.models.transaction import Transaction, TransactionStatus, TransactionType
+from app.models.settlement import Settlement
+from app.models.dispute import Dispute, DisputeStatus
+from app.models.platform_ledger import PlatformLedgerEntry
+from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.growth_event import GrowthEvent
 from app.models.user import Gender, User
 from app.services.stripe_payment_service import StripePaymentService
@@ -383,6 +388,72 @@ def test_webhook_rejects_non_charge_transaction_without_changing_balance(db_sess
     assert error.value.status_code == 400
     assert db_session.query(Balance).one().available_balance == 0
     assert db_session.query(Transaction).one().status == TransactionStatus.PENDING
+
+
+def test_refund_webhook_reconciles_pending_and_failed_with_reversal(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "STRIPE_WEBHOOK_SECRET", "whsec_realistic")
+    db_session.add(BettingPlan(
+        id="refund-webhook-plan", creator_id="stripe-user-001", status=PlanStatus.COMPLETED,
+        bet_amount=20, start_date=datetime.utcnow(), end_date=datetime.utcnow(),
+        creator_initial_weight=80, creator_target_weight=75, creator_target_weight_loss=5,
+    ))
+    db_session.add(Settlement(
+        id="refund-webhook-settlement", plan_id="refund-webhook-plan", creator_achieved=True,
+        participant_achieved=False, creator_final_weight=75, participant_final_weight=80,
+        creator_weight_loss=5, participant_weight_loss=0, creator_amount=20,
+        participant_amount=0, platform_fee=0,
+    ))
+    db_session.add(Dispute(
+        id="refund-webhook-dispute", settlement_id="refund-webhook-settlement",
+        user_id="stripe-user-001", reason="退款异步状态对账测试", status=DisputeStatus.RESOLVED,
+        refund_amount=12, refund_transaction_id="refund-tx-webhook",
+        refund_method="stripe_original", external_refund_id="re_webhook_001", refund_status="pending",
+    ))
+    db_session.add(Transaction(
+        id="refund-tx-webhook", user_id="stripe-user-001", type=TransactionType.REFUND,
+        amount=12, status=TransactionStatus.PENDING, external_payment_id="re_webhook_001",
+    ))
+    db_session.add(PlatformLedgerEntry(
+        id="refund-ledger-out", dispute_id="refund-webhook-dispute", amount=-12,
+        entry_type="dispute_refund",
+    ))
+    db_session.commit()
+    pending = {"type": "refund.created", "data": {"object": {"id": "re_webhook_001", "status": "pending", "amount": 1200}}}
+    failed = {"type": "refund.failed", "data": {"object": {"id": "re_webhook_001", "status": "failed", "amount": 1200}}}
+    with patch("app.services.stripe_payment_service.stripe.Webhook.construct_event", return_value=pending):
+        assert StripePaymentService.handle_webhook(db_session, b"payload", "signature")["status"] == "pending"
+    with patch("app.services.stripe_payment_service.stripe.Webhook.construct_event", return_value=failed):
+        assert StripePaymentService.handle_webhook(db_session, b"payload", "signature")["status"] == "failed"
+        # Same failed event is idempotent and does not add a second reversal.
+        StripePaymentService.handle_webhook(db_session, b"payload", "signature")
+    assert db_session.query(Transaction).filter_by(id="refund-tx-webhook").one().status == TransactionStatus.FAILED
+    assert db_session.query(PlatformLedgerEntry).filter_by(
+        dispute_id="refund-webhook-dispute", entry_type="dispute_refund_reversal"
+    ).count() == 1
+
+
+def test_late_stripe_refund_event_cannot_overwrite_balance_fallback(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "STRIPE_WEBHOOK_SECRET", "whsec_realistic")
+    dispute = Dispute(
+        id="fallback-dispute", settlement_id="missing-settlement", user_id="stripe-user-001",
+        reason="迟到事件不能覆盖补偿结果", status=DisputeStatus.RESOLVED,
+        refund_amount=12, refund_transaction_id="balance-refund-final",
+        refund_method="balance_credit", refund_status="succeeded",
+        external_refund_id="re_old_failed",
+    )
+    # Only the refund transaction is needed to exercise the stale-event guard;
+    # the relationship is never dereferenced in the webhook branch.
+    db_session.add(dispute)
+    db_session.add(Transaction(
+        id="old-stripe-refund", user_id="stripe-user-001", type=TransactionType.REFUND,
+        amount=12, status=TransactionStatus.FAILED, external_payment_id="re_old_failed",
+    ))
+    db_session.commit()
+    event = {"type": "refund.failed", "data": {"object": {"id": "re_old_failed", "status": "failed", "amount": 1200}}}
+    with patch("app.services.stripe_payment_service.stripe.Webhook.construct_event", return_value=event):
+        result = StripePaymentService.handle_webhook(db_session, b"payload", "signature")
+    assert result["stale"] is True
+    assert db_session.query(Dispute).one().refund_status == "succeeded"
 
 
 def test_stripe_mode_blocks_legacy_direct_money_endpoints(db_session, monkeypatch):

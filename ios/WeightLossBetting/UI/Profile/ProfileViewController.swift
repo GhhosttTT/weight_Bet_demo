@@ -77,6 +77,18 @@ class ProfileViewController: UIViewController {
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()
+
+    private let languageButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.setTitle(AppLanguage.current == "en-US" ? "Language" : "语言", for: .normal)
+        button.backgroundColor = AppTheme.Colors.secondaryBackground
+        button.setTitleColor(AppTheme.Colors.primary, for: .normal)
+        button.layer.borderWidth = 1
+        button.layer.borderColor = AppTheme.Colors.primary.cgColor
+        button.layer.cornerRadius = 12
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
+    }()
     
     private let logoutButton: UIButton = {
         let button = UIButton(type: .system)
@@ -137,6 +149,7 @@ class ProfileViewController: UIViewController {
         contentView.addSubview(editButton)
         // contentView.addSubview(paymentButton)  // 隐藏：管理支付方式
         contentView.addSubview(notificationButton)
+        contentView.addSubview(languageButton)
         contentView.addSubview(deleteAccountButton)
         contentView.addSubview(logoutButton)
         view.addSubview(activityIndicator)
@@ -177,7 +190,12 @@ class ProfileViewController: UIViewController {
             notificationButton.trailingAnchor.constraint(equalTo: editButton.trailingAnchor),
             notificationButton.heightAnchor.constraint(equalToConstant: 50),
             
-            deleteAccountButton.topAnchor.constraint(equalTo: notificationButton.bottomAnchor, constant: 12),
+            languageButton.topAnchor.constraint(equalTo: notificationButton.bottomAnchor, constant: 12),
+            languageButton.leadingAnchor.constraint(equalTo: editButton.leadingAnchor),
+            languageButton.trailingAnchor.constraint(equalTo: editButton.trailingAnchor),
+            languageButton.heightAnchor.constraint(equalToConstant: 50),
+
+            deleteAccountButton.topAnchor.constraint(equalTo: languageButton.bottomAnchor, constant: 12),
             deleteAccountButton.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
 
             logoutButton.topAnchor.constraint(equalTo: deleteAccountButton.bottomAnchor, constant: 8),
@@ -193,6 +211,7 @@ class ProfileViewController: UIViewController {
         editButton.addTarget(self, action: #selector(editButtonTapped), for: .touchUpInside)
         paymentButton.addTarget(self, action: #selector(paymentButtonTapped), for: .touchUpInside)
         notificationButton.addTarget(self, action: #selector(notificationButtonTapped), for: .touchUpInside)
+        languageButton.addTarget(self, action: #selector(languageButtonTapped), for: .touchUpInside)
         deleteAccountButton.addTarget(self, action: #selector(deleteAccountButtonTapped), for: .touchUpInside)
         logoutButton.addTarget(self, action: #selector(logoutButtonTapped), for: .touchUpInside)
     }
@@ -304,6 +323,39 @@ class ProfileViewController: UIViewController {
         navigationController?.pushViewController(paymentVC, animated: true)
     }
     
+    @objc private func languageButtonTapped() {
+        let alert = UIAlertController(
+            title: AppLanguage.current == "en-US" ? "Language" : "语言",
+            message: AppLanguage.current == "en-US" ? "Choose how the app selects its language." : "选择应用语言。",
+            preferredStyle: .actionSheet
+        )
+        alert.addAction(UIAlertAction(title: AppLanguage.current == "en-US" ? "Automatic by region" : "跟随地区自动选择", style: .default) { [weak self] _ in
+            AppLanguage.setUser(nil)
+            self?.reloadMainInterface()
+        })
+        alert.addAction(UIAlertAction(title: "中文", style: .default) { [weak self] _ in
+            AppLanguage.setUser("zh-CN")
+            self?.reloadMainInterface()
+        })
+        alert.addAction(UIAlertAction(title: "English", style: .default) { [weak self] _ in
+            AppLanguage.setUser("en-US")
+            self?.reloadMainInterface()
+        })
+        alert.addAction(UIAlertAction(title: AppLanguage.current == "en-US" ? "Cancel" : "取消", style: .cancel))
+        if let popover = alert.popoverPresentationController {
+            popover.sourceView = languageButton
+            popover.sourceRect = languageButton.bounds
+        }
+        present(alert, animated: true)
+    }
+
+    private func reloadMainInterface() {
+        guard let sceneDelegate = view.window?.windowScene?.delegate as? SceneDelegate else { return }
+        let controller = MainTabBarController()
+        sceneDelegate.window?.rootViewController = controller
+        sceneDelegate.window?.makeKeyAndVisible()
+    }
+
     @objc private func notificationButtonTapped() {
         print("🔴 Notification button tapped")
         // Check current notification permission status

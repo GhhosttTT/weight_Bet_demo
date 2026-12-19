@@ -36,6 +36,8 @@ class FCMService : FirebaseMessagingService() {
         // 保存新的 FCM token
         serviceScope.launch {
             try {
+                // 首次启动可能早于登录。MainActivity 登录后会重新获取并注册当前令牌。
+                if (tokenManager.getAccessToken().isNullOrBlank()) return@launch
                 notificationRepository.registerDeviceToken(token)
             } catch (e: Exception) {
                 // 记录错误,稍后重试

@@ -67,10 +67,14 @@ class MainActivity : AppCompatActivity() {
         
         // 初始化 SharedPreferences（用于记录已显示的弹窗）
         prefs = getSharedPreferences("main_activity_prefs", MODE_PRIVATE)
-        requestNotificationPermissionIfNeeded()
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+            binding.bottomNavigation.menu.removeItem(R.id.navigation_coach)
+        } else {
+            requestNotificationPermissionIfNeeded()
+            registerCurrentPushToken()
+        }
         
         setupBottomNavigation()
-        registerCurrentPushToken()
         
         // 默认显示首页
         if (savedInstanceState == null) {
@@ -100,11 +104,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerCurrentPushToken() {
-        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
-            if (!task.isSuccessful || task.result.isNullOrBlank()) return@addOnCompleteListener
-            CoroutineScope(Dispatchers.IO).launch {
-                notificationRepository.registerDeviceToken(task.result)
+        // 没有 google-services.json 的本地构建不应因为推送配置缺失而阻断主流程。
+        try {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful || task.result.isNullOrBlank()) return@addOnCompleteListener
+                CoroutineScope(Dispatchers.IO).launch {
+                    notificationRepository.registerDeviceToken(task.result)
+                }
             }
+        } catch (_: IllegalStateException) {
+            // Firebase 未初始化时静默跳过，登录、计划和结算仍可正常使用。
         }
     }
     

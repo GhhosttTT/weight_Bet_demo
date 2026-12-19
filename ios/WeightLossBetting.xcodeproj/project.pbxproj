@@ -964,9 +964,12 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = WeightLossBetting/Info.plist;
+				API_BASE_URL = "http://127.0.0.1:8000/api";
+				APP_LINK_HOST = app.invalid;
+				PAYMENT_PROVIDER = demo;
 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
-				GOOGLE_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com";
-				GOOGLE_REVERSED_CLIENT_ID = "YOUR_REVERSED_CLIENT_ID";
+				GOOGLE_CLIENT_ID = "309266394565-gauu05icnp6j5kn5gceiqrui594565ku.apps.googleusercontent.com";
+				GOOGLE_REVERSED_CLIENT_ID = "com.googleusercontent.apps.309266394565-gauu05icnp6j5kn5gceiqrui594565ku";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1006,9 +1009,13 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				DEVELOPMENT_TEAM = "";
 				INFOPLIST_FILE = WeightLossBetting/Info.plist;
+				PUBLIC_API_HOST = api.invalid;
+				API_BASE_URL = "https://$(PUBLIC_API_HOST)/api";
+				APP_LINK_HOST = app.invalid;
+				PAYMENT_PROVIDER = stripe;
 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
-				GOOGLE_CLIENT_ID = "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com";
-				GOOGLE_REVERSED_CLIENT_ID = "YOUR_REVERSED_CLIENT_ID";
+				GOOGLE_CLIENT_ID = "309266394565-gauu05icnp6j5kn5gceiqrui594565ku.apps.googleusercontent.com";
+				GOOGLE_REVERSED_CLIENT_ID = "com.googleusercontent.apps.309266394565-gauu05icnp6j5kn5gceiqrui594565ku";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

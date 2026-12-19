@@ -53,6 +53,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:id="@+id/photoLabel"
                 android:text="上传体重秤照片 (可选)"
                 android:textColor="@color/brand_text_secondary"
                 android:textSize="14sp"

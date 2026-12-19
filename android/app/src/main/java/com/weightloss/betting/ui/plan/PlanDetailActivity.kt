@@ -130,12 +130,16 @@ class PlanDetailActivity : BaseActivity() {
                     binding.btnAccept.isEnabled = true
                     binding.btnReject.isEnabled = true
                     // 调起充值界面
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                    planId?.let { id ->
-                        val intent = Intent(this, com.weightloss.betting.ui.payment.ChargeActivity::class.java)
-                        intent.putExtra("required_amount", state.requiredAmount)
-                        intent.putExtra("plan_id", id)
-                        chargeLauncher.launch(intent)
+                    if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+                        Toast.makeText(this, "模拟余额不足，内测不开放充值", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                        planId?.let { id ->
+                            val intent = Intent(this, com.weightloss.betting.ui.payment.ChargeActivity::class.java)
+                            intent.putExtra("required_amount", state.requiredAmount)
+                            intent.putExtra("plan_id", id)
+                            chargeLauncher.launch(intent)
+                        }
                     }
                 }
                 is AcceptPlanState.Error -> {

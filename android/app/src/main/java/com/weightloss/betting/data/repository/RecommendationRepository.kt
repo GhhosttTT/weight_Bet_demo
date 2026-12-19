@@ -43,11 +43,12 @@ class RecommendationRepository @Inject constructor(
     }
 
     fun fetchAndCacheRecommendationAsync() {
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") return
         Log.d("RecommendationRepository", "fetchAndCacheRecommendationAsync() started")
         GlobalScope.launch {
             try {
                 Log.d("RecommendationRepository", "Calling getRecommendation(useCache = false)")
-                withTimeout(30000) {
+                withTimeout(110_000L) {
                     when (val result = getRecommendation(useCache = false)) {
                         is NetworkResult.Success -> {
                             Log.d("RecommendationRepository", "Recommendation fetched successfully!")
@@ -70,11 +71,12 @@ class RecommendationRepository @Inject constructor(
     }
 
     fun refreshAndCacheRecommendationAsync() {
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") return
         Log.d("RecommendationRepository", "refreshAndCacheRecommendationAsync() started")
         GlobalScope.launch {
             try {
                 Log.d("RecommendationRepository", "Calling refreshRecommendation()")
-                withTimeout(30000) {
+                withTimeout(110_000L) {
                     when (val result = refreshRecommendation()) {
                         is NetworkResult.Success -> {
                             Log.d("RecommendationRepository", "Recommendation refreshed successfully!")

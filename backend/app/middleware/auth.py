@@ -80,7 +80,7 @@ def get_current_user(
     
     # 查找用户
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    if not user or user.password_hash == "DELETED":
         logger.warning("Authentication failed: user {} not found", user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

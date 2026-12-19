@@ -29,7 +29,7 @@ class LoginViewController: UIViewController {
     
     private let appSubtitleLabel: UILabel = {
         let label = UILabel()
-        label.text = "减肥对赌挑战"
+        label.text = AppLanguage.current == "en-US" ? "Weight-loss challenges with friends" : "减肥对赌挑战"
         label.font = UIFont.systemFont(ofSize: 16, weight: .medium)
         label.textAlignment = .center
         label.textColor = AppTheme.Colors.secondaryLabel
@@ -39,7 +39,7 @@ class LoginViewController: UIViewController {
     
     private let emailTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "邮箱"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Email" : "邮箱"
         textField.borderStyle = .roundedRect
         textField.keyboardType = .emailAddress
         textField.autocapitalizationType = .none
@@ -49,7 +49,7 @@ class LoginViewController: UIViewController {
     
     private let passwordTextField: UITextField = {
         let textField = UITextField()
-        textField.placeholder = "密码"
+        textField.placeholder = AppLanguage.current == "en-US" ? "Password" : "密码"
         textField.borderStyle = .roundedRect
         textField.isSecureTextEntry = true
         textField.translatesAutoresizingMaskIntoConstraints = false
@@ -58,7 +58,7 @@ class LoginViewController: UIViewController {
     
     private let loginButton: UIButton = {
         let button = UIButton(type: .system)
-        button.setTitle("登录", for: .normal)
+        button.setTitle(AppLanguage.current == "en-US" ? "Log in" : "登录", for: .normal)
         button.backgroundColor = AppTheme.Colors.primary
         button.setTitleColor(.white, for: .normal)
         button.layer.cornerRadius = AppTheme.CornerRadius.medium
@@ -68,14 +68,14 @@ class LoginViewController: UIViewController {
     
     private let registerButton: UIButton = {
         let button = UIButton(type: .system)
-        button.setTitle("还没有账号？立即注册", for: .normal)
+        button.setTitle(AppLanguage.current == "en-US" ? "No account? Sign up" : "还没有账号？立即注册", for: .normal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }()
     
     private let googleSignInButton: UIButton = {
         let button = UIButton(type: .system)
-        button.setTitle("使用 Google 登录", for: .normal)
+        button.setTitle(AppLanguage.current == "en-US" ? "Continue with Google" : "使用 Google 登录", for: .normal)
         button.backgroundColor = AppTheme.Colors.secondaryBackground
         button.setTitleColor(AppTheme.Colors.primary, for: .normal)
         button.layer.cornerRadius = AppTheme.CornerRadius.medium
@@ -87,7 +87,7 @@ class LoginViewController: UIViewController {
     
     private let orLabel: UILabel = {
         let label = UILabel()
-        label.text = "或者"
+        label.text = AppLanguage.current == "en-US" ? "OR" : "或者"
         label.textAlignment = .center
         label.textColor = AppTheme.Colors.secondaryLabel
         label.translatesAutoresizingMaskIntoConstraints = false

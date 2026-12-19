@@ -37,3 +37,6 @@ jobs:
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
         run: pytest -q backend/tests
+
+      - name: Verify demo wallets, check-ins and all four settlement outcomes
+        run: python scripts/local_demo.py

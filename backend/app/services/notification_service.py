@@ -394,12 +394,15 @@ class NotificationService:
         dispute_status: str,
         admin_notes: Optional[str] = None,
         plan_id: Optional[str] = None,
+        compensation_pending: bool = False,
     ):
         status_copy = {
             "under_review": "结算争议已进入审核",
             "resolved": "结算争议已处理",
             "rejected": "结算争议未通过",
         }.get(dispute_status, "结算争议状态已更新")
+        if dispute_status == "resolved" and compensation_pending:
+            status_copy = "结算争议审核通过，待处理补偿"
         request = SendNotificationRequest(
             user_id=user_id,
             notification_type=NotificationType.DISPUTE_UPDATED,
@@ -411,6 +414,7 @@ class NotificationService:
                 "status": dispute_status,
                 "admin_notes": admin_notes or "",
                 "plan_id": plan_id or "",
+                "compensation_pending": compensation_pending,
             },
         )
         return NotificationService.send_notification(db, request)

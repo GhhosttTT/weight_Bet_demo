@@ -250,6 +250,20 @@
             app:strokeColor="@color/brand_primary"
             app:strokeWidth="1dp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLanguage"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:text="@string/language"
+            android:textSize="16sp"
+            android:textColor="@color/brand_primary"
+            android:textAllCaps="false"
+            android:backgroundTint="@color/brand_surface"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/brand_primary"
+            app:strokeWidth="1dp" />
+
         <!-- 退出登录按钮 -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnLogout"

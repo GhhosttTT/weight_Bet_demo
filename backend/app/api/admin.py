@@ -19,7 +19,10 @@ from app.models.balance import Balance
 from app.models.audit_log import AuditLog
 from app.models.platform_ledger import PlatformLedgerEntry
 from app.models.growth_event import GrowthEvent
-from app.schemas.admin import AdminCheckInReview, AdminDisputeUpdate, AdminUserRow
+from app.schemas.admin import AdminCheckInReview, AdminDisputeUpdate, AdminDisputeRefund, AdminUserRow
+from app.services.payment_service import PaymentService
+from app.services.stripe_payment_service import StripePaymentService
+from app.config import settings
 from app.services.stripe_payout_service import StripePayoutService
 from app.services.notification_service import NotificationService
 from app.logger import get_logger
@@ -41,6 +44,11 @@ def dashboard(_: User = Depends(get_current_admin), db: Session = Depends(get_db
         ).scalar() or 0,
         "pending_disputes": db.query(func.count(Dispute.id)).filter(
             Dispute.status.in_([DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW])
+        ).scalar() or 0,
+        "overdue_disputes": db.query(func.count(Dispute.id)).filter(
+            Dispute.status.in_([DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW]),
+            Dispute.review_due_at.isnot(None),
+            Dispute.review_due_at < datetime.utcnow(),
         ).scalar() or 0,
         "settlements": db.query(func.count(Settlement.id)).scalar() or 0,
         "pending_payouts": db.query(func.count(Transaction.id)).filter(
@@ -548,6 +556,19 @@ def list_disputes(
             "resolved_by": item.resolved_by,
             "created_at": item.created_at,
             "resolved_at": item.resolved_at,
+            "review_due_at": item.review_due_at,
+            "is_overdue": bool(
+                item.review_due_at
+                and item.review_due_at < datetime.utcnow()
+                and item.status in (DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW)
+            ),
+            "refund_amount": item.refund_amount,
+            "refund_transaction_id": item.refund_transaction_id,
+            "refund_method": item.refund_method,
+            "refund_source_transaction_id": item.refund_source_transaction_id,
+            "external_refund_id": item.external_refund_id,
+            "refund_status": item.refund_status,
+            "refunded_at": item.refunded_at,
         }
         for item in records
     ]
@@ -597,10 +618,209 @@ def update_dispute(
             dispute.status.value,
             dispute.admin_notes,
             dispute.settlement.plan_id if dispute.settlement else None,
+            request.status == DisputeStatus.RESOLVED and dispute.refund_transaction_id is None,
         )
     except Exception as error:
         logger.error("Failed to notify user after dispute update {}: {}", dispute.id, error)
     return {"id": dispute.id, "status": dispute.status.value, "resolved_by": dispute.resolved_by}
+
+
+@router.post("/disputes/{dispute_id}/refund")
+def refund_dispute(
+    dispute_id: str,
+    request: AdminDisputeRefund,
+    admin: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """为已解决争议执行一次性站内补偿或 Stripe 原路退款。"""
+    dispute = db.query(Dispute).filter(Dispute.id == dispute_id).with_for_update().first()
+    if not dispute:
+        raise HTTPException(status_code=404, detail="争议记录不存在")
+    if dispute.status != DisputeStatus.RESOLVED:
+        raise HTTPException(status_code=409, detail="只有已解决的争议可以退款，请先完成审核")
+    if dispute.refund_method == "stripe_original" and dispute.refund_status == "pending":
+        raise HTTPException(status_code=409, detail="Stripe 原路退款仍在处理中，确认失败前不能切换站内补偿")
+    if dispute.refund_transaction_id and not (
+        dispute.refund_method == "stripe_original" and dispute.refund_status == "failed"
+    ):
+        return {
+            "id": dispute.id,
+            "status": "already_refunded",
+            "amount": dispute.refund_amount,
+            "transaction_id": dispute.refund_transaction_id,
+        }
+    if dispute.external_refund_id and dispute.refund_status != "failed":
+        return {
+            "id": dispute.id,
+            "status": "already_refunded",
+            "amount": dispute.refund_amount,
+            "refund_id": dispute.external_refund_id,
+            "refund_status": dispute.refund_status,
+        }
+
+    reason = request.reason.strip()
+    if len(reason) < 10:
+        raise HTTPException(status_code=422, detail="补偿原因至少需要 10 个字")
+    amount = PaymentService._normalize_amount(request.amount)
+    if amount is None:
+        raise HTTPException(status_code=422, detail="退款金额必须至少为 0.01")
+    if amount > PaymentService._normalize_amount(settings.ADMIN_MAX_REFUND_AMOUNT):
+        raise HTTPException(status_code=422, detail=f"单笔补偿不能超过 {settings.ADMIN_MAX_REFUND_AMOUNT:.2f} 元")
+    if dispute.refund_status == "failed" and request.method == "stripe_original":
+        raise HTTPException(status_code=409, detail="上一次 Stripe 原路退款失败，请改用站内补偿或人工核查后重试")
+
+    settlement = db.query(Settlement).filter(Settlement.id == dispute.settlement_id).first()
+    if not settlement:
+        raise HTTPException(status_code=409, detail="关联结算不存在，无法安全退款")
+    plan = db.query(BettingPlan).filter(BettingPlan.id == settlement.plan_id).first()
+    if not plan:
+        raise HTTPException(status_code=409, detail="关联计划不存在，无法安全退款")
+    # 投诉补偿属于该计划的资金纠错，不能超过单个用户实际投入的赌金；
+    # 原路退款还会继续受原充值交易金额限制。
+    if float(amount) > float(plan.bet_amount):
+        raise HTTPException(
+            status_code=422,
+            detail=f"投诉补偿不能超过该计划赌金 {float(plan.bet_amount):.2f} 元",
+        )
+
+    source_transaction = None
+    if request.method == "stripe_original":
+        if not request.source_transaction_id:
+            raise HTTPException(status_code=422, detail="原路退款必须指定原充值交易")
+        source_transaction = db.query(Transaction).filter(
+            Transaction.id == request.source_transaction_id,
+            Transaction.user_id == dispute.user_id,
+            Transaction.type == TransactionType.CHARGE,
+            Transaction.status == TransactionStatus.COMPLETED,
+        ).with_for_update().first()
+        if not source_transaction or not source_transaction.external_payment_id:
+            raise HTTPException(status_code=409, detail="原充值交易不存在、未完成或缺少 Stripe PaymentIntent")
+        if float(amount) > float(source_transaction.amount):
+            raise HTTPException(status_code=422, detail="原路退款金额不能超过原充值金额")
+        prior_refund = db.query(Transaction).filter(
+            Transaction.user_id == dispute.user_id,
+            Transaction.type == TransactionType.REFUND,
+            Transaction.related_plan_id == settlement.plan_id,
+            Transaction.external_payment_id.isnot(None),
+            Transaction.status != TransactionStatus.FAILED,
+        ).first()
+        if prior_refund:
+            raise HTTPException(status_code=409, detail="该结算已经存在原路退款记录")
+        stripe_result = StripePaymentService.create_refund(
+            source_transaction.external_payment_id,
+            float(amount),
+            f"admin-dispute-refund:{dispute.id}",
+        )
+        transaction_id = str(uuid.uuid4())
+        now = datetime.utcnow()
+        db.add(Transaction(
+            id=transaction_id, user_id=dispute.user_id, type=TransactionType.REFUND,
+            amount=float(amount), status=(TransactionStatus.COMPLETED if stripe_result["status"] == "succeeded" else TransactionStatus.PENDING),
+            related_plan_id=settlement.plan_id, related_settlement_id=None,
+            external_payment_id=stripe_result["id"],
+            idempotency_key=f"admin-dispute-refund:{dispute.id}",
+            completed_at=now if stripe_result["status"] == "succeeded" else None,
+        ))
+        dispute.refund_amount = float(amount)
+        dispute.refund_transaction_id = transaction_id
+        dispute.refund_method = request.method
+        dispute.refund_source_transaction_id = source_transaction.id
+        dispute.external_refund_id = stripe_result["id"]
+        dispute.refund_status = stripe_result["status"]
+        dispute.refund_reason = reason
+        dispute.refunded_by = admin.id
+        dispute.refunded_at = now
+        db.add(AuditLog(
+            id=str(uuid.uuid4()), user_id=admin.id, action="admin.refund_dispute",
+            resource_type="dispute", resource_id=dispute.id,
+            details={"amount": float(amount), "reason": reason, "method": request.method,
+                     "source_transaction_id": source_transaction.id, "external_refund_id": stripe_result["id"]},
+        ))
+        db.add(PlatformLedgerEntry(
+            id=str(uuid.uuid4()), settlement_id=None, dispute_id=dispute.id,
+            amount=-float(amount), entry_type="dispute_refund",
+        ))
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            existing = db.query(Dispute).filter(Dispute.id == dispute_id).first()
+            if existing and (existing.refund_transaction_id or existing.external_refund_id):
+                return {"id": existing.id, "status": "already_refunded", "amount": existing.refund_amount,
+                        "transaction_id": existing.refund_transaction_id, "refund_id": existing.external_refund_id,
+                        "refund_status": existing.refund_status}
+            raise
+        try:
+            NotificationService.send_dispute_status_notification(
+                db, dispute.user_id, dispute.id, dispute.settlement_id,
+                "resolved", f"审核已完成，已发起 Stripe 原路退款 ¥{float(amount):.2f}。{reason}", settlement.plan_id,
+            )
+        except Exception as error:
+            logger.error("Failed to notify user after Stripe dispute refund {}: {}", dispute.id, error)
+        return {"id": dispute.id, "status": "refunded", "amount": float(amount),
+                "transaction_id": transaction_id, "refund_id": stripe_result["id"],
+                "refund_status": stripe_result["status"], "method": request.method}
+
+    balance = db.query(Balance).filter(Balance.user_id == dispute.user_id).with_for_update().first()
+    if not balance:
+        raise HTTPException(status_code=409, detail="用户账户不存在，无法安全退款")
+
+    transaction_id = str(uuid.uuid4())
+    now = datetime.utcnow()
+    balance.available_balance = PaymentService._add_money(balance.available_balance, float(amount))
+    balance.updated_at = now
+    db.add(Transaction(
+        id=transaction_id,
+        user_id=dispute.user_id,
+        type=TransactionType.REFUND,
+        amount=float(amount),
+        status=TransactionStatus.COMPLETED,
+        related_plan_id=settlement.plan_id,
+        # 站内补偿不是自动结算释放，不能伪装成 settlement refund。
+        related_settlement_id=None,
+        idempotency_key=f"admin-dispute-refund:{dispute.id}:balance_credit",
+        completed_at=now,
+    ))
+    dispute.refund_amount = float(amount)
+    dispute.refund_transaction_id = transaction_id
+    dispute.refund_method = request.method
+    dispute.refund_status = "succeeded"
+    dispute.refund_reason = reason
+    dispute.refunded_by = admin.id
+    dispute.refunded_at = now
+    db.add(AuditLog(
+        id=str(uuid.uuid4()),
+        user_id=admin.id,
+        action="admin.refund_dispute",
+        resource_type="dispute",
+        resource_id=dispute.id,
+        details={"amount": float(amount), "reason": reason, "transaction_id": transaction_id},
+    ))
+    # 负向平台账本分录用于和用户余额补偿对账，不影响原 settlement fee 分录。
+    db.add(PlatformLedgerEntry(
+        id=str(uuid.uuid4()),
+        settlement_id=None,
+        dispute_id=dispute.id,
+        amount=-float(amount),
+        entry_type="dispute_compensation",
+    ))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        # 并发下唯一幂等键可能已由另一请求写入，返回已存在的结果。
+        existing = db.query(Dispute).filter(Dispute.id == dispute_id).first()
+        if existing and existing.refund_transaction_id:
+            return {"id": existing.id, "status": "already_refunded", "amount": existing.refund_amount, "transaction_id": existing.refund_transaction_id}
+        raise
+    try:
+        NotificationService.send_dispute_status_notification(
+            db, dispute.user_id, dispute.id, dispute.settlement_id,
+            "resolved", f"审核已完成，已补偿 ¥{float(amount):.2f}。{reason}", settlement.plan_id,
+        )
+    except Exception as error:
+        logger.error("Failed to notify user after dispute refund {}: {}", dispute.id, error)
+    return {"id": dispute.id, "status": "refunded", "amount": float(amount), "transaction_id": transaction_id}
 
 
 @router.get("/settlements")
@@ -833,6 +1053,7 @@ def list_platform_fees(
         {
             "id": item.id,
             "settlement_id": item.settlement_id,
+            "dispute_id": item.dispute_id,
             "amount": item.amount,
             "entry_type": item.entry_type,
             "created_at": item.created_at,

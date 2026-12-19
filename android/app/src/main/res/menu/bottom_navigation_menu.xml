@@ -3,20 +3,20 @@
     <item
         android:id="@+id/navigation_home"
         android:icon="@drawable/ic_nav_home"
-        android:title="首页" />
+        android:title="@string/nav_home" />
     
     <item
         android:id="@+id/navigation_coach"
         android:icon="@drawable/ic_nav_coach"
-        android:title="管家" />
+        android:title="@string/nav_coach" />
     
     <item
         android:id="@+id/navigation_plans"
         android:icon="@drawable/ic_nav_plans"
-        android:title="计划" />
+        android:title="@string/nav_plans" />
     
     <item
         android:id="@+id/navigation_profile"
         android:icon="@drawable/ic_nav_profile"
-        android:title="我的" />
+        android:title="@string/nav_profile" />
 </menu>

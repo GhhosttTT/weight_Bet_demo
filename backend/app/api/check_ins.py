@@ -3,7 +3,7 @@
 """
 from fastapi import APIRouter, Depends, Query, HTTPException, status, File, UploadFile
 from fastapi.responses import FileResponse
-from pathlib import Path
+from app import check_in_photos
 import uuid
 from sqlalchemy.orm import Session
 from typing import List
@@ -24,7 +24,6 @@ from app.schemas.check_in import (
 
 router = APIRouter()
 
-UPLOAD_ROOT = Path(__file__).resolve().parents[2] / "uploads" / "checkins"
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 ALLOWED_PHOTO_TYPES = {
     "image/jpeg": ".jpg",
@@ -122,11 +121,11 @@ async def upload_photo_file(
     if not _matches_image_signature(content, photo.content_type or ""):
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="图片内容与声明类型不匹配")
 
-    UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+    check_in_photos.UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
     filename = f"{check_in_id}_{uuid.uuid4().hex}{extension}"
-    (UPLOAD_ROOT / filename).write_bytes(content)
+    (check_in_photos.UPLOAD_ROOT / filename).write_bytes(content)
     return _public_photo_url(CheckInService.upload_photo(
-        db, current_user_id, check_in_id, f"/uploads/checkins/{filename}"
+        db, current_user_id, check_in_id, f"{check_in_photos.PREFIX}{filename}"
     ))
 
 
@@ -147,17 +146,10 @@ def get_photo_file(
     if not is_owner and not (is_participant and check_in.review_status.value == "approved"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权限查看此打卡照片")
 
-    prefix = "/uploads/checkins/"
-    if not check_in.photo_url.startswith(prefix):
+    photo_path = check_in_photos.local_photo_path(check_in.id, check_in.photo_url)
+    if not photo_path or not photo_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
-    filename = check_in.photo_url[len(prefix):]
-    if not filename or Path(filename).name != filename:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
-    photo_path = (UPLOAD_ROOT / filename).resolve()
-    if UPLOAD_ROOT.resolve() not in photo_path.parents or not photo_path.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="打卡照片不存在")
-    media_type = ALLOWED_PHOTO_TYPES.get(photo_path.suffix.lower(), "application/octet-stream")
-    return FileResponse(photo_path, media_type=media_type)
+    return FileResponse(photo_path)
 
 
 @router.post("/check-ins/{check_in_id}/review", response_model=CheckInResponse)

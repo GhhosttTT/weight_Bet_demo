@@ -65,6 +65,28 @@ class PaymentRepository: BaseRepository {
         }
     }
 
+    func chargeInDemoMode(amount: Double, userId: String) async -> NetworkResult<DemoChargeResponse> {
+        let paymentMethodId = "simulator_demo_\(userId)"
+        let bindResult: NetworkResult<Void> = await safeApiCall { completion in
+            self.apiService.bindPaymentMethod(
+                userId: userId,
+                paymentMethodId: paymentMethodId,
+                completion: completion
+            )
+        }
+        if case .failure(let error) = bindResult {
+            return .failure(error)
+        }
+
+        return await safeApiCall { completion in
+            self.apiService.chargeDemo(
+                amount: amount,
+                paymentMethodId: paymentMethodId,
+                completion: completion
+            )
+        }
+    }
+
     func createSetupIntent() async -> NetworkResult<SetupIntentResult> {
         await safeApiCall { completion in
             self.apiService.createSetupIntent(completion: completion)

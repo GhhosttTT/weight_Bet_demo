@@ -63,6 +63,10 @@ class CheckInActivity : BaseActivity() {
         setupToolbar()
         setupObservers()
         setupListeners()
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+            binding.btnSelectPhoto.visibility = android.view.View.GONE
+            binding.photoLabel.visibility = android.view.View.GONE
+        }
     }
     
     private fun setupToolbar() {

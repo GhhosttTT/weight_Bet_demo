@@ -26,7 +26,7 @@
 - APK 签名校验：`apksigner verify --verbose` 通过（v2，1 signer）
 - iOS Release：本地真机架构归档 `ios/build/WeightLossBetting.xcarchive` 构建成功，未签名
 - Android CI 使用 JDK 17。iOS CI 使用 macOS 和 CocoaPods，构建模拟器版本并保存测试结果包
-- 后端独立发布包 `dist/weight-bet-backend.tar.gz` 已在本机隔离环境用 Python 3.12.16、PostgreSQL 16.16 和 Redis 7.4.12 测试。通过预检、重复迁移、邮箱注册、重启后登录、令牌刷新、资料读取和账号注销。Google 首次及重复登录使用模拟身份。尚未验证真实 OAuth、容器启动、云端存储或生产域名
+- 后端独立发布包 `dist/weight-bet-backend-production-20261212.tar.gz` 已在本机隔离环境用 Python 3.12.16、PostgreSQL 16.16 和 Redis 7.4.12 测试。通过预检、重复迁移、邮箱注册、重启后登录、令牌刷新、资料读取和账号注销。Google 首次及重复登录使用模拟身份。真实 OAuth、容器启动、云端存储和生产域名仍未验证
 - 发布包 SHA-256 为 `854591c109fdea575e4c2c47b0593d850adf076f82b0a6fbac0e36428ee6232d`，含注册外键修复和中英文网页注销入口
 - `/delete-account` 已用本地 Chrome 在 1280 像素中文桌面和 390 像素英文移动视口验证。取消、重新登录、二次确认、删除和旧登录凭证失效均通过。正式域名部署后再向 Play Console 提交[账户删除网址](DEPLOYMENT_RUNBOOK.md#google-play-账户删除链接)，并确认健康数据保留依据和期限
 - [Google Play 的手机应用提交要求](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en)为 API 36 或更高。Android 使用 Gradle 8.13 和 AGP 8.11.1 构建 API 36 的 APK 和 AAB，未设置域名时的签名拦截验证通过。官方 Google Maven 连接失败，本地测试使用了显式指定的阿里云镜像
@@ -76,6 +76,6 @@
 
 - Firebase 项目与 Android 配置已完成；Web OAuth、服务账号和推送密钥仍需按正式发布需要补齐。
 - Google Play 账号类型、身份验证和现金竞赛业务资格仍待确认。Apple Developer 会员及签名未完成。
-- 用户反馈已在 Render 添加银行卡。尚未独立验证付款方式。测试分支已推送到 GitHub，未确认 Render 工作区已创建服务。实际实例域名和状态以工作区为准
+- 用户反馈已在 Render 添加银行卡。测试分支 `render-check-6b80ae5` 已创建新加坡 Free Web 服务并验证 Live，健康检查地址为 `https://weight-bet-check-6b80ae5.onrender.com/health`。正式分支 `codex/production-ready-20261212` 已推送，但正式 Blueprint 尚未创建
 - 尚无可验证的 ECS 主机或公网 API。注册入口已提供，尚未确认完成账号验证或采购。
 

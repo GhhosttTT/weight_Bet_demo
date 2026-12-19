@@ -48,6 +48,11 @@ class LoginActivity : BaseActivity() {
         
         setupViews()
         updateGoogleSignInAvailability()
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+            binding.tvOr.visibility = android.view.View.GONE
+            binding.btnGoogleLogin.visibility = android.view.View.GONE
+            binding.tvRegister.visibility = android.view.View.GONE
+        }
         observeViewModel()
         Log.d("LoginActivity", "Setup completed")
     }

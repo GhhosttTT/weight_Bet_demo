@@ -56,7 +56,7 @@ def exercise(client, password):
     for i, outcome in enumerate([(True, True), (True, False), (False, True), (False, False), None]):
         end = now + timedelta(days=7 if outcome is None else i - 5)
         start = end - timedelta(days=28)
-        plan = call("betting-plans", a, participant_email="bob@example.com", bet_amount=100,
+        plan = call("betting-plans", a, invitee_email="bob@example.com", bet_amount=100,
                     start_date=start.isoformat(), end_date=end.isoformat(),
                     description=f"DEMO {i+1}", initial_weight=80, target_weight=79,
                     creator_initial_weight=80, creator_target_weight=79, creator_target_weight_loss=1)

@@ -43,6 +43,7 @@ class RecommendationRepository @Inject constructor(
     }
 
     fun fetchAndCacheRecommendationAsync() {
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") return
         Log.d("RecommendationRepository", "fetchAndCacheRecommendationAsync() started")
         GlobalScope.launch {
             try {
@@ -70,6 +71,7 @@ class RecommendationRepository @Inject constructor(
     }
 
     fun refreshAndCacheRecommendationAsync() {
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") return
         Log.d("RecommendationRepository", "refreshAndCacheRecommendationAsync() started")
         GlobalScope.launch {
             try {

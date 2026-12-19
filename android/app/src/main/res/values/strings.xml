@@ -36,4 +36,5 @@
         <item>男</item>
         <item>女</item>
     </string-array>
+    <string name="home_challenge_subtitle">和朋友一起挑战减肥目标</string>
 </resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">减肥对赌 · 双人内测</string>
+    <string name="login_subtitle">公网内测 · 仅限测试账号和模拟资金。请勿填写真实体重，重启后数据重置。</string>
+    <string name="home_challenge_subtitle">仅限模拟数据 · 余额不可提现 · 服务重启后重置</string>
+</resources>

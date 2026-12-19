@@ -28,6 +28,6 @@ For review, use the two dedicated accounts supplied in Play Console under App ac
 ## 提交前待办
 
 - 按 [账号类型要求](https://support.google.com/googleplay/android-developer/answer/13634885) 和 [健康应用分类](https://support.google.com/googleplay/android-developer/answer/13996367) 核对组织主体。确认目标地区的 [现金竞赛规则](https://support.google.com/googleplay/android-developer/answer/9877032) 和支付机构业务资格。
-- 建立隔离审核环境，准备两个可用的审核账号、测试余额和四组到期案例，实测上述步骤。审核账号只填入 Play Console。当前连通性测试实例不支持此流程。
+- 现有公网内测已验证两个模拟账号和四种结算结果。另行准备审核专用账号和稳定环境，核对审核版功能并实测审核指引。内测重启会重置数据，不能直接用于正式审核。
 - 核对体重、照片、账号和支付数据的收集、共享、保留及删除，完成健康应用声明、数据安全表、隐私政策和正式域名下的账户删除页面验证。
 - 使用 Play 实际分发签名验证登录、邀请链接和账户删除。提供正式版本截图及可访问的客服渠道。

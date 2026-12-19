@@ -67,10 +67,14 @@ class MainActivity : AppCompatActivity() {
         
         // 初始化 SharedPreferences（用于记录已显示的弹窗）
         prefs = getSharedPreferences("main_activity_prefs", MODE_PRIVATE)
-        requestNotificationPermissionIfNeeded()
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+            binding.bottomNavigation.menu.removeItem(R.id.navigation_coach)
+        } else {
+            requestNotificationPermissionIfNeeded()
+            registerCurrentPushToken()
+        }
         
         setupBottomNavigation()
-        registerCurrentPushToken()
         
         // 默认显示首页
         if (savedInstanceState == null) {

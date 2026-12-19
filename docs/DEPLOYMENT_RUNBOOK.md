@@ -8,15 +8,15 @@
 - 容器先检查配置，再执行 `alembic upgrade head`，最后启动 API。
 - staging 与生产均要求 `PAYMENT_PROVIDER=stripe`。staging 仅用测试密钥，生产仅用正式密钥。通过配置检查不能证明商户已获准经营或真实收款成功。
 
-## Render 连接测试
+## Render 双人内测
 
-[打开独立测试分支的部署页面](https://render.com/deploy?repo=https://github.com/GhhosttTT/weight_Bet_demo/tree/render-check-6b80ae5)。该分支基于 GitHub 当时的主分支，提交为 [d8085cc](https://github.com/GhhosttTT/weight_Bet_demo/commit/d8085cc7ca49fda40c098a0da58498a7d75df5b2)。没有上传本机未提交的应用代码或密钥，也不会跟踪主分支自动发布。
+[内测首页](https://weight-bet-check-6b80ae5.onrender.com/) 运行在新加坡 Free Web 服务 `weight-bet-check-6b80ae5`。当前部署为独立分支 [9b18aad](https://github.com/GhhosttTT/weight_Bet_demo/commit/9b18aade9cac131d6f6d8af28c30346f49d271eb)，手动部署。请勿创建重复服务。使用工作区[免费额度](https://render.com/docs/free)，重启会重新初始化临时数据库、缓存和会话。
 
-工作区中只应出现 `weight-bet-check-6b80ae5` 一个新加坡 Free Web 服务。部署前先检查同名服务，避免重复创建。该实例使用临时 SQLite 和进程内缓存，重启会清空数据。只适合测试，不可收集真实用户资料或接入收款。免费实例共用工作区的[带宽和构建额度](https://render.com/docs/free)。
+仅供两个虚构账号测试。各账号模拟充值 500，结算四个历史计划后剩余 490，其中 100 冻结在进行中的挑战中。历史场景通过预置日期验证。无需真实银行卡。公开注册、收付款、上传照片、推送及模型接口未对内测客户端开放。测试资料禁止包含真实体重、身份资料或支付信息。
 
-服务显示 Live 后，以控制台给出的实际 URL 为准。验证 `GET /health` 返回 HTTP 200、`service=weight-bet-check` 和 `status=healthy`。服务启动时使用虚构资料完成注册、登录、刷新令牌和读取资料。根路径显示检测结果。外部调用账号测试接口还需要由 Render 生成的 `X-Preview-Key`，不要粘贴密钥到聊天或写入客户端。其他业务接口关闭。
-
-测试服务通过不能证明银行卡扣款成功或正式环境上线。正式环境使用下方部署流程。
+- 在项目根目录执行 `python3 scripts/verify_preview.py` 验证线上版本、关闭的入口、双账号登录、钱包、计划和待办。访问凭据仅保存在本机 `dist/preview-accounts.txt`，不入库、不打包。分支只存随机测试口令的加盐校验值。需要换密时更新两份校验值后重新部署。
+- 在 android 目录运行 `./gradlew -PtwoPlayerPreview=true :app:assemblePreview`。安装包位于 `app/build/outputs/apk/preview/app-preview.apk`，包名为 `com.weightloss.betting.preview`，使用调试签名。与本地调试和正式发布包分开安装。启动时会等待服务唤醒，重启后需重新登录。
+- [健康检查](https://weight-bet-check-6b80ae5.onrender.com/health) 应返回 `preview=two-player-v1`、`settlement_cases=4`、`payments=off` 和 `storage=temporary`。预览服务可回滚到旧连接测试版本 `d8085cc`，回滚会停止手机端内测访问。
 
 ## 首次部署顺序
 

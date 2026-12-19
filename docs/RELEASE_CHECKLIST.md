@@ -7,7 +7,7 @@
 | [Google 付款中心](https://payments.google.com/gp/w/home/paymentmethods) | 管理付款资料与银行卡 | 单独添加卡不会支付开发者注册费 |
 | [Google Play Console](https://play.google.com/apps/publish/signup) | 注册 Android 开发者并提交应用 | [一次性 25 美元](https://support.google.com/googleplay/android-developer/answer/6112435?hl=zh-Hans)，可用受支持的信用卡或借记卡 |
 | [Render 账单](https://dashboard.render.com/billing) | 为工作区添加付款方式 | 本工作区创建免费服务时要求验卡。[1 美元验证款会退回](https://render.com/pricing) |
-| [Render 连接测试](https://render.com/deploy?repo=https://github.com/GhhosttTT/weight_Bet_demo/tree/render-check-6b80ae5) | 使用独立 Git 分支创建新加坡 Free Web 实例 | 只有一项免费计算资源，超出工作区流量或构建额度可能计费。请勿把测试页面当成正式环境 |
+| [Render 双人内测](https://weight-bet-check-6b80ae5.onrender.com/) | 新加坡 Free Web 已部署，测试数据重启后重置 | 只有一项免费计算资源，超出工作区流量或构建额度可能计费。请勿把测试页面当成正式环境 |
 | [Firebase](https://console.firebase.google.com/project/weight-bet/overview) | 管理移动应用配置和推送 | 已建项目，[Spark 免绑卡](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans?hl=zh-cn) |
 | [Apple Developer](https://developer.apple.com/cn/help/account/membership/enrolling-in-the-app/) | iOS 签名和 App Store 发布 | 中国大陆通过 Apple Developer App 注册，每年 688 元，自动续订。按 Apple 账户支持的方式付款 |
 | [阿里云国内站](https://account.aliyun.com/register/qr_register.html) | 使用大陆手机号注册并选购服务器 | 可替代 Render，无需重复购买服务器 |

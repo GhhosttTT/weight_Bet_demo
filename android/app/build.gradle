@@ -7,7 +7,8 @@ plugins {
 
 // Firebase 的 google-services.json 属于环境密钥/项目配置，不提交到仓库。
 // 本地没有该文件时仍允许编译和测试核心业务；接入 Firebase 的环境会自动应用插件。
-if (file('google-services.json').exists()) {
+def previewOnly = providers.gradleProperty('twoPlayerPreview').getOrElse('false') == 'true'
+if (!previewOnly && file('google-services.json').exists()) {
     apply plugin: 'com.google.gms.google-services'
 } else {
     logger.lifecycle('google-services.json 未配置；跳过 Firebase 配置，仅用于本地开发/业务流程测试。')
@@ -59,6 +60,21 @@ android {
             resValue 'string', 'api_base_url', "https://${apiHost}/"
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    if (previewOnly) {
+        buildTypes {
+            preview {
+                initWith release
+                applicationIdSuffix '.preview'
+                signingConfig signingConfigs.debug
+                matchingFallbacks = ['release']
+                resValue 'string', 'api_base_url', 'https://weight-bet-check-6b80ae5.onrender.com/'
+            }
+        }
+        tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+            doFirst { throw new GradleException('Remove twoPlayerPreview for release builds.') }
         }
     }
 

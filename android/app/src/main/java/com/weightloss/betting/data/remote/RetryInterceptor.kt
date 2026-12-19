@@ -19,6 +19,11 @@ class RetryInterceptor @Inject constructor() : Interceptor {
     
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+            // A sleeping Render instance can take longer than a normal read timeout.
+            // Never replay a mutation while the preview is waking up.
+            return chain.withReadTimeout(110, TimeUnit.SECONDS).proceed(request)
+        }
         // Inference can take 90 seconds. Avoid queuing duplicate model requests.
         if (request.url.encodedPath.startsWith("/api/recommendations/")) {
             return chain.withReadTimeout(100, TimeUnit.SECONDS).proceed(request)

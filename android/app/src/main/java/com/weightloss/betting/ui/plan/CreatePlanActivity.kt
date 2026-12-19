@@ -77,10 +77,14 @@ class CreatePlanActivity : BaseActivity() {
                 is CreatePlanState.PaymentRequired -> {
                     binding.progressBar.visibility = View.GONE
                     binding.btnCreate.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                    val intent = Intent(this, ChargeActivity::class.java)
-                    intent.putExtra("required_amount", state.requiredAmount)
-                    startActivityForResult(intent, REQUEST_CODE_CHARGE)
+                    if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+                        Toast.makeText(this, "模拟余额不足，内测不开放充值", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                        val intent = Intent(this, ChargeActivity::class.java)
+                        intent.putExtra("required_amount", state.requiredAmount)
+                        startActivityForResult(intent, REQUEST_CODE_CHARGE)
+                    }
                 }
                 is CreatePlanState.Error -> {
                     binding.progressBar.visibility = View.GONE

@@ -49,6 +49,11 @@ class ProfileFragment : Fragment() {
         
         setupObservers()
         setupListeners()
+        if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
+            binding.btnEdit.visibility = android.view.View.GONE
+            binding.btnDeleteAccount.visibility = android.view.View.GONE
+            binding.btnNotificationSettings.visibility = android.view.View.GONE
+        }
         loadUserProfile()
     }
     

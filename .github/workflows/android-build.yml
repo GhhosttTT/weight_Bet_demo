@@ -36,8 +36,11 @@ jobs:
           # setup-java owns the cache. Keep Gradle wrapper validation enabled.
           cache-provider: external
 
-      - name: Install Android 16 platform
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: "platforms;android-36 build-tools;35.0.0"
 
       - name: Provide placeholder Google services configuration
         working-directory: android

@@ -206,4 +206,4 @@ def validate_runtime_configuration(current: Settings = None) -> None:
 
 
 # 创建全局配置实例
-settings = Settings()
+settings = Settings(_env_file=None) if os.getenv("WEIGHT_BET_SKIP_DOTENV") == "1" else Settings()

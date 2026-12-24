@@ -230,10 +230,13 @@ async def web_register(
             content=f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'><title>继续创建目标｜Weight Bet</title></head><body><p>正在打开创建目标页面…</p><script>location.replace('/create-plan?handoff={handoff_value}');</script></body></html>""",
             headers={"Cache-Control": "no-store, max-age=0"},
         )
+    is_invitation = (ref or "").startswith("invite:")
+    heading = "查看好友的邀请" if is_invitation else "从一个适合自己的目标开始"
+    intro = ("请用收到邀请的邮箱登录或注册。查看详情后再决定是否加入。"
+             if is_invitation else "成果分享来自一次已完成的真实承诺。你可以先创建账号，之后用同一账号打开移动端继续。")
     referral_value = html.escape(ref or "", quote=True)
-    api_base = json.dumps(settings.PUBLIC_API_URL.rstrip("/"))
-    source_value = json.dumps(utm_source or "web_register")
-    campaign_value = json.dumps(utm_campaign or "")
+    source_value = json.dumps(utm_source or "web_register").replace("<", r"\u003c")
+    campaign_value = json.dumps(utm_campaign or "").replace("<", r"\u003c")
     google_client_id = settings.GOOGLE_WEB_CLIENT_ID.strip()
     google_nonce = secrets.token_urlsafe(32) if google_client_id else ""
     google_client_id_value = html.escape(google_client_id, quote=True)
@@ -241,23 +244,81 @@ async def web_register(
     google_login_markup = ""
     if google_client_id:
         google_login_markup = f"""<div class='divider'>或</div><div id='g_id_onload' data-client_id='{google_client_id_value}' data-callback='handleGoogleCredential' data-nonce='{google_nonce_value}' data-auto_prompt='false'></div><div class='g_id_signin' data-type='standard' data-size='large' data-theme='outline' data-text='continue_with' data-shape='rectangular' data-logo_alignment='left'></div>"""
-    login_markup = f"""<details class='secondary'><summary>已有账号？登录后继续</summary><form id='login-form'><label>邮箱<input name='email' type='email' required autocomplete='email'></label><label>密码<input name='password' type='password' required autocomplete='current-password'></label><button id='login-submit' type='submit'>登录并继续</button><div id='login-status' aria-live='polite'></div></form><script>(function(){{const form=document.getElementById('login-form');const status=document.getElementById('login-status');const continueApp=document.getElementById('continue-app');const apiBase={json.dumps(settings.PUBLIC_API_URL.rstrip('/'))};form.addEventListener('submit',async event=>{{event.preventDefault();const button=document.getElementById('login-submit');button.disabled=true;status.textContent='正在登录…';const data=Object.fromEntries(new FormData(form).entries());try{{const response=await fetch(apiBase+'/api/auth/login',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(data)}});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'登录失败');const handoffResponse=await fetch(apiBase+'/api/auth/handoff',{{method:'POST',headers:{{'Authorization':'Bearer '+payload.access_token}}}});const handoff=await handoffResponse.json();if(!handoffResponse.ok)throw new Error('登录成功，但继续操作链接生成失败，请稍后重试');continueApp.href=handoff.handoff_url;continueApp.hidden=false;status.className='success';status.textContent='登录成功，点击上方按钮继续。';}}catch(error){{status.textContent=error.message||'登录失败，请检查邮箱和密码';button.disabled=false;}}}});}})();</script></details>"""
+    login_markup = f"""<details class='secondary'><summary>已有账号？登录后继续</summary><form id='login-form'><label>邮箱<input name='email' type='email' required autocomplete='email'></label><label>密码<input name='password' type='password' required autocomplete='current-password'></label><button id='login-submit' type='submit'>登录并继续</button><div id='login-status' aria-live='polite'></div></form></details>"""
     return f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
-<meta name='viewport' content='width=device-width,initial-scale=1'><title>创建你的第一个目标｜Weight Bet</title>
-<style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:6vh auto;padding:24px}}.card{{background:#fff;border-radius:28px;padding:32px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;line-height:1.2;margin:12px 0}}p{{line-height:1.7;color:#66736d}}form{{display:grid;gap:14px;margin-top:24px}}label{{font-size:13px;color:#66736d}}input,select{{box-sizing:border-box;width:100%;padding:13px 14px;border:1px solid #d9dfda;border-radius:12px;font:inherit;background:#fff;color:#24302b}}button{{border:0;border-radius:14px;padding:15px;background:#24302b;color:#fff;font:inherit;font-weight:700;cursor:pointer}}button:disabled{{opacity:.6}}#status,#login-status{{min-height:24px;font-size:14px;color:#66736d}}#continue-app{{display:block;margin-top:12px;padding:13px;border-radius:14px;background:#c96f4a;color:#fff;text-align:center;text-decoration:none;font-weight:700}}.secondary{{margin-top:20px;padding-top:20px;border-top:1px solid #e2e6e3}}.secondary summary{{cursor:pointer;color:#39705d;font-weight:700}}.divider{{display:flex;align-items:center;gap:12px;margin:18px 0;color:#9aa49f;font-size:13px}}.divider:before,.divider:after{{content:'';height:1px;flex:1;background:#e2e6e3}}.success{{color:#39755b!important}}</style></head>
-<body><main><section class='card'><div class='eyebrow'>WEIGHT BET / START SMALL</div><h1>从一个适合自己的目标开始</h1><p>成果分享来自一次已完成的真实承诺。你可以先创建账号，之后用同一账号打开移动端继续。</p>
-<form id='register-form'><input type='hidden' name='referral_code' value='{referral_value}'><label>昵称<input name='nickname' required minlength='2' maxlength='50' autocomplete='nickname'></label><label>邮箱<input name='email' type='email' required autocomplete='email'></label><label>密码<input name='password' type='password' required minlength='8' autocomplete='new-password'></label><label>性别<select name='gender'><option value='other'>其他</option><option value='male'>男</option><option value='female'>女</option></select></label><label>年龄<input name='age' type='number' min='13' max='120' value='25' required></label><label>身高（cm）<input name='height' type='number' min='100' max='250' step='0.1' value='170' required></label><label>当前体重（kg）<input name='current_weight' type='number' min='30' max='300' step='0.1' value='70' required></label><button id='submit' type='submit'>创建账号</button><div id='status' aria-live='polite'></div><a id='continue-app' hidden>打开移动端继续创建目标</a></form>{login_markup}{google_login_markup}</section></main>
-<script>const apiBase={api_base};const referralCode={json.dumps(ref or "")};const attributionSource={source_value};const attributionCampaign={campaign_value};const form=document.getElementById('register-form');const status=document.getElementById('status');const continueApp=document.getElementById('continue-app');const anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||(crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);if(referralCode)fetch(apiBase+'/api/growth/public-events',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{event_name:'register_started',referral_code:referralCode,anonymous_id:anonymousId,source:attributionSource,campaign:attributionCampaign||undefined}})}}).catch(()=>{{}});const finishAuth=async(payload)=>{{const handoffResponse=await fetch(apiBase+'/api/auth/handoff',{{method:'POST',headers:{{'Authorization':'Bearer '+payload.access_token}}}});const handoff=await handoffResponse.json();if(!handoffResponse.ok)throw new Error('账号已创建，但移动端交接链接生成失败，请使用同一邮箱登录');continueApp.href=handoff.handoff_url;continueApp.hidden=false;status.className='success';status.textContent='账号已准备好，点击下方按钮继续创建目标。';}};form.addEventListener('submit',async(event)=>{{event.preventDefault();const button=document.getElementById('submit');button.disabled=true;status.textContent='正在创建账号…';const data=Object.fromEntries(new FormData(form).entries());data.age=Number(data.age);data.height=Number(data.height);data.current_weight=Number(data.current_weight);data.growth_source=attributionSource;data.growth_campaign=attributionCampaign||undefined;if(!data.referral_code)delete data.referral_code;try{{const response=await fetch(apiBase+'/api/auth/register',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(data)}});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'注册失败');await finishAuth(payload);form.reset();}}catch(error){{status.textContent=error.message||'暂时无法注册，请稍后再试';button.disabled=false;}}}});window.handleGoogleCredential=async(response)=>{{status.textContent='正在使用 Google 登录…';try{{const result=await fetch(apiBase+'/api/auth/google',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{id_token:response.credential,nonce:{json.dumps(google_nonce)},referral_code:referralCode||undefined,growth_source:attributionSource,growth_campaign:attributionCampaign||undefined}})}});const payload=await result.json();if(!result.ok)throw new Error(payload.detail||'Google 登录失败');await finishAuth(payload);}}catch(error){{status.textContent=error.message||'Google 登录失败，请稍后重试';}}}};</script>{"<script src='https://accounts.google.com/gsi/client' async defer></script>" if google_client_id else ""}</body></html>"""
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>{"查看好友的邀请" if is_invitation else "创建你的第一个目标"}｜Weight Bet</title>
+<style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:6vh auto;padding:24px}}.card{{background:#fff;border-radius:28px;padding:32px;box-shadow:0 18px 50px #24302b18}}.eyebrow{{color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700}}h1{{font-size:32px;line-height:1.2;margin:12px 0}}p{{line-height:1.7;color:#66736d}}form{{display:grid;gap:14px;margin-top:24px}}label{{font-size:13px;color:#66736d}}input,select{{box-sizing:border-box;width:100%;padding:13px 14px;border:1px solid #d9dfda;border-radius:12px;font:inherit;background:#fff;color:#24302b}}button{{border:0;border-radius:14px;padding:15px;background:#24302b;color:#fff;font:inherit;font-weight:700;cursor:pointer}}button:disabled{{opacity:.6}}#status,#login-status{{min-height:24px;font-size:14px;color:#66736d}}#continue-app{{display:block;margin-top:12px;padding:13px;border-radius:14px;background:#c96f4a;color:#fff;text-align:center;text-decoration:none;font-weight:700}}.secondary{{margin-top:20px;padding-top:20px;border-top:1px solid #e2e6e3}}.secondary summary{{cursor:pointer;color:#39705d;font-weight:700}}.divider{{display:flex;align-items:center;gap:12px;margin:18px 0;color:#9aa49f;font-size:13px}}.divider:before,.divider:after{{content:'';height:1px;flex:1;background:#e2e6e3}}.success{{color:#39755b!important}}#continue-app[hidden]{{display:none}}</style></head>
+<body><main><section class='card'><div class='eyebrow'>WEIGHT BET / START SMALL</div><h1>{heading}</h1><p>{intro}</p>{login_markup if is_invitation else ""}
+<form id='register-form'><input type='hidden' name='referral_code' value='{referral_value}'><label>昵称<input name='nickname' required minlength='2' maxlength='50' autocomplete='nickname'></label><label>邮箱<input name='email' type='email' required autocomplete='email'></label><label>密码<input name='password' type='password' required minlength='8' autocomplete='new-password'></label><label>性别<select name='gender'><option value='other'>其他</option><option value='male'>男</option><option value='female'>女</option></select></label><label>年龄<input name='age' type='number' min='13' max='120' value='25' required></label><label>身高（cm）<input name='height' type='number' min='100' max='250' step='0.1' value='170' required></label><label>当前体重（kg）<input name='current_weight' type='number' min='30' max='300' step='0.1' value='70' required></label><button id='submit' type='submit'>创建账号</button><div id='status' aria-live='polite'></div><a id='continue-app' hidden>打开移动端继续创建目标</a></form>{"" if is_invitation else login_markup}{google_login_markup}</section></main>
+<script>const referralCode=document.querySelector('[name="referral_code"]').value;
+const attributionSource={source_value};const attributionCampaign={campaign_value};const form=document.getElementById('register-form');const status=document.getElementById('status');const continueApp=document.getElementById('continue-app');
+if(referralCode&&!referralCode.startsWith('invite:')){{
+    // Registration must work when a private browser blocks session storage.
+    let anonymousId;
+    try{{
+        anonymousId=sessionStorage.getItem('weight_bet_anonymous_id')||
+            (crypto.randomUUID?crypto.randomUUID():'web-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+        sessionStorage.setItem('weight_bet_anonymous_id',anonymousId);
+    }}catch{{ /* Attribution is optional. */ }}
+    fetch('/api/growth/public-events',{{
+        method:'POST',headers:{{'Content-Type':'application/json'}},
+        body:JSON.stringify({{event_name:'register_started',referral_code:referralCode,
+            anonymous_id:anonymousId,source:attributionSource,campaign:attributionCampaign||undefined}})
+    }}).catch(()=>{{}});
+}}
+const finishAuth=async(payload, notice=status)=>{{
+    const targeted=referralCode.startsWith('invite:');
+    const response=await fetch('/api/auth/handoff',{{
+        method:'POST',
+        headers:{{'Authorization':'Bearer '+payload.access_token,'Content-Type':'application/json'}},
+        body:targeted?JSON.stringify({{invitation_token:referralCode.slice(7)}}):undefined
+    }});
+    const handoff=await response.json();
+    if(!response.ok)throw new Error(handoff.detail||'账号已登录，请重新打开邀请链接');
+    const next=new URL(handoff.handoff_url);
+    const joining=next.pathname==='/accept-invite';
+    if(targeted&&!joining)throw new Error('邀请已失效，请联系好友重新邀请');
+    if(joining){{
+        notice.textContent='正在打开邀请详情…';
+        location.replace(next.pathname+next.search);
+        return;
+    }}
+    continueApp.href=handoff.handoff_url;
+    continueApp.hidden=false;
+    notice.className='success';
+    notice.textContent='账号已准备好，点击下方按钮继续创建目标。';
+}};
+const loginForm=document.getElementById('login-form');
+loginForm.addEventListener('submit',async event=>{{
+    event.preventDefault();
+    const button=document.getElementById('login-submit');
+    const notice=document.getElementById('login-status');
+    button.disabled=true;
+    notice.textContent='正在登录…';
+    try{{
+        const data=Object.fromEntries(new FormData(loginForm).entries());
+        const response=await fetch('/api/auth/login',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(data)}});
+        const payload=await response.json();
+        if(!response.ok)throw new Error(payload.detail||'登录失败');
+        await finishAuth(payload,notice);
+    }}catch(error){{
+        notice.textContent=error.message||'登录失败，请检查邮箱和密码';
+        button.disabled=false;
+    }}
+}});
+form.addEventListener('submit',async(event)=>{{event.preventDefault();const button=document.getElementById('submit');button.disabled=true;status.textContent='正在创建账号…';const data=Object.fromEntries(new FormData(form).entries());data.age=Number(data.age);data.height=Number(data.height);data.current_weight=Number(data.current_weight);data.growth_source=attributionSource;data.growth_campaign=attributionCampaign||undefined;if(!data.referral_code)delete data.referral_code;try{{const response=await fetch('/api/auth/register',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(data)}});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'注册失败');await finishAuth(payload);form.reset();}}catch(error){{status.textContent=error.message||'暂时无法注册，请稍后再试';button.disabled=false;}}}});
+window.handleGoogleCredential=async(response)=>{{status.textContent='正在使用 Google 登录…';try{{const result=await fetch('/api/auth/google',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{id_token:response.credential,nonce:{json.dumps(google_nonce)},referral_code:referralCode||undefined,growth_source:attributionSource,growth_campaign:attributionCampaign||undefined}})}});const payload=await result.json();if(!result.ok)throw new Error(payload.detail||'Google 登录失败');await finishAuth(payload);}}catch(error){{status.textContent=error.message||'Google 登录失败，请稍后重试';}}}};</script>{"<script src='https://accounts.google.com/gsi/client' async defer></script>" if google_client_id else ""}</body></html>"""
 
 
 @app.get("/accept-invite", response_class=HTMLResponse, include_in_schema=False)
 async def web_accept_invite(
-    handoff: str = Query(..., min_length=32, max_length=128),
+    handoff: Optional[str] = Query(None, min_length=32, max_length=128),
 ):
-    """Browser fallback for a newly registered user with a pending invitation."""
-    handoff_value = json.dumps(handoff)
-    api_base = json.dumps(settings.PUBLIC_API_URL.rstrip("/"))
-    return HTMLResponse(content=f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'><title>接受好友目标｜Weight Bet</title><style>body{{margin:0;background:#f7f4ef;color:#24302b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}main{{max-width:560px;margin:8vh auto;padding:24px}}.card{{background:#fff;border-radius:28px;padding:32px;box-shadow:0 18px 50px #24302b18}}label{{display:block;margin:14px 0 6px;color:#66736d;font-size:13px}}input{{box-sizing:border-box;width:100%;padding:13px;border:1px solid #d9dfda;border-radius:12px;font:inherit}}button{{width:100%;margin-top:18px;border:0;border-radius:14px;padding:15px;background:#24302b;color:#fff;font:inherit;font-weight:700}}#status,#invite-status{{min-height:24px;color:#66736d;line-height:1.6}}.success{{color:#39755b!important}}</style></head><body><main><section class='card'><div style='color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700'>WEIGHT BET / INVITATION</div><h1>接受好友的目标</h1><p id='summary'>正在读取邀请…</p><form id='accept-form' hidden><label>你的当前体重（kg）<input name='initial_weight' type='number' min='30' max='300' step='0.1' required></label><label>你的目标体重（kg）<input name='target_weight' type='number' min='30' max='300' step='0.1' required></label><button type='submit'>接受这个目标</button></form><div id='status' aria-live='polite'></div></section></main><script>const apiBase={api_base};const code={handoff_value};const summary=document.getElementById('summary');const status=document.getElementById('status');const form=document.getElementById('accept-form');let token=null;let invitation=null;(async()=>{{try{{const redeemed=await fetch(apiBase+'/api/auth/handoff/redeem',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{code}})}});const auth=await redeemed.json();if(!redeemed.ok)throw new Error(auth.detail||'交接链接已失效，请重新登录');token=auth.access_token;const response=await fetch(apiBase+'/api/invitations?status=pending',{{headers:{{'Authorization':'Bearer '+token}}}});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'邀请读取失败');invitation=(payload.invitations||[])[0];if(!invitation)throw new Error('邀请已处理或已过期');summary.textContent='来自 '+(invitation.inviter_name||'好友')+' 的邀请，目标金额 '+Number(invitation.bet_amount||0).toFixed(2)+' 元，周期 '+(invitation.duration_days||0)+' 天。接受前请确认你愿意承担对应金额。';form.hidden=false;}}catch(error){{status.textContent=error.message;}}}})();form.addEventListener('submit',async event=>{{event.preventDefault();const button=form.querySelector('button');button.disabled=true;status.textContent='正在接受邀请…';const data=Object.fromEntries(new FormData(form).entries());data.initial_weight=Number(data.initial_weight);data.target_weight=Number(data.target_weight);try{{const response=await fetch(apiBase+'/api/betting-plans/'+encodeURIComponent(invitation.plan_id)+'/accept',{{method:'POST',headers:{{'Content-Type':'application/json','Authorization':'Bearer '+token}},body:JSON.stringify(data)}});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'接受邀请失败');form.hidden=true;summary.textContent='你已接受 '+(invitation.inviter_name||'好友')+' 的邀请。';status.className='success';status.textContent='邀请已接受，等待创建者确认后，计划会正式开始。';}}catch(error){{status.textContent=error.message;button.disabled=false;}}}});</script></body></html>""", headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"})
+    """The static page reads and removes the handoff from its own URL."""
+    return HTMLResponse(
+        content=(Path(__file__).resolve().parents[1] / "web" / "accept-invite.html").read_text(encoding="utf-8"),
+        headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"},
+    )
 
 
 @app.get("/create-plan", response_class=HTMLResponse, include_in_schema=False)

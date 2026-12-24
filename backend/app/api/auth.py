@@ -5,12 +5,15 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from typing import Optional
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult, RefreshTokenRequest, GoogleLoginRequest, HandoffRedeemRequest, HandoffResponse
+from app.schemas.auth import (
+    RegisterRequest, LoginRequest, AuthResult, RefreshTokenRequest, GoogleLoginRequest,
+    HandoffRequest, HandoffRedeemRequest, HandoffResponse, RedeemedHandoff,
+)
 from app.services.auth_service import AuthService
 from app.middleware.auth import get_current_user
 from app.models.user import User
-from app.models.invitation import Invitation, InvitationStatus
-from datetime import datetime, timezone
+from app.models.invitation import Invitation
+from app.services.invitation_service import InvitationService
 from app.config import settings
 from app.logger import get_logger
 
@@ -20,13 +23,18 @@ router = APIRouter()
 
 
 @router.post("/handoff", response_model=HandoffResponse)
-def create_handoff(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    code = AuthService.create_handoff(db, current_user)
-    pending_invitation = db.query(Invitation).filter(
-        Invitation.invitee_id == current_user.id,
-        Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED]),
-        Invitation.expires_at > datetime.now(timezone.utc),
-    ).first()
+def create_handoff(
+    request: Optional[HandoffRequest] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if request:
+        pending_invitation = InvitationService.claim(db, current_user, request.invitation_token)
+    else:
+        pending_invitation = InvitationService.joinable(db).filter(
+            Invitation.invitee_id == current_user.id
+        ).first()
+    code = AuthService.create_handoff(db, current_user, pending_invitation.id if request else None)
     destination = "accept-invite" if pending_invitation else "register"
     return HandoffResponse(
         handoff_url=f"{settings.PUBLIC_APP_URL.rstrip('/')}/{destination}?handoff={code}",
@@ -34,7 +42,7 @@ def create_handoff(current_user: User = Depends(get_current_user), db: Session =
     )
 
 
-@router.post("/handoff/redeem", response_model=AuthResult)
+@router.post("/handoff/redeem", response_model=RedeemedHandoff, response_model_exclude_none=True)
 def redeem_handoff(request: HandoffRedeemRequest, db: Session = Depends(get_db)):
     return AuthService.redeem_handoff(db, request.code)
 

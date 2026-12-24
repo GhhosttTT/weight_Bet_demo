@@ -140,7 +140,11 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             # This page supplies a fresh nonce for its own scripts and styles.
             if settings.GOOGLE_WEB_CLIENT_ID.strip():
                 response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+        elif request.url.path.startswith("/api/invite/") and request.method == "GET":
+            response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
         elif request.url.path == "/register":
+            response.headers.setdefault("Cache-Control", "private, no-store, max-age=0")
+            response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
             # 注册页是服务端生成的单页 fallback，包含注册/登录交互所需的内联脚本和样式。
             # 仅在配置 Google Web 登录时放行其 SDK、iframe 与请求域名。
             google_configured = bool(settings.GOOGLE_WEB_CLIENT_ID.strip())

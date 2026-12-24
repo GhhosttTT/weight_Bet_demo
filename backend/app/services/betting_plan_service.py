@@ -7,7 +7,7 @@ import uuid
 from typing import Optional, List
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.settlement import Settlement
@@ -190,7 +190,7 @@ class BettingPlanService:
         2. Verify inviter is not the same as participant
         3. Check no one has accepted yet
         4. Freeze participant funds
-        5. Update plan status to ACTIVE
+        5. Wait for creator confirmation
         6. Update invitation status to ACCEPTED
         7. Notify creator
         """
@@ -220,7 +220,14 @@ class BettingPlanService:
         from app.models.invitation import Invitation, InvitationStatus
         invitation = db.query(Invitation).filter(
             Invitation.plan_id == plan_id
-        ).first()
+        ).with_for_update().first()
+        now = datetime.now(timezone.utc)
+
+        def elapsed(deadline):
+            if not deadline:
+                return True
+            return (deadline if deadline.tzinfo else deadline.replace(tzinfo=timezone.utc)) <= now
+
         if invitation:
             if invitation.invitee_id != participant_id:
                 raise HTTPException(
@@ -233,6 +240,11 @@ class BettingPlanService:
                     detail="该邀请已被处理，无法再次接受"
                 )
             
+            if elapsed(invitation.expires_at):
+                raise HTTPException(409, "邀请已过期，请联系好友重新邀请")
+        if elapsed(plan.end_date):
+            raise HTTPException(409, "计划已结束，请联系好友重新创建")
+
         # Check if already accepted
         if plan.participant_id is not None:
             raise HTTPException(
@@ -247,13 +259,16 @@ class BettingPlanService:
         target_weight_loss = request.initial_weight - request.target_weight
     
         # Freeze participant funds
-        freeze_result = PaymentService.freeze_funds(db, participant_id, plan_id, plan.bet_amount)
+        freeze_result = PaymentService.freeze_funds(
+            db, participant_id, plan_id, plan.bet_amount, commit=False
+        )
         if not freeze_result.success:
+            db.rollback()
             logger.warning("Failed to freeze funds for user %s: %s", participant_id, freeze_result.error)
             if "余额不足" in (freeze_result.error or ""):
                 raise HTTPException(
                     status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                    detail=f"余额不足，需要充值 {plan.bet_amount} 元；请先在移动端完成充值，到账后返回重试",
+                    detail=f"可用余额不足，加入需要冻结 {plan.bet_amount:.2f} 元，请核对余额后重试",
                 )
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"资金冻结失败：{freeze_result.error}")
     
@@ -264,28 +279,15 @@ class BettingPlanService:
         plan.participant_target_weight_loss = target_weight_loss
         plan.status = PlanStatus.WAITING_DOUBLE_CHECK  # 等待双方确认目标
     
-        # Update invitation status if exists
-        try:
-            invitation = db.query(Invitation).filter(
-                Invitation.plan_id == plan_id
-            ).first()
-                
-            if invitation:
-                invitation.status = InvitationStatus.ACCEPTED
-                invitation.responded_at = datetime.utcnow()
-        except Exception as e:
-            logger.error("Failed to update invitation status: %s", str(e))
-    
+        if invitation:
+            invitation.status = InvitationStatus.ACCEPTED
+            invitation.responded_at = now
+
         try:
             db.commit()
-            db.refresh(plan)
         except Exception as e:
-            # Rollback: unfreeze participant funds
-            try:
-                PaymentService.unfreeze_funds(db, participant_id, plan_id)
-            except Exception:
-                logger.error("Failed to unfreeze participant funds after DB error for user %s: %s", participant_id, str(e))
-            logger.error("DB error when updating plan %s: %s", plan_id, str(e))
+            db.rollback()
+            logger.error("DB error when accepting plan {}: {}", plan_id, type(e).__name__)
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="接受计划失败，请稍后重试")
     
         logger.info("Plan %s accepted by participant %s", plan_id, participant_id)

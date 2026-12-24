@@ -22,6 +22,32 @@ logger = get_logger()
 
 class InvitationService:
     """邀请服务类"""
+
+    @staticmethod
+    def joinable(db: Session):
+        """Shared by public links, account binding and the private join page."""
+        now = datetime.now(timezone.utc)
+        return db.query(Invitation).join(Invitation.plan).filter(
+            Invitation.status.in_((InvitationStatus.PENDING, InvitationStatus.VIEWED)),
+            Invitation.expires_at > now,
+            BettingPlan.status == PlanStatus.PENDING,
+            BettingPlan.participant_id.is_(None),
+            BettingPlan.end_date > now,
+        )
+
+    @staticmethod
+    def claim(db: Session, user: User, token: str) -> Invitation:
+        invitation = InvitationService.joinable(db).filter(
+            Invitation.invite_token == token
+        ).with_for_update(of=Invitation).first()
+        if not invitation:
+            raise HTTPException(404, "邀请已失效或计划已结束，请联系好友重新邀请")
+        if invitation.invitee_id and invitation.invitee_id != user.id:
+            raise HTTPException(409, "邀请已绑定其他账号，请使用收到邀请的邮箱登录")
+        if invitation.invitee_email.lower() != user.email.lower():
+            raise HTTPException(403, "请使用邀请邮箱注册或登录")
+        invitation.invitee_id = user.id
+        return invitation
     
     @staticmethod
     def create_invitation(
@@ -120,7 +146,7 @@ class InvitationService:
             inviter_id=inviter_id,
             invitee_email=invitee_email,
             invitee_id=invitee.id if invitee else None,
-            invite_token=secrets.token_urlsafe(32),
+            invite_token=secrets.token_hex(32),
             expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             status=InvitationStatus.PENDING,
             sent_at=datetime.utcnow()
@@ -289,7 +315,7 @@ class InvitationService:
         """
         invitation = db.query(Invitation).filter(
             Invitation.id == invitation_id
-        ).first()
+        ).populate_existing().with_for_update().first()
         
         if not invitation:
             logger.warning("Invitation not found: {}", invitation_id)
@@ -298,6 +324,13 @@ class InvitationService:
                 detail="邀请不存在"
             )
         
+        # A delayed read receipt must never reopen an accepted or declined invitation.
+        if new_status == InvitationStatus.VIEWED:
+            if invitation.status == InvitationStatus.VIEWED:
+                return invitation
+            if invitation.status != InvitationStatus.PENDING:
+                raise HTTPException(409, "邀请已处理，请刷新邀请列表")
+
         # 更新状态
         invitation.status = new_status
         

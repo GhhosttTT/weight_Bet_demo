@@ -2,12 +2,14 @@
 邀请 API 路由
 """
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from urllib.parse import quote
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
 from fastapi.responses import HTMLResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager, joinedload
+from app.models.balance import Balance
 from pydantic import BaseModel, EmailStr
 from app.database import get_db
-from app.middleware.auth import get_current_user_id
+from app.middleware.auth import get_current_user, get_current_user_id
 from app.services.invitation_service import InvitationService
 from app.services.invitation_email_service import InvitationEmailService
 from app.models.invitation import Invitation, InvitationStatus
@@ -105,14 +107,31 @@ def invite_friend_to_plan(
 
 @router.get("/invite/{invite_token}", response_class=HTMLResponse, include_in_schema=False)
 def public_invitation(invite_token: str, db: Session = Depends(get_db)):
-    invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
-    if not invitation or _invitation_expired(invitation.expires_at) or invitation.status in {
-        InvitationStatus.ACCEPTED, InvitationStatus.REJECTED, InvitationStatus.EXPIRED
-    }:
-        raise HTTPException(status_code=404, detail="邀请不存在或已过期")
-    register_url = f"/register?ref=invite%3A{invite_token}"
+    invitation = InvitationService.joinable(db).filter(Invitation.invite_token == invite_token).first()
+    if invitation:
+        heading = "有人邀请你一起完成一个目标"
+        description = "使用收到邀请的邮箱登录或注册，先看计划时间和需要冻结的金额，再决定是否加入。"
+        register_url = "/register?ref=invite%3A" + quote(invite_token, safe="")
+        action = f"<a href='{register_url}'>登录或注册，查看邀请</a>"
+    else:
+        heading = "暂时无法打开这份邀请"
+        description = "邀请可能已处理、已过期或计划已结束。请先查看自己的计划，仍需参加时请联系好友重新邀请。"
+        action = ""
     return HTMLResponse(
-        content=f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='robots' content='noindex,nofollow,noarchive'><title>加入 Weight Bet 邀请</title></head><body style='margin:0;background:#f7f4ef;color:#24302b;font-family:system-ui,sans-serif'><main style='max-width:520px;margin:12vh auto;padding:28px'><section style='background:#fff;border-radius:24px;padding:32px;box-shadow:0 18px 50px #24302b18'><p style='color:#c96f4a;letter-spacing:.12em;font-size:12px;font-weight:700'>WEIGHT BET / INVITATION</p><h1>有人邀请你一起完成一个目标</h1><p style='line-height:1.7;color:#66736d'>注册或登录后，邀请会绑定到你的账号。是否接受计划，由你在查看详情后自行决定。</p><a href='{register_url}' style='display:block;text-align:center;padding:14px;border-radius:14px;background:#24302b;color:#fff;text-decoration:none;font-weight:700'>注册并查看邀请</a></section></main></body></html>""",
+        status_code=200 if invitation else 404,
+        content=f"""<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>
+        <meta name='viewport' content='width=device-width,initial-scale=1'>
+        <meta name='robots' content='noindex,nofollow,noarchive'>
+        <title>加入 Weight Bet 邀请</title>
+        <style>
+        body{{margin:0;background:#f7f4ef;color:#24302b;font-family:system-ui,sans-serif}}
+        main{{max-width:520px;margin:12vh auto;padding:28px}}
+        section{{background:#fff;border-radius:24px;padding:32px;box-shadow:0 18px 50px #24302b18}}
+        p{{line-height:1.7;color:#59655f}}small{{color:#994c2f}}
+        a{{display:block;text-align:center;padding:14px;border-radius:14px;background:#24302b;
+           color:#fff;text-decoration:none;font-weight:700}}
+        </style></head><body><main><section><small>WEIGHT BET / INVITATION</small>
+        <h1>{heading}</h1><p>{description}</p>{action}</section></main></body></html>""",
         headers={"Cache-Control": "private, no-store, max-age=0", "X-Robots-Tag": "noindex, nofollow, noarchive"},
     )
 
@@ -151,22 +170,48 @@ def resend_invitation(
 @router.post("/invite/{invite_token}/claim")
 def claim_invitation(
     invite_token: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    invitation = InvitationService.claim(db, user, invite_token)
+    db.commit()
+    return {"invitation_id": invitation.id, "plan_id": invitation.plan_id, "status": invitation.status.value}
+
+
+@router.get("/invitations/join-options")
+def join_options(
+    response: Response,
+    invitation_id: Optional[str] = Query(None, alias="id", min_length=1, max_length=36),
     current_user_id: str = Depends(get_current_user_id),
     db: Session = Depends(get_db),
 ):
-    invitation = db.query(Invitation).filter(Invitation.invite_token == invite_token).first()
-    user = db.query(User).filter(User.id == current_user_id).first()
-    if not invitation or not user or _invitation_expired(invitation.expires_at):
-        raise HTTPException(status_code=404, detail="邀请不存在或已过期")
-    if invitation.status != InvitationStatus.PENDING:
-        raise HTTPException(status_code=409, detail="邀请已处理")
-    if invitation.invitee_id and invitation.invitee_id != current_user_id:
-        raise HTTPException(status_code=409, detail="邀请已绑定其他账号")
-    if user.email.lower() != invitation.invitee_email.lower():
-        raise HTTPException(status_code=403, detail="请使用邀请邮箱注册或登录")
-    invitation.invitee_id = current_user_id
-    db.commit()
-    return {"invitation_id": invitation.id, "plan_id": invitation.plan_id, "status": invitation.status.value}
+    """Return only the recipient's actionable choices, without contact or weight data."""
+    response.headers["Cache-Control"] = "private, no-store"
+    query = InvitationService.joinable(db).filter(Invitation.invitee_id == current_user_id)
+    if invitation_id is not None:
+        query = query.filter(Invitation.id == invitation_id)
+    options = query.options(
+        contains_eager(Invitation.plan), joinedload(Invitation.inviter)
+    ).order_by(Invitation.sent_at.desc(), Invitation.id).all()
+    if invitation_id is not None and not options:
+        raise HTTPException(404, "这份邀请已失效或不属于当前账号，请核对邮箱或联系好友")
+    balance = db.get(Balance, current_user_id)
+    return {
+        "available_balance": balance.available_balance if balance else None,
+        "demo": settings.PAYMENT_PROVIDER == "demo",
+        "invitations": [
+            {
+                "invitation_id": item.id,
+                "plan_id": item.plan_id,
+                "inviter_name": item.inviter.nickname,
+                "bet_amount": item.plan.bet_amount,
+                "start_date": item.plan.start_date,
+                "end_date": item.plan.end_date,
+                "expires_at": item.expires_at,
+            }
+            for item in options
+        ],
+    }
 
 
 @router.get("/invitations")
@@ -189,7 +234,7 @@ def get_user_invitations(
             invitation_status = InvitationStatus(status)
         except ValueError:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=400,
                 detail=f"无效的状态值: {status}"
             )
     
@@ -319,7 +364,7 @@ def mark_invitation_viewed(
         db=db,
         invitation_id=invitation_id,
         new_status=InvitationStatus.VIEWED,
-        response_time=datetime.utcnow()
+        response_time=datetime.now(timezone.utc)
     )
     
     return {

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>接受好友目标｜Weight Bet</title>
+<style>
+[hidden]{display:none!important}
+body{margin:0;background:#f7f4ef;color:#24302b;font:16px/1.6 system-ui,sans-serif}
+main{max-width:520px;margin:5vh auto;padding:18px}
+section{background:white;border-radius:24px;padding:clamp(18px,5vw,32px);box-shadow:0 18px 50px #24302b18}
+small{color:#994c2f;letter-spacing:.1em;font-weight:700}
+h1{font-size:26px;margin:8px 0}
+label{display:block;margin:14px 0 6px}
+input,button,select{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9dfda;border-radius:12px;font:inherit}
+button{margin-top:16px;background:#24302b;color:white;font-weight:700;cursor:pointer}
+button:disabled{opacity:.6}
+p{overflow-wrap:anywhere}
+#summary{white-space:pre-line}
+#funds{padding:14px;background:#f7f4ef;border-radius:12px}
+#status{color:#994020}
+#status.success{color:#25634b}
+</style>
+</head>
+<body><main><section>
+<small>WEIGHT BET / INVITATION</small>
+<h1>接受好友的目标</h1>
+<label id="chooser" hidden>选择要加入的邀请<select id="choices"></select></label>
+<p id="summary">正在读取邀请…</p>
+<p id="funds" hidden></p>
+<form id="accept-form" hidden>
+<label>你的当前体重（kg）<input name="initial_weight" type="number" min="30" max="300" step="0.1" required></label>
+<label>你的目标体重（kg）<input name="target_weight" type="number" min="30" max="300" step="0.1" required></label>
+<p>提交后会冻结上述金额，并将你的目标交给好友确认。确认后计划才会正式开始。</p>
+<button id="accept" type="submit">接受这个目标</button>
+</form>
+<p id="status" role="status" aria-live="polite"></p>
+<button id="retry" hidden>重新核对邀请和余额</button>
+<a id="restart" href="/register" hidden>重新登录</a>
+</section></main>
+<script>
+(() => {
+    const byId = id => document.getElementById(id);
+    const summary = byId('summary'), funds = byId('funds'), status = byId('status');
+    const chooser = byId('chooser'), choices = byId('choices'), form = byId('accept-form');
+    const accept = byId('accept'), retry = byId('retry');
+    const code = new URLSearchParams(location.search).get('handoff');
+    history.replaceState(null, '', location.pathname);
+    let token, target, payload, selected;
+    const date = value => new Date(value).toLocaleString('zh-CN', {dateStyle:'medium', timeStyle:'short'});
+    const money = cents => (cents / 100).toFixed(2) + ' 元';
+    const title = item => (item.inviter_name || '好友') + ' · ' + money(Math.round(item.bet_amount * 100));
+
+    async function request(path, body) {
+        const headers = {};
+        if (token) headers.Authorization = 'Bearer ' + token;
+        if (body) headers['Content-Type'] = 'application/json';
+        const response = await fetch(path, {method:body ? 'POST' : 'GET', headers, body:JSON.stringify(body)});
+        const result = await response.json();
+        if (!response.ok) {
+            const error = new Error(result.detail || '暂时无法完成操作，请稍后重试');
+            error.status = response.status;
+            throw error;
+        }
+        return result;
+    }
+
+    function show(item) {
+        selected = item;
+        form.hidden = funds.hidden = retry.hidden = true;
+        status.textContent = '';
+        if (!item) {
+            summary.textContent = '请选择一份邀请，核对金额和日期后再加入。';
+            return;
+        }
+        const until = Math.min(Date.parse(item.end_date), Date.parse(item.expires_at));
+        summary.textContent = title(item) + '\n计划时间（本地）' + date(item.start_date) + ' 至 ' +
+            date(item.end_date) + '\n请在 ' + date(until) + ' 前加入';
+        const amount = Math.round(item.bet_amount * 100);
+        const available = Math.round(payload.available_balance * 100);
+        if (payload.available_balance == null || !Number.isSafeInteger(available) ||
+            !Number.isSafeInteger(amount) || amount <= 0) {
+            status.textContent = '暂时无法核对金额，请刷新后再试。';
+            retry.hidden = false;
+            return;
+        }
+        const gap = amount - available;
+        funds.textContent = (payload.demo ? '模拟资金 · ' : '') + '可用 ' + money(available) +
+            '，加入将冻结 ' + money(amount) + (gap > 0 ? '，还差 ' + money(gap) : '，冻结后可用 ' + money(-gap));
+        funds.hidden = false;
+        if (gap > 0) {
+            status.textContent = '余额不足，尚未冻结。余额更新后可在这里重试。';
+            retry.hidden = false;
+            return;
+        }
+        accept.textContent = '接受这个目标并冻结 ' + money(amount);
+        accept.disabled = form.hidden = false;
+    }
+
+    async function load() {
+        form.hidden = funds.hidden = chooser.hidden = retry.hidden = true;
+        summary.textContent = '正在核对邀请和余额…';
+        status.textContent = '';
+        try {
+            if (!token) {
+                const auth = await request('/api/auth/handoff/redeem', {code});
+                token = auth.access_token;
+                target = auth.invitation_id;
+            }
+            const id = target || selected?.invitation_id;
+            payload = await request('/api/invitations/join-options' + (id ? '?id=' + encodeURIComponent(id) : ''));
+            const items = payload.invitations;
+            if (id && (items.length !== 1 || items[0].invitation_id !== id)) {
+                throw new Error('无法核对这份邀请，请重新打开原链接');
+            }
+            if (!items.length) {
+                summary.textContent = '目前没有可加入的邀请，请联系好友重新邀请。';
+                return;
+            }
+            if (items.length === 1) return show(items[0]);
+            choices.replaceChildren(new Option('请选择邀请', ''));
+            for (const item of items) {
+                choices.add(new Option(title(item) + ' · 截止 ' + date(item.end_date) + ' · ' +
+                    item.plan_id.slice(-6), item.invitation_id));
+            }
+            chooser.hidden = false;
+            show(null);
+        } catch (error) {
+            summary.textContent = '未能打开这份邀请';
+            status.textContent = error.status ? error.message : '请检查网络，重新打开原邀请链接。';
+            if (!token || error.status === 401) byId('restart').hidden = false;
+            else retry.hidden = error.status === 404;
+        }
+    }
+
+    choices.addEventListener('change', () => {
+        form.reset();
+        show(payload.invitations.find(item => item.invitation_id === choices.value));
+    });
+    retry.addEventListener('click', load);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (accept.disabled || form.hidden || !selected) return;
+        const data = new FormData(form);
+        const initial_weight = Number(data.get('initial_weight')), target_weight = Number(data.get('target_weight'));
+        if (target_weight >= initial_weight) {
+            status.textContent = '目标体重应低于当前体重，请检查输入。';
+            return;
+        }
+        accept.disabled = choices.disabled = true;
+        status.textContent = '正在接受邀请…';
+        try {
+            await request('/api/betting-plans/' + encodeURIComponent(selected.plan_id) + '/accept',
+                {initial_weight, target_weight});
+            form.hidden = chooser.hidden = funds.hidden = true;
+            summary.textContent = '你已接受 ' + title(selected) + ' 的邀请。';
+            status.className = 'success';
+            status.textContent = '金额已冻结，正在等待好友确认。无需重复提交。';
+        } catch (error) {
+            form.hidden = chooser.hidden = funds.hidden = true;
+            status.textContent = error.status && error.status < 500 ? error.message :
+                '暂时无法确认结果，请先在计划列表核对加入状态。';
+            if (error.status === 401) byId('restart').hidden = false;
+            else retry.hidden = [403,404,409].includes(error.status);
+        }
+    });
+    if (code) {
+        load();
+    } else {
+        summary.textContent = '请重新打开好友发送的邀请链接。';
+        status.textContent = '为保护账号，此页面刷新后需要重新登录。';
+        byId('restart').hidden = false;
+    }
+})();
+</script>
+</body></html>

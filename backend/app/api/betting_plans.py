@@ -145,7 +145,7 @@ def accept_plan(
     - **initial_weight**: 参与者初始体重
     - **target_weight**: 参与者目标体重
     
-    参与者接受后，计划状态仍为 pending，等待创建者确认
+    参与者接受后，计划状态为 waiting_double_check，等待创建者确认
     """
     plan = BettingPlanService.accept_plan(db, plan_id, current_user_id, request)
     user = db.query(User).filter(User.id == current_user_id).first()

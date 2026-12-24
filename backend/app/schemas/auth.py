@@ -47,6 +47,14 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str
 
 
+class HandoffRequest(BaseModel):
+    invitation_token: str = Field(min_length=1, max_length=64)
+
+
+class RedeemedHandoff(AuthResult):
+    invitation_id: Optional[str] = None
+
+
 class HandoffRedeemRequest(BaseModel):
     code: str = Field(..., min_length=32, max_length=128)
 

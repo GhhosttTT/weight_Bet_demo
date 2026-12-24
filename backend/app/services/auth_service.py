@@ -4,6 +4,7 @@
 import hashlib
 import secrets
 import uuid
+from typing import Optional
 from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
@@ -16,8 +17,8 @@ from app.models.auth_handoff import AuthHandoff
 from app.models.device_token import DeviceToken
 from app.models.growth_event import GrowthEvent, add_growth_event_once
 from app.models.achievement_share import AchievementShare
-from app.models.invitation import Invitation, InvitationStatus
-from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult
+from app.services.invitation_service import InvitationService
+from app.schemas.auth import RegisterRequest, LoginRequest, AuthResult, RedeemedHandoff
 from app.utils.security import hash_password, verify_password, create_access_token, create_refresh_token, decode_token
 from app.logger import get_logger
 from app.config import settings
@@ -45,20 +46,7 @@ class AuthService:
         """Bind a pre-registration invitation without auto-accepting the plan."""
         if not referral_code or not referral_code.startswith("invite:"):
             return
-        token = referral_code[len("invite:"):]
-        invitation = db.query(Invitation).filter(Invitation.invite_token == token).first()
-        now = datetime.utcnow()
-        expires_at = invitation.expires_at if invitation else None
-        expired = not expires_at or (
-            expires_at.replace(tzinfo=None) if getattr(expires_at, "tzinfo", None) else expires_at
-        ) <= now
-        if not invitation or expired or invitation.status != InvitationStatus.PENDING:
-            raise HTTPException(status_code=404, detail="邀请不存在或已过期")
-        if invitation.invitee_id and invitation.invitee_id != user.id:
-            raise HTTPException(status_code=409, detail="邀请已绑定其他账号")
-        if invitation.invitee_email.lower() != user.email.lower():
-            raise HTTPException(status_code=403, detail="请使用邀请邮箱注册或登录")
-        invitation.invitee_id = user.id
+        InvitationService.claim(db, user, referral_code[len("invite:"):])
 
     @staticmethod
     def _parse_gender(value: str) -> Gender:
@@ -94,8 +82,12 @@ class AuthService:
         return access_token, refresh_token, record
 
     @staticmethod
-    def create_handoff(db: Session, user: User) -> str:
-        code = secrets.token_urlsafe(32)
+    def create_handoff(db: Session, user: User, invitation_id: Optional[str] = None) -> str:
+        # URL-safe base64 can contain "--", rejected by the request input filter.
+        code = secrets.token_hex(32)
+        # Bind the destination to the same single-use digest. Legacy codes have no suffix.
+        if invitation_id:
+            code += "." + invitation_id
         db.add(AuthHandoff(
             id=str(uuid.uuid4()),
             user_id=user.id,
@@ -106,7 +98,7 @@ class AuthService:
         return code
 
     @staticmethod
-    def redeem_handoff(db: Session, code: str) -> AuthResult:
+    def redeem_handoff(db: Session, code: str) -> RedeemedHandoff:
         code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
         handoff = db.query(AuthHandoff).filter(
             AuthHandoff.code_hash == code_hash,
@@ -114,14 +106,15 @@ class AuthService:
             AuthHandoff.expires_at > datetime.now(timezone.utc),
         ).with_for_update().first()
         if not handoff:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="登录交接链接已失效，请重新注册")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="登录交接链接已失效，请重新登录")
         user = db.query(User).filter(User.id == handoff.user_id).first()
         if not user or user.password_hash == "DELETED":
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="用户不存在")
         handoff.consumed_at = datetime.utcnow()
         access_token, refresh_token, _ = AuthService._issue_token_pair(db, user)
         db.commit()
-        return AuthResult(
+        return RedeemedHandoff(
+            invitation_id=code.partition(".")[2] or None,
             user_id=user.id, email=user.email, nickname=user.nickname,
             access_token=access_token, refresh_token=refresh_token,
         )

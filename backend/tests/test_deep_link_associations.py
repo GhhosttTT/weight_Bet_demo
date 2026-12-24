@@ -97,7 +97,29 @@ def test_web_invitation_handoff_has_acceptance_form():
 
     assert response.status_code == 200
     assert "接受好友的目标" in response.text
-    assert "/api/invitations?status=pending" in response.text
+    assert "/api/invitations/join-options" in response.text
+    assert "/api/invitations?status=pending" not in response.text
+    assert code not in response.text
+    assert "auth.invitation_id" in response.text
     assert "/api/betting-plans/" in response.text
     assert "接受这个目标" in response.text
     assert response.headers["cache-control"] == "private, no-store, max-age=0"
+
+
+def test_invite_registration_keeps_link_out_of_scripts():
+    marker = "</script><b>untrusted</b>"
+    response = TestClient(app).get("/register", params={
+        "ref": "invite:" + marker, "utm_source": marker, "utm_campaign": marker,
+    })
+    assert response.status_code == 200
+    assert marker not in response.text
+    assert "请用收到邀请的邮箱" in response.text
+    assert "invitation_token:referralCode.slice(7)" in response.text
+    assert "no-store" in response.headers["cache-control"]
+
+
+def test_reload_after_handoff_removed_offers_recovery():
+    response = TestClient(app).get("/accept-invite")
+    assert response.status_code == 200
+    assert "请重新打开好友发送的邀请链接" in response.text
+    assert "重新登录" in response.text

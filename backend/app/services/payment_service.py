@@ -355,20 +355,23 @@ class PaymentService:
                 else:
                     db.flush()
                 
-                logger.info("Funds unfrozen successfully: user={}, amount={}, plan={}", user_id, amount, plan_id)
+                logger.info("Unfreeze {} for plan {}", "committed" if commit else "staged", plan_id)
                 
                 return True
                 
-            except Exception as e:
-                db.rollback()
-                logger.error("Failed to unfreeze funds: {}", str(e))
+            except Exception:
+                if commit:
+                    db.rollback()
                 raise
         
         # 使用重试机制执行解冻操作
+        # A caller-owned transaction must retry the whole operation, never one leg.
+        if not commit:
+            return _unfreeze()
         try:
             return PaymentService._retry_with_exponential_backoff(_unfreeze)
         except Exception as e:
-            logger.error("Unfreeze failed after retries: {}", str(e))
+            logger.error("Unfreeze failed after retries: {}", type(e).__name__)
             return False
 
     @staticmethod

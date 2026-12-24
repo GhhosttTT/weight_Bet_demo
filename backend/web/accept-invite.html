@@ -38,6 +38,9 @@ p{overflow-wrap:anywhere}
 <p id="status" role="status" aria-live="polite"></p>
 <button id="retry" hidden>重新核对邀请和余额</button>
 <a id="restart" href="/register" hidden>重新登录</a>
+<button id="track" hidden>查看进度或退出等待</button>
+<p><a href="/register?progress=1">重新登录查看我的计划和资金记录</a></p>
+<!-- progress -->
 </section></main>
 <script>
 (() => {
@@ -56,7 +59,7 @@ p{overflow-wrap:anywhere}
         const headers = {};
         if (token) headers.Authorization = 'Bearer ' + token;
         if (body) headers['Content-Type'] = 'application/json';
-        const response = await fetch(path, {method:body ? 'POST' : 'GET', headers, body:JSON.stringify(body)});
+        const response = await fetch(path, {method:body ? 'POST' : 'GET', headers, body:JSON.stringify(body), signal:planTimeout()});
         const result = await response.json();
         if (!response.ok) {
             const error = new Error(result.detail || '暂时无法完成操作，请稍后重试');
@@ -139,6 +142,12 @@ p{overflow-wrap:anywhere}
         show(payload.invitations.find(item => item.invitation_id === choices.value));
     });
     retry.addEventListener('click', load);
+    function track() {
+        byId('track').hidden = retry.hidden = true;
+        status.textContent = summary.textContent = '';
+        return showProgress(token, selected.plan_id);
+    }
+    byId('track').addEventListener('click', track);
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (accept.disabled || form.hidden || !selected) return;
@@ -157,10 +166,12 @@ p{overflow-wrap:anywhere}
             summary.textContent = '你已接受 ' + title(selected) + ' 的邀请。';
             status.className = 'success';
             status.textContent = '金额已冻结，正在等待好友确认。无需重复提交。';
+            byId('track').hidden = false;
         } catch (error) {
             form.hidden = chooser.hidden = funds.hidden = true;
             status.textContent = error.status && error.status < 500 ? error.message :
                 '暂时无法确认结果，请先在计划列表核对加入状态。';
+            if (!error.status || error.status >= 500 || [400,408,409].includes(error.status)) return track();
             if (error.status === 401) byId('restart').hidden = false;
             else retry.hidden = [403,404,409].includes(error.status);
         }

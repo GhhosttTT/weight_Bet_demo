@@ -1,0 +1,172 @@
+<div id="progress" hidden>
+<style>
+#progress{padding-top:12px;margin-top:18px;border-top:1px solid #ccd7d1}
+#progress [hidden],#progress[hidden]{display:none!important}
+#progress p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.6}
+#progress select,#progress button{box-sizing:border-box;width:100%;font:inherit;border:1px solid #ccd7d1;
+border-radius:12px;background:white;color:#24302b;padding:12px;margin:5px 0}
+#progress button{cursor:pointer}
+#progress button:disabled{opacity:.55}
+#progress #approve{background:#24302b;color:white}
+#progress #leave{color:#963d25}
+#progress-funds{background:#f7f4ef;padding:12px;border-radius:12px}
+</style>
+<h2>我的计划进度</h2>
+<select id="plans" aria-label="选择计划" hidden></select>
+<p id="progress-detail"></p>
+<p id="progress-funds" hidden></p>
+<p id="progress-message" role="status" aria-live="polite"></p>
+<button type="button" id="approve" hidden>确认目标，开始计划</button>
+<button type="button" id="leave" hidden></button>
+<button type="button" id="refresh-plan">刷新进度和资金记录</button>
+<button type="button" id="all-plans" hidden>查看全部计划</button>
+<button type="button" id="previous-plans" hidden>上一页</button>
+<button type="button" id="next-plans" hidden>下一页</button>
+<a href="/register?progress=1" id="progress-login" hidden>重新登录查看进度</a>
+</div>
+<script>
+function planTimeout() {
+    return typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined;
+}
+const showProgress = (() => {
+    const el = id => document.getElementById(id);
+    const select = el('plans'), msg = el('progress-message'), detail = el('progress-detail');
+    const funds = el('progress-funds'), approve = el('approve'), leave = el('leave');
+    const refresh = el('refresh-plan'), all = el('all-plans');
+    const prev = el('previous-plans'), next = el('next-plans');
+    const labels = {pending:'等待加入', waiting_double_check:'待确认', active:'已生效',
+        cancelled:'已取消', rejected:'已拒绝', expired:'已过期', completed:'已完成'};
+    const actions = {cancel:'取消未生效计划', reject:'退出待确认计划', revoke:'撤销未接受的计划'};
+    const date = value => new Date(value).toLocaleString('zh-CN', {dateStyle:'medium', timeStyle:'short'});
+    const title = p => (p.peer || '计划') + ' · ' + Number(p.amount).toFixed(2) + ' 元 · ' + p.id.slice(-6);
+    let token, current, busy = false, offset = 0, focus = null, plans = [], demo, unresolved;
+
+    function render(p) {
+        current = p;
+        if (el('next-actions') && !el('next-actions').hidden && p.status !== 'pending') {
+            el('next-actions').hidden = true;
+            el('status').textContent = '';
+        }
+        const amount = Number(p.amount).toFixed(2) + ' 元';
+        const waiting = p.status === 'waiting_double_check', creator = p.role === 'creator';
+        let state = labels[p.status];
+        if (waiting) {
+            state = p.ended ? '计划结束时间已过，尚未生效。可在下方结束等待。' :
+                creator ? '好友已接受，等你确认目标。' : '等待好友确认。你可以联系好友，也可以在生效前退出。';
+            if (p.goal_kg != null) state += '\n好友目标为减重 ' + Number(p.goal_kg).toFixed(1) + ' kg';
+            if (p.waiting_since) state += '\n等待开始于 ' + date(p.waiting_since);
+        } else if (p.funds === 'not_joined') {
+            state = '尚未查到加入记录。请再次刷新核对，再决定是否通过原邀请加入。';
+        } else if (p.status === 'active') {
+            state = p.ended ? '计划已到期，请到应用内查看结算。' : '计划已生效，请到应用内打卡。';
+        }
+        detail.textContent = title(p) + '\n' + state + '\n计划结束时间（本地）' + date(p.end_date);
+        funds.hidden = false;
+        funds.textContent = (demo ? '模拟资金 · ' : '') + ({
+            released:'你的 ' + amount + ' 已解冻，已回到可用余额。',
+            frozen:'本计划已冻结你的 ' + amount + '。',
+            not_joined:'本次未查到冻结流水。',
+            see_settlement:'请在应用内查看结算和资金明细。',
+            verify:'暂未核实资金去向，请核对账单或联系支持。'
+        }[p.funds]);
+        approve.hidden = !p.actions.includes('confirm');
+        const action = p.actions.find(value => actions[value]);
+        leave.hidden = !action;
+        if (action) leave.textContent = actions[action];
+    }
+
+    async function call(path, body) {
+        const headers = {Authorization:'Bearer ' + token};
+        if (body) headers['Content-Type'] = 'application/json';
+        const response = await fetch('/api/betting-plans/' + path, {
+            method:body ? 'POST' : 'GET', headers, body:JSON.stringify(body), cache:'no-store',
+            signal:planTimeout()
+        });
+        if (response.status === 401) el('progress-login').hidden = false;
+        if (!response.ok) throw Error('request');
+        return response.json();
+    }
+
+    async function load(action) {
+        if (busy) return;
+        busy = true;
+        const controls = [approve, leave, refresh, all, prev, next, select];
+        controls.forEach(button => button.disabled = true);
+        let uncertain = false;
+        try {
+            if (action) {
+                focus = current.id;
+                msg.textContent = '正在提交…';
+                const cancel = action === 'cancel';
+                try {
+                    await call(encodeURIComponent(focus) + '/' + (cancel ? 'doublecheck' : action),
+                        cancel ? {action:'cancel'} : {});
+                } catch {
+                    uncertain = true;
+                }
+            }
+            // A lost POST response is never grounds for replay. Read this exact plan again.
+            msg.textContent = '正在核对最新进度…';
+            approve.hidden = leave.hidden = funds.hidden = select.hidden = true;
+            detail.textContent = '';
+            const result = await call('me/progress?' + (focus ? 'plan=' + encodeURIComponent(focus) : 'offset=' + offset));
+            plans = result.plans;
+            demo = result.demo;
+            all.hidden = !focus;
+            prev.hidden = !!focus || offset === 0;
+            next.hidden = !!focus || !result.more;
+            if (focus && (plans.length !== 1 || plans[0].id !== focus)) throw Error('mismatch');
+            select.replaceChildren(...plans.map(p => new Option(labels[p.status] + ' · ' + title(p) +
+                ' · 创建于 ' + date(p.created_at), p.id)));
+            select.hidden = plans.length < 2;
+            if (unresolved && plans.length) {
+                const prompt = new Option('请选择要核对的计划', '');
+                prompt.disabled = true;
+                select.add(prompt, 0);
+                select.value = '';
+                select.hidden = false;
+                msg.textContent = '请按创建时间和金额选择计划。';
+                return;
+            }
+            const chosen = plans.find(p => p.id === current?.id) || plans[0];
+            if (chosen) {
+                select.value = chosen.id;
+                render(chosen);
+            }
+            msg.textContent = !chosen ? '这个账号暂无计划。' : uncertain ?
+                '提交结果以刚查到的进度为准。如仍待确认，请稍后刷新。' : '';
+        } catch {
+            msg.textContent = '暂时无法确认最新结果。请检查网络并刷新进度，无需重复提交。';
+            all.hidden = !focus;
+        } finally {
+            busy = false;
+            controls.forEach(button => button.disabled = false);
+        }
+    }
+    function decide(action) {
+        if (busy || !current?.actions.includes(action)) return;
+        const hint = action === 'confirm' ? '确认好友的目标并使计划生效？生效后不能再按待确认规则退出。' :
+            actions[action] + '？成功后将解冻本计划已冻结的金额，操作不可撤回。';
+        if (window.confirm(title(current) + '\n' + hint)) return load(action);
+    }
+    approve.addEventListener('click', () => decide('confirm'));
+    leave.addEventListener('click', () => decide(current?.actions.find(value => actions[value])));
+    refresh.addEventListener('click', () => load());
+    all.addEventListener('click', () => { focus = null; offset = 0; return load(); });
+    prev.addEventListener('click', () => { offset = Math.max(0, offset - 20); return load(); });
+    next.addEventListener('click', () => { offset += 20; return load(); });
+    select.addEventListener('change', () => {
+        if (!select.value) return;
+        unresolved = false;
+        msg.textContent = '';
+        render(plans.find(p => p.id === select.value));
+    });
+    return (accessToken, id = null, unknownCreation = false) => {
+        unresolved = unknownCreation;
+        token = accessToken;
+        focus = id;
+        el('progress').hidden = false;
+        return load();
+    };
+})();
+</script>

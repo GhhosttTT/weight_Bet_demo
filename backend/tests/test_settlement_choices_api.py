@@ -114,7 +114,7 @@ def test_plan_with_participant(client, test_user):
         "participant_email": participant_data["email"],
         "bet_amount": 100.0,
         "start_date": (datetime.utcnow() - timedelta(days=2)).isoformat(),
-        "end_date": (datetime.utcnow() - timedelta(days=1)).isoformat(),  # 已到期
+        "end_date": (datetime.utcnow() + timedelta(days=1)).isoformat(),
         "description": "Test plan",
         "initial_weight": 80.0,
         "target_weight": 75.0,
@@ -162,10 +162,21 @@ def test_plan_with_participant(client, test_user):
         json=accept_data,
         headers=participant_headers,
     )
+    assert response.status_code == 200
+    assert response.json()["status"] == "waiting_double_check"
     
     # 创建者确认
     headers = {"Authorization": f"Bearer {creator_token}"}
     response = client.post(f"/api/betting-plans/{plan_id}/confirm", headers=headers)
+    assert response.status_code == 200
+    assert response.json()["status"] == "active"
+
+    # Simulate reaching the settlement window only after the real acceptance and confirmation.
+    with TestingSessionLocal() as db:
+        active_plan = db.get(BettingPlan, plan_id)
+        active_plan.activated_at = datetime.utcnow() - timedelta(days=2)
+        active_plan.end_date = datetime.utcnow() - timedelta(days=1)
+        db.commit()
     
     return {
         "plan_id": plan_id,

@@ -1,7 +1,9 @@
 """
 对赌计划 API 路由
 """
-from fastapi import APIRouter, Depends, Query, HTTPException, status
+from fastapi import APIRouter, Depends, Query, HTTPException, Response, status
+from app.config import settings
+from app.services.plan_progress import plan_progress
 import uuid
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -96,6 +98,21 @@ def create_plan(
             )
     db.commit()
     return plan
+
+
+@router.get("/me/progress")
+def progress(
+    response: Response,
+    plan: Optional[str] = Query(None, min_length=1, max_length=36),
+    offset: int = Query(0, ge=0),
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+):
+    result = plan_progress(db, current_user_id, plan, offset)
+    if plan and not result["plans"]:
+        raise HTTPException(404, "未找到该账号的计划，请核对登录账号")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {**result, "demo": settings.PAYMENT_PROVIDER == "demo"}
 
 
 @router.get("/{plan_id}", response_model=PlanResponse)
@@ -272,10 +289,18 @@ def abandon_plan(
             detail="必须确认放弃计划后才能继续"
         )
 
-    from app.services.plan_status_manager import PlanStatusManager
+    from app.services.plan_status_manager import InvalidStateTransitionError, PlanStatusManager
     from app.schemas.payment import AbandonResult
     
-    result: AbandonResult = PlanStatusManager.abandon_plan(db, plan_id, current_user_id)
+    try:
+        result: AbandonResult = PlanStatusManager.abandon_plan(db, plan_id, current_user_id)
+    except InvalidStateTransitionError as exc:
+        raise HTTPException(409, "计划状态已变化，请刷新进度") from exc
+    except ValueError as exc:
+        raise HTTPException(403, "无权放弃该计划或计划不存在") from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(500, "暂时无法确认结果，请刷新计划进度后再操作") from exc
     
     # 获取更新后的计划状态
     plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).first()
@@ -396,7 +421,7 @@ class DoubleCheckRequest(BaseModel):
     comment: Optional[str] = None
 
 
-@router.post("/{plan_id}/doublecheck", response_model=PlanResponse)
+@router.post("/{plan_id}/doublecheck", response_model=PlanResponse | dict[str, str])
 def doublecheck_plan(
     plan_id: str,
     request: DoubleCheckRequest,
@@ -413,8 +438,9 @@ def doublecheck_plan(
         _record_plan_activation_for_members(db, plan_id, current_user_id)
         db.commit()
         return plan
-    elif action in ["cancel", "reject"]:
-        # 使用 reject_plan 做撤销/拒绝处理
+    elif action == "cancel":
+        return BettingPlanService.cancel_plan(db, plan_id, current_user_id, waiting_only=True)
+    elif action == "reject":
         return BettingPlanService.reject_plan(db, plan_id, current_user_id)
     else:
         from fastapi import HTTPException, status as http_status

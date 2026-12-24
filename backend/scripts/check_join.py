@@ -37,12 +37,20 @@ def run():
         command(*ctl, "-l", Path(tmp) / "pg.log", "-o",
                 f"-k {tmp} -p 57987 -c listen_addresses='' -c timezone=Asia/Shanghai", "start")
         try:
-            command(sys.executable, "-c", "from scripts.check_join import exercise; exercise()")
+            if sys.argv[1:] == ["--progress"]:
+                env["FIXTURE_PASSWORD"] = secrets.token_hex(16)
+                for stage in ("before", "after"):
+                    if stage == "after":
+                        command(*ctl, "-l", Path(tmp) / "pg.log", "-m", "fast", "restart")
+                    command(sys.executable, "-c", "from scripts.check_join import exercise; "
+                            f"from scripts.check_progress import {stage}; exercise({stage})")
+            else:
+                command(sys.executable, "-c", "from scripts.check_join import exercise; exercise()")
         finally:
             command(*ctl, "-m", "fast", "stop")
 
 
-def exercise():
+def exercise(check=None):
     import httpx
     import uvicorn
     from alembic import command
@@ -80,6 +88,8 @@ def exercise():
         lambda *args, **kw: SimpleNamespace(success=True)
     )
     NotificationService.send_plan_invitation_accepted_notification = staticmethod(lambda *args: None)
+    NotificationService.send_plan_confirmed_notification = staticmethod(lambda *args: None)
+    NotificationService.send_plan_rejected_notification = staticmethod(lambda *args: None)
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
@@ -90,7 +100,7 @@ def exercise():
             time.sleep(.03)
         assert server.started
         with httpx.Client(base_url=origin, trust_env=False, timeout=10) as http:
-            scenarios(http, engine, text, origin)
+            (check or scenarios)(http, engine, text, origin)
     finally:
         server.should_exit = True
         thread.join(10)

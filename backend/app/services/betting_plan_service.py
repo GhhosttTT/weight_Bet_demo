@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from datetime import datetime, timezone
 
 from app.models.betting_plan import BettingPlan, PlanStatus
+from app.models.invitation import Invitation, InvitationStatus
 from app.models.settlement import Settlement
 from app.schemas.betting_plan import CreatePlanRequest, AcceptPlanRequest, PlanResponse
 from app.services.payment_service import PaymentService
@@ -168,9 +169,9 @@ class BettingPlanService:
             "creator_initial_weight": plan.creator_initial_weight,
             "creator_target_weight": plan.creator_target_weight,
             "creator_target_weight_loss": plan.creator_target_weight_loss,
-            "participant_initial_weight": plan.participant_initial_weight,
-            "participant_target_weight": plan.participant_target_weight,
-            "participant_target_weight_loss": plan.participant_target_weight_loss,
+            "participant_initial_weight": plan.participant_initial_weight if plan.participant_id else None,
+            "participant_target_weight": plan.participant_target_weight if plan.participant_id else None,
+            "participant_target_weight_loss": plan.participant_target_weight_loss if plan.participant_id else None,
             "creator_achieved": settlement.creator_achieved if settlement else None,
             "participant_achieved": settlement.participant_achieved if settlement else None,
             "created_at": plan.created_at,
@@ -320,16 +321,22 @@ class BettingPlanService:
         # 必须处于待二次确认状态
         if plan.status != PlanStatus.WAITING_DOUBLE_CHECK:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="当前状态不需要确认")
+        if not plan.participant_id:
+            raise HTTPException(409, "参与者信息不完整，请先核对计划")
+        end = plan.end_date
+        if (end if end.tzinfo else end.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc):
+            raise HTTPException(409, "已过计划结束时间，不能再确认生效。请取消未生效计划。")
             
         # 创建者确认后计划正式生效。
         plan.status = PlanStatus.ACTIVE
-        plan.activated_at = datetime.utcnow()
+        plan.activated_at = datetime.now(timezone.utc)
         
         try:
             db.commit()
             db.refresh(plan)
         except Exception as e:
-            logger.error("DB error when confirming plan %s: %s", plan_id, str(e))
+            db.rollback()
+            logger.error("Confirmation error for {}: {}", plan_id, type(e).__name__)
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="确认计划失败，请稍后重试")
             
         logger.info("Plan %s confirmed by user %s, status changed to ACTIVE", plan_id, user_id)
@@ -370,7 +377,7 @@ class BettingPlanService:
             Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED])
         ).first()
         
-        if invitation and plan.participant_id is None:
+        if invitation and plan.participant_id is None and plan.status == PlanStatus.PENDING:
             # 更新邀请状态
             invitation.status = InvitationStatus.REJECTED
             invitation.responded_at = datetime.utcnow()
@@ -453,7 +460,13 @@ class BettingPlanService:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权拒绝此计划")
 
     @staticmethod
-    def cancel_plan(db: Session, plan_id: str, user_id: str) -> dict:
+    def _close_invitation(db: Session, plan_id: str) -> None:
+        invitation = db.query(Invitation).filter(Invitation.plan_id == plan_id).with_for_update().first()
+        if invitation:
+            invitation.status = InvitationStatus.EXPIRED
+
+    @staticmethod
+    def cancel_plan(db: Session, plan_id: str, user_id: str, *, waiting_only: bool = False) -> dict:
         """
         Only creator can cancel a non-active plan.
         According to design doc: PENDING -> CANCELLED (unfreeze creator funds)
@@ -467,6 +480,8 @@ class BettingPlanService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
         if plan.creator_id != user_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有创建者可以取消计划")
+        if waiting_only and plan.status != PlanStatus.WAITING_DOUBLE_CHECK:
+            raise HTTPException(409, "计划已不在待确认状态，请刷新进度")
         if plan.status not in (PlanStatus.PENDING, PlanStatus.WAITING_DOUBLE_CHECK):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -478,6 +493,7 @@ class BettingPlanService:
         plan.participant_id = None
 
         try:
+            BettingPlanService._close_invitation(db, plan_id)
             # 状态和资金流水在同一个事务中提交，避免出现半完成取消。
             refund_user_ids = [plan.creator_id]
             if participant_id:
@@ -524,6 +540,7 @@ class BettingPlanService:
         plan.participant_id = None
 
         try:
+            BettingPlanService._close_invitation(db, plan_id)
             if not PaymentService.unfreeze_funds(
                 db, plan.creator_id, plan_id, commit=False
             ):
@@ -588,9 +605,9 @@ class BettingPlanService:
                 "creator_initial_weight": plan.creator_initial_weight,
                 "creator_target_weight": plan.creator_target_weight,
                 "creator_target_weight_loss": plan.creator_target_weight_loss,
-                "participant_initial_weight": plan.participant_initial_weight,
-                "participant_target_weight": plan.participant_target_weight,
-                "participant_target_weight_loss": plan.participant_target_weight_loss,
+                "participant_initial_weight": plan.participant_initial_weight if plan.participant_id else None,
+                "participant_target_weight": plan.participant_target_weight if plan.participant_id else None,
+                "participant_target_weight_loss": plan.participant_target_weight_loss if plan.participant_id else None,
                 "created_at": plan.created_at,
                 "activated_at": plan.activated_at
             }

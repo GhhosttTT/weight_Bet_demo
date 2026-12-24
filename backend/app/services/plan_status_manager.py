@@ -307,7 +307,7 @@ class PlanStatusManager:
             # 开始事务
             # 解冻创建者赌金
             unfreeze_success = PaymentService.unfreeze_funds(
-                db, user_id, plan.id
+                db, user_id, plan.id, commit=False
             )
             
             if not unfreeze_success:
@@ -317,7 +317,7 @@ class PlanStatusManager:
             # WAITING_DOUBLE_CHECK 时参与者也已冻结资金，需要一并退回。
             if plan.participant_id:
                 participant_unfreeze_success = PaymentService.unfreeze_funds(
-                    db, plan.participant_id, plan.id
+                    db, plan.participant_id, plan.id, commit=False
                 )
                 if not participant_unfreeze_success:
                     logger.error(
@@ -339,7 +339,7 @@ class PlanStatusManager:
                 Invitation.plan_id == plan.id
             ).first()
             
-            if invitation and invitation.invitee_id:
+            if invitation:
                 invitation.status = InvitationStatus.EXPIRED
                 db.add(invitation)
             
@@ -362,7 +362,7 @@ class PlanStatusManager:
             
         except Exception as e:
             db.rollback()
-            logger.error(f"Failed to abandon pending plan: {str(e)}")
+            logger.error("Pre-activation abandonment failed: {}", type(e).__name__)
             raise
     
     @staticmethod

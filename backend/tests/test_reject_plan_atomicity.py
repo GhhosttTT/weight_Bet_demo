@@ -14,6 +14,7 @@ from app.models.transaction import Transaction, TransactionStatus, TransactionTy
 from app.models.user import Gender, User
 from app.services.betting_plan_service import BettingPlanService
 from app.services.payment_service import PaymentService
+from app.services.plan_progress import plan_progress
 
 
 @pytest.fixture
@@ -70,6 +71,38 @@ def _invitation(plan: BettingPlan, creator: User, participant: User) -> Invitati
         invitee_email=participant.email,
         status=InvitationStatus.ACCEPTED,
     )
+
+
+@pytest.mark.parametrize("released, expected", [
+    (None, "verify"), (90, "verify"), (100, "released"),
+])
+def test_cancelled_receipt_requires_matching_own_ledger(db_session, released, expected):
+    creator = _user("owner@example.com")
+    participant = _user("peer@example.com")
+    outsider = _user("other@example.com")
+    plan = _plan(creator, participant)
+    plan.status = PlanStatus.CANCELLED
+    plan.participant_id = None
+    db_session.add_all([creator, participant, outsider, plan])
+
+    def movement(user, kind, amount):
+        db_session.add(Transaction(
+            id=str(uuid.uuid4()), user_id=user.id, related_plan_id=plan.id,
+            type=kind, amount=amount, status=TransactionStatus.COMPLETED,
+        ))
+
+    for actor in (creator, participant):
+        movement(actor, TransactionType.FREEZE, 100)
+    movement(creator, TransactionType.UNFREEZE, 100)
+    if released is not None:
+        movement(participant, TransactionType.UNFREEZE, released)
+    db_session.commit()
+    assert plan_progress(db_session, outsider.id, plan.id, 0)["plans"] == []
+    item, = plan_progress(db_session, participant.id, plan.id, 0)["plans"]
+    assert item["funds"] == expected
+    assert item["actions"] == []
+    assert item["goal_kg"] is None
+    assert plan_progress(db_session, creator.id, plan.id, 0)["plans"][0]["funds"] == "released"
 
 
 def test_participant_rejection_rolls_back_plan_when_refund_is_incomplete(db_session, monkeypatch):

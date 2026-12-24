@@ -6,6 +6,7 @@ from sqlalchemy import and_
 from app.database import get_db
 from app.middleware.auth import get_current_user_id
 from app.models.invitation import Invitation, InvitationStatus
+from app.services.invitation_service import InvitationService
 from app.models.betting_plan import BettingPlan, PlanStatus
 from app.models.settlement import Settlement
 from app.models.settlement_choice import SettlementChoice
@@ -27,7 +28,7 @@ def get_pending_actions(
     now = datetime.utcnow()
 
     # invitations for which current user is the invitee and still pending
-    invitations = db.query(Invitation).filter(
+    invitations = InvitationService.joinable(db).filter(
         Invitation.invitee_id == current_user_id,
         Invitation.status == InvitationStatus.PENDING
     ).order_by(Invitation.sent_at.desc()).all()

@@ -4,6 +4,11 @@ import com.weightloss.betting.data.model.*
 import com.weightloss.betting.data.remote.ApiService
 import com.weightloss.betting.data.remote.NetworkResult
 import com.weightloss.betting.data.remote.TokenManager
+import com.weightloss.betting.data.remote.OnlineSessionSnapshot
+import com.weightloss.betting.data.remote.OnlineSessionIdentity
+import com.weightloss.betting.data.remote.NetworkException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,74 +21,35 @@ class AuthRepository @Inject constructor(
     private val tokenManager: TokenManager
 ) : BaseRepository() {
     
-    /**
-     * 用户注册
-     */
-    suspend fun register(request: RegisterRequest): NetworkResult<AuthResult> {
-        val result = safeApiCall { apiService.register(request) }
-        
-        // 如果注册成功,保存令牌和用户ID
-        if (result is NetworkResult.Success) {
-            tokenManager.saveTokens(
-                result.data.accessToken,
-                result.data.refreshToken,
-                result.data.userId
-            )
+    private val refreshLock = Mutex()
+
+    private fun sessionChanged() = NetworkResult.Error(NetworkException.NetworkError("登录会话已变更，请重试"))
+
+    private suspend fun authenticate(call: suspend () -> NetworkResult<AuthResult>): NetworkResult<AuthResult> {
+        val attempt = tokenManager.beginLogin()
+        val result = call()
+        return when (result) {
+            is NetworkResult.Success -> if (tokenManager.installLogin(attempt, result.data.accessToken,
+                result.data.refreshToken, result.data.userId)) result else sessionChanged()
+            else -> if (tokenManager.isLoginAttemptCurrent(attempt)) result else sessionChanged()
         }
-        
-        return result
-    }
-    
-    /**
-     * 用户登录
-     */
-    suspend fun login(request: LoginRequest): NetworkResult<AuthResult> {
-        val result = safeApiCall { apiService.login(request) }
-                
-        // 如果登录成功，保存令牌和用户 ID
-        if (result is NetworkResult.Success) {
-            tokenManager.saveTokens(
-                result.data.accessToken,
-                result.data.refreshToken,
-                result.data.userId
-            )
-        }
-                
-        return result
     }
 
-    suspend fun redeemHandoff(code: String): NetworkResult<AuthResult> {
-        val result = safeApiCall { apiService.redeemHandoff(HandoffRedeemRequest(code)) }
-        if (result is NetworkResult.Success) {
-            tokenManager.saveTokens(result.data.accessToken, result.data.refreshToken, result.data.userId)
-        }
-        return result
-    }
-        
-    /**
-     * 获取待处理操作（邀请/Double Check）
-     */
-    suspend fun getPendingActions(): NetworkResult<PendingActionsResponse> {
-        return safeApiCall { apiService.getPendingActions() }
-    }
-    
-    /**
-     * Google 登录
-     */
+    suspend fun register(request: RegisterRequest): NetworkResult<AuthResult> =
+        authenticate { safeApiCall { apiService.register(request) } }
+
+    suspend fun login(request: LoginRequest): NetworkResult<AuthResult> =
+        authenticate { safeApiCall { apiService.login(request) } }
+
+    suspend fun redeemHandoff(code: String): NetworkResult<AuthResult> =
+        authenticate { safeApiCall { apiService.redeemHandoff(HandoffRedeemRequest(code)) } }
+
+    suspend fun getPendingActions(): NetworkResult<PendingActionsResponse> =
+        safeApiCall { apiService.getPendingActions() }
+
     suspend fun googleLogin(idToken: String, nonce: String, referralCode: String? = null, growthSource: String? = null, growthCampaign: String? = null): NetworkResult<AuthResult> {
         val request = GoogleLoginRequest(idToken = idToken, nonce = nonce, referralCode = referralCode, growthSource = growthSource, growthCampaign = growthCampaign)
-        val result = safeApiCall { apiService.googleLogin(request) }
-        
-        // 如果登录成功,保存令牌和用户ID
-        if (result is NetworkResult.Success) {
-            tokenManager.saveTokens(
-                result.data.accessToken,
-                result.data.refreshToken,
-                result.data.userId
-            )
-        }
-        
-        return result
+        return authenticate { safeApiCall { apiService.googleLogin(request) } }
     }
 
     suspend fun recordRegisterStarted(referralCode: String, anonymousId: String, growthSource: String = "android_register", growthCampaign: String? = null): NetworkResult<Map<String, String>> {
@@ -100,37 +66,28 @@ class AuthRepository @Inject constructor(
         }
     }
     
-    /**
-     * 刷新令牌
-     */
-    suspend fun refreshToken(): NetworkResult<AuthResult> {
-        val refreshToken = tokenManager.getRefreshToken()
-            ?: return NetworkResult.Error(
-                com.weightloss.betting.data.remote.NetworkException.UnauthorizedError("刷新令牌不存在")
-            )
-        
-        val request = RefreshTokenRequest(refreshToken)
-        val result = safeApiCall { apiService.refreshToken(request) }
-        
-        // 如果刷新成功,保存新令牌和用户ID
-        if (result is NetworkResult.Success) {
-            tokenManager.saveTokens(
-                result.data.accessToken,
-                result.data.refreshToken,
-                result.data.userId
-            )
+    suspend fun onlineSession() = tokenManager.onlineSession()
+    suspend fun isCurrent(identity: OnlineSessionIdentity) = tokenManager.isCurrent(identity)
+
+    suspend fun refreshFor(started: OnlineSessionSnapshot): Boolean = refreshLock.withLock {
+        val current = tokenManager.onlineSession() ?: return@withLock false
+        if (current.identity != started.identity) return@withLock false
+        // Another request rotated this same login while we waited.
+        if (!started.matchesRefresh(current)) return@withLock true
+        when (val result = safeApiCall { apiService.refreshToken(RefreshTokenRequest(started.refreshToken)) }) {
+            is NetworkResult.Success -> tokenManager.storeRefresh(started,
+                result.data.accessToken, result.data.refreshToken, result.data.userId)
+            is NetworkResult.Error -> {
+                tokenManager.clearIfCurrent(started)
+                false
+            }
+            NetworkResult.Loading -> false
         }
-        
-        return result
     }
-    
-    /**
-     * 登出
-     */
-    suspend fun logout() {
-        tokenManager.getRefreshToken()?.let { refreshToken ->
-            safeApiCall { apiService.logout(RefreshTokenRequest(refreshToken)) }
-        }
-        tokenManager.clearTokens()
+
+    suspend fun logout(expected: OnlineSessionIdentity? = null): Boolean {
+        val ended = tokenManager.endSessionForLogout(expected) ?: return false
+        ended.refreshToken?.let { safeApiCall { apiService.logout(RefreshTokenRequest(it)) } }
+        return tokenManager.logoutStillCurrent(ended)
     }
 }

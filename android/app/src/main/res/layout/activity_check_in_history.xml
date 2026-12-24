@@ -16,6 +16,20 @@
         app:navigationIcon="@drawable/ic_arrow_back"
         app:navigationIconTint="@android:color/white" />
 
+    <LinearLayout
+        android:id="@+id/serverNotice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="8dp"
+        android:visibility="gone">
+        <TextView android:id="@+id/tvServerNotice" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="wrap_content" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnServerRetry"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="重新加载" />
+    </LinearLayout>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

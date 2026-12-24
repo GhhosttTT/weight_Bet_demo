@@ -14,8 +14,10 @@ class SettlementViewController: UIViewController {
     private let opponentName: String
     private let planTitle: String
 
-    private var myAchievement: Bool?
-    private var opponentAchievement: Bool?
+    private var draft = SettlementRoundDraft()
+    private var isSubmittingChoice = false
+    private var loadingStatus = false
+    private var statusGeneration = 0
     private var latestStatus: SettlementSelectionStatus?
     private var hasAppeared = false
 
@@ -161,16 +163,31 @@ class SettlementViewController: UIViewController {
     }
 
     private func loadSettlementStatus() {
+        guard !isSubmittingChoice else { return }
+        statusGeneration += 1
+        let generation = statusGeneration
+        loadingStatus = true
         submitButton.isEnabled = false
         setChoiceEnabled(false)
         SettlementService.shared.getSettlementSelectionStatus(planId: planId) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.statusGeneration == generation else { return }
+                self.loadingStatus = false
                 switch result {
                 case .success(let status):
+                    guard status.planId == self.planId, (1...3).contains(status.currentRound) else {
+                        self.latestStatus = nil
+                        self.resetChoiceControls()
+                        self.subtitleLabel.text = "当前状态未确认，请返回后重新打开"
+                        return
+                    }
+                    if self.draft.show(status.currentRound) {
+                        self.resetChoiceControls(resetDraft: false)
+                    }
                     self.latestStatus = status
                     self.updateDisputeUI(status)
                     self.shareAchievementButton.isHidden = !(status.settlementCompleted && status.currentUserAchieved == true)
+                    if !self.mayChoose(status) { self.resetChoiceControls() }
                     if status.settlementCompleted {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 结算已完成"
                     } else if status.inArbitration {
@@ -182,9 +199,11 @@ class SettlementViewController: UIViewController {
                     } else {
                         self.subtitleLabel.text = "第 \(status.currentRound) 轮 · 请确认双方成果"
                         self.setChoiceEnabled(true)
-                        self.submitButton.isEnabled = true
+                        self.submitButton.isEnabled = self.draft.choice(for: status.currentRound) != nil
                     }
                 case .failure(let error):
+                    self.latestStatus = nil
+                    self.resetChoiceControls()
                     self.subtitleLabel.text = error.localizedDescription
                 }
             }
@@ -377,11 +396,23 @@ class SettlementViewController: UIViewController {
     }
 
     // MARK: - Actions
-    @objc private func segmentChanged() {
-        myAchievement = myAchievementSegment.selectedSegmentIndex == 1
-        opponentAchievement = opponentAchievementSegment.selectedSegmentIndex == 1
+    private func resetChoiceControls(resetDraft: Bool = true) {
+        if resetDraft { draft.show(nil, reset: true) }
+        myAchievementSegment.selectedSegmentIndex = UISegmentedControl.noSegment
+        opponentAchievementSegment.selectedSegmentIndex = UISegmentedControl.noSegment
+        submitButton.isEnabled = false
+    }
 
-        submitButton.isEnabled = myAchievement != nil && opponentAchievement != nil
+    private func mayChoose(_ status: SettlementSelectionStatus) -> Bool {
+        return status.planId == planId && (1...3).contains(status.currentRound) && !status.settlementCompleted &&
+            !status.inArbitration && !status.matched && !status.currentUserSubmitted && !loadingStatus && !isSubmittingChoice
+    }
+
+    @objc private func segmentChanged() {
+        guard let status = latestStatus, mayChoose(status) else { return }
+        draft.select(myAchievementSegment.selectedSegmentIndex, opponentAchievementSegment.selectedSegmentIndex,
+                     shownRound: status.currentRound)
+        submitButton.isEnabled = draft.choice(for: status.currentRound) != nil
     }
 
     @objc private func shareAchievementTapped() {
@@ -390,19 +421,25 @@ class SettlementViewController: UIViewController {
     }
 
     @objc private func submitSettlement() {
-        guard let myAchievement = myAchievement,
-              let opponentAchievement = opponentAchievement else { return }
+        guard submitButton.isEnabled, let status = latestStatus, mayChoose(status),
+              let choice = draft.choice(for: status.currentRound) else { return }
 
+        isSubmittingChoice = true
         submitButton.isEnabled = false
+        setChoiceEnabled(false)
         submitButton.setTitle("提交中...", for: .disabled)
 
         SettlementService.shared.submitSettlementClaim(
             planId: planId,
-            myAchievement: myAchievement,
-            opponentAchievement: opponentAchievement
+            myAchievement: choice.me,
+            opponentAchievement: choice.opponent,
+            expectedRound: choice.round
         ) { [weak self] result in
             DispatchQueue.main.async {
-                self?.submitButton.isEnabled = true
+                self?.isSubmittingChoice = false
+                self?.submitButton.isEnabled = false
+                self?.resetChoiceControls()
+                self?.latestStatus = nil
                 self?.submitButton.setTitle("提交结算", for: .normal)
 
                 switch result {
@@ -420,12 +457,18 @@ class SettlementViewController: UIViewController {
                     self?.present(alert, animated: true)
 
                 case .failure(let error):
+                    if let network = error as? NetworkError, case .serverError(409, _) = network {
+                        self?.subtitleLabel.text = "轮次已更新，正在重新读取结算状态"
+                        self?.loadSettlementStatus()
+                        return
+                    }
+                    self?.subtitleLabel.text = "当前状态未确认，请返回后重新打开"
                     let alert = UIAlertController(
-                        title: "提交失败",
+                        title: "未能确认提交结果",
                         message: error.localizedDescription,
                         preferredStyle: .alert
                     )
-                    alert.addAction(UIAlertAction(title: "重试", style: .default))
+                    alert.addAction(UIAlertAction(title: "确定", style: .default))
                     self?.present(alert, animated: true)
                 }
             }

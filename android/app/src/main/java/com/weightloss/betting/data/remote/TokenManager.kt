@@ -10,10 +10,13 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +29,15 @@ class TokenManager @Inject constructor(
 ) {
     private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "auth_prefs")
     private val migrationMutex = Mutex()
+    private val sessionLock = Any()
+    private val sessionMutation = Mutex()
+    private var generation = UUID.randomUUID()
+    private val identityState = MutableStateFlow<OnlineSessionIdentity?>(null)
+    suspend fun observeSessionIdentity(): StateFlow<OnlineSessionIdentity?> {
+        migrateLegacyStorageIfNeeded()
+        return identityState
+    }
+    private var loginAttempt = UUID.randomUUID()
     private var migrationChecked = false
     private val encryptedPreferences: SharedPreferences by lazy {
         val masterKey = MasterKey.Builder(context)
@@ -48,49 +60,129 @@ class TokenManager @Inject constructor(
         private val PENDING_CHARGE_KEY = stringPreferencesKey("pending_charge_transaction_id")
     }
     
-    suspend fun saveTokens(accessToken: String, refreshToken: String, userId: String? = null) {
+    suspend fun beginLogin(): UUID {
         migrateLegacyStorageIfNeeded()
-        Log.d(TAG, "Saving authentication tokens (userId present: ${!userId.isNullOrBlank()})")
+        return synchronized(sessionLock) { UUID.randomUUID().also { loginAttempt = it } }
+    }
+
+    suspend fun isLoginAttemptCurrent(attempt: UUID): Boolean =
+        synchronized(sessionLock) { loginAttempt == attempt }
+
+    suspend fun installLogin(attempt: UUID, accessToken: String, refreshToken: String, userId: String): Boolean {
+        migrateLegacyStorageIfNeeded()
+        return sessionMutation.withLock { synchronized(sessionLock) {
+            if (loginAttempt != attempt || userId.isBlank() || accessToken.isBlank() || refreshToken.isBlank())
+                return@synchronized false
+            generation = UUID.randomUUID()
+            writeTokensLocked(accessToken, refreshToken, userId)
+            identityState.value = snapshotLocked()?.identity
+            true
+        } }
+    }
+
+    private fun writeTokensLocked(access: String, refresh: String, owner: String) {
         encryptedPreferences.edit().apply {
-            putString(ACCESS_TOKEN_KEY.name, accessToken)
-            putString(REFRESH_TOKEN_KEY.name, refreshToken)
-            if (userId != null) putString(USER_ID_KEY.name, userId)
+            putString(ACCESS_TOKEN_KEY.name, access)
+            putString(REFRESH_TOKEN_KEY.name, refresh)
+            putString(USER_ID_KEY.name, owner)
             apply()
         }
-        Log.d(TAG, "Tokens saved successfully")
     }
-    
+
+    private fun snapshotLocked(): OnlineSessionSnapshot? {
+        val values = encryptedPreferences.all
+        val owner = (values[USER_ID_KEY.name] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        val access = (values[ACCESS_TOKEN_KEY.name] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        val refresh = (values[REFRESH_TOKEN_KEY.name] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        return OnlineSessionSnapshot(OnlineSessionIdentity(owner, generation), access, refresh)
+    }
+
+    suspend fun onlineSession(): OnlineSessionSnapshot? {
+        migrateLegacyStorageIfNeeded()
+        return synchronized(sessionLock) { snapshotLocked() }
+    }
+
+    suspend fun isCurrent(identity: OnlineSessionIdentity): Boolean =
+        onlineSession()?.identity == identity
+
+    suspend fun withCurrentSession(identity: OnlineSessionIdentity, action: suspend () -> Unit): Boolean {
+        migrateLegacyStorageIfNeeded()
+        return sessionMutation.withLock {
+            if (!isCurrent(identity)) return@withLock false
+            action()
+            true
+        }
+    }
+
+    suspend fun storeRefresh(started: OnlineSessionSnapshot, access: String, refresh: String, owner: String): Boolean {
+        migrateLegacyStorageIfNeeded()
+        return sessionMutation.withLock { synchronized(sessionLock) {
+            val current = snapshotLocked() ?: return@synchronized false
+            if (!started.matchesRefresh(current) || owner != started.identity.owner || access.isBlank() || refresh.isBlank())
+                return@synchronized false
+            writeTokensLocked(access, refresh, owner)
+            true
+        } }
+    }
+
+    suspend fun clearIfCurrent(started: OnlineSessionSnapshot): Boolean {
+        migrateLegacyStorageIfNeeded()
+        return sessionMutation.withLock { synchronized(sessionLock) {
+            if (snapshotLocked()?.let(started::matchesRefresh) != true) return@synchronized false
+            clearTokensLocked(invalidateAttempt = false)
+            true
+        } }
+    }
+
+    suspend fun endSessionForLogout(expected: OnlineSessionIdentity? = null): EndedSession? {
+        migrateLegacyStorageIfNeeded()
+        return sessionMutation.withLock { synchronized(sessionLock) {
+            if (expected != null && snapshotLocked()?.identity != expected) return@synchronized null
+            val refresh = encryptedPreferences.getString(REFRESH_TOKEN_KEY.name, null)
+            clearTokensLocked()
+            EndedSession(refresh, generation)
+        } }
+    }
+
+    fun logoutStillCurrent(ended: EndedSession): Boolean =
+        synchronized(sessionLock) { generation == ended.generation }
+
     suspend fun getAccessToken(): String? {
         migrateLegacyStorageIfNeeded()
-        val token = encryptedPreferences.getString(ACCESS_TOKEN_KEY.name, null)
+        val token = synchronized(sessionLock) { encryptedPreferences.getString(ACCESS_TOKEN_KEY.name, null) }
         Log.d(TAG, "Retrieved access token: ${if (token.isNullOrEmpty()) "EMPTY" else "EXISTS"}")
         return token
     }
     
     suspend fun getRefreshToken(): String? {
         migrateLegacyStorageIfNeeded()
-        val token = encryptedPreferences.getString(REFRESH_TOKEN_KEY.name, null)
+        val token = synchronized(sessionLock) { encryptedPreferences.getString(REFRESH_TOKEN_KEY.name, null) }
         Log.d(TAG, "Retrieved refresh token: ${if (token.isNullOrEmpty()) "EMPTY" else "EXISTS"}")
         return token
     }
     
     suspend fun getUserId(): String? {
         migrateLegacyStorageIfNeeded()
-        val userId = encryptedPreferences.getString(USER_ID_KEY.name, null)
+        val userId = synchronized(sessionLock) { encryptedPreferences.getString(USER_ID_KEY.name, null) }
         Log.d(TAG, "Retrieved user ID: ${if (userId.isNullOrEmpty()) "EMPTY" else "EXISTS"}")
         return userId
     }
     
     suspend fun clearTokens() {
         migrateLegacyStorageIfNeeded()
-        Log.d(TAG, "Clearing tokens")
+        sessionMutation.withLock { synchronized(sessionLock) { clearTokensLocked() } }
+    }
+
+    private fun clearTokensLocked(invalidateAttempt: Boolean = true) {
+        generation = UUID.randomUUID()
+        if (invalidateAttempt) loginAttempt = UUID.randomUUID()
         encryptedPreferences.edit().apply {
             remove(ACCESS_TOKEN_KEY.name)
             remove(REFRESH_TOKEN_KEY.name)
             remove(USER_ID_KEY.name)
             apply()
         }
-        Log.d(TAG, "Tokens cleared")
+        identityState.value = null
     }
 
     suspend fun savePendingCharge(transactionId: String) {
@@ -130,7 +222,21 @@ class TokenManager @Inject constructor(
             // Complete the encrypted write before deleting the legacy file.
             encryptedEditor.commit()
             if (legacy.asMap().isNotEmpty()) context.dataStore.edit { it.clear() }
+            synchronized(sessionLock) { identityState.value = snapshotLocked()?.identity }
             migrationChecked = true
         }
     }
 }
+
+
+// Generation is process-local; existing encrypted keys and persisted values stay unchanged.
+data class OnlineSessionIdentity(val owner: String, val generation: UUID)
+class OnlineSessionSnapshot(val identity: OnlineSessionIdentity, val accessToken: String, val refreshToken: String) {
+    fun matchesRefresh(current: OnlineSessionSnapshot): Boolean =
+        identity == current.identity && refreshToken == current.refreshToken
+}
+class EndedSession(val refreshToken: String?, val generation: UUID)
+class OnlineRequestBinding(val identity: OnlineSessionIdentity?)
+fun isPublicAuthPath(path: String): Boolean =
+    path in setOf("/api/auth/login", "/api/auth/register", "/api/auth/google",
+        "/api/auth/refresh", "/api/auth/logout", "/api/auth/handoff/redeem")

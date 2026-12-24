@@ -5,8 +5,9 @@ class CheckInHistoryViewController: UIViewController {
     // MARK: - Properties
     
     private let viewModel = CheckInHistoryViewModel()
-    private var planId: String
+    private var planId: String?
     private var userId: String?
+    private var localOnly = false
     
     // MARK: - UI Components
     
@@ -47,6 +48,12 @@ class CheckInHistoryViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
     
+    init(localOnly: Bool) {
+        self.localOnly = localOnly
+        self.planId = nil
+        super.init(nibName: nil, bundle: nil)
+    }
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
@@ -55,13 +62,24 @@ class CheckInHistoryViewController: UIViewController {
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "打卡历史"
+        title = localOnly ? "本机记录" : "打卡历史"
         view.backgroundColor = AppTheme.Colors.background
         
         setupUI()
         setupBindings()
-        loadCheckIns()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLocalHistory),
+            name: OfflineSyncManager.historyChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLocalHistory),
+            name: AuthRepository.identityChanged, object: nil)
+        viewModel.open(planId: planId, userId: userId, localOnly: localOnly)
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        viewModel.refreshLocal()
+    }
+
+    @objc private func refreshLocalHistory() { viewModel.refreshLocal() }
     
     // MARK: - Setup
     
@@ -96,60 +114,74 @@ class CheckInHistoryViewController: UIViewController {
     }
     
     private func setupBindings() {
-        viewModel.onCheckInsUpdated = { [weak self] in
-            self?.tableView.reloadData()
-            self?.updateEmptyState()
-        }
-        
-        viewModel.onLoadingChanged = { [weak self] isLoading in
-            if isLoading {
-                self?.loadingIndicator.startAnimating()
-            } else {
-                self?.loadingIndicator.stopAnimating()
-                self?.refreshControl.endRefreshing()
-            }
-        }
-        
-        viewModel.onError = { [weak self] message in
-            self?.showAlert(title: "错误", message: message)
-        }
+        viewModel.onChanged = { [weak self] in self?.render() }
     }
-    
-    // MARK: - Data Loading
-    
-    private func loadCheckIns() {
-        viewModel.loadCheckIns(planId: planId, userId: userId)
-    }
-    
+
     @objc private func refreshData() {
-        viewModel.loadCheckIns(planId: planId, userId: userId, forceRefresh: true)
+        if localOnly { viewModel.refreshLocal(); refreshControl.endRefreshing() }
+        else { viewModel.reload() }
     }
-    
-    private func updateEmptyState() {
-        emptyStateLabel.isHidden = !viewModel.checkIns.isEmpty
-        tableView.isHidden = viewModel.checkIns.isEmpty
+
+    private var shownIdentity: Bool {
+        return viewModel.identity.map { AuthRepository.shared.isCurrent($0) } == true
     }
-    
-    // MARK: - Helper Methods
-    
-    private func showAlert(title: String, message: String) {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "确定", style: .default))
-        present(alert, animated: true)
+
+    private func render() {
+        tableView.reloadData()
+        let valid = shownIdentity
+        let hasRows = valid && (!viewModel.localRows.isEmpty || !viewModel.checkIns.isEmpty)
+        let loading = valid && viewModel.loading
+        if loading && !hasRows { loadingIndicator.startAnimating() } else { loadingIndicator.stopAnimating() }
+        if !loading { refreshControl.endRefreshing() }
+        tableView.isHidden = !hasRows && !loading && viewModel.error == nil
+        emptyStateLabel.isHidden = hasRows || loading
+        if !valid { emptyStateLabel.text = "请先登录" }
+        else if let error = viewModel.error, !hasRows { emptyStateLabel.text = "服务器历史暂不可用\n" + error }
+        else { emptyStateLabel.text = localOnly ? "暂无本机记录" : "还没有打卡记录" }
+        // Local records remain visible independently of a failed server GET.
+        if valid, let error = viewModel.error, hasRows {
+            let label = UILabel(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 56))
+            label.numberOfLines = 0; label.textAlignment = .center
+            label.font = AppTheme.Fonts.callout(); label.textColor = AppTheme.Colors.secondaryLabel
+            label.text = "服务器历史暂不可用 · 下拉重新加载\n" + error
+            tableView.tableFooterView = label
+        } else { tableView.tableFooterView = nil }
     }
 }
 
-// MARK: - UITableViewDataSource
-
 extension CheckInHistoryViewController: UITableViewDataSource {
+    func numberOfSections(in tableView: UITableView) -> Int { 2 }
+
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return viewModel.checkIns.count
+        guard shownIdentity else { return 0 }
+        return section == 0 ? viewModel.localRows.count : viewModel.checkIns.count
     }
-    
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard shownIdentity else { return nil }
+        if section == 0 { return viewModel.localRows.isEmpty ? nil : "本机记录（不计入服务器打卡历史）" }
+        return viewModel.checkIns.isEmpty ? nil : "服务器打卡历史"
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        guard shownIdentity else { return UITableViewCell() }
+        if indexPath.section == 0 {
+            guard viewModel.localRows.indices.contains(indexPath.row) else { return UITableViewCell() }
+            let row = viewModel.localRows[indexPath.row]
+            let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+            let formatter = DateFormatter()
+            formatter.dateFormat = "yyyy-MM-dd HH:mm ZZZZZ"
+            let day = row.day.map { "打卡日 \($0)\n" } ?? ""
+            cell.textLabel?.text = row.status
+            cell.textLabel?.numberOfLines = 0
+            cell.detailTextLabel?.numberOfLines = 0
+            cell.detailTextLabel?.text = "\(day)记录时刻 \(formatter.string(from: row.recordedAt))（非归属日）\n计划 \(row.planId) · \(String(format: "%.1f kg", row.weight))"
+            cell.selectionStyle = .none
+            return cell
+        }
+        guard viewModel.checkIns.indices.contains(indexPath.row) else { return UITableViewCell() }
         let cell = tableView.dequeueReusableCell(withIdentifier: "CheckInHistoryCell", for: indexPath) as! CheckInHistoryCell
-        let checkIn = viewModel.checkIns[indexPath.row]
-        cell.configure(with: checkIn)
+        cell.configure(with: viewModel.checkIns[indexPath.row])
         return cell
     }
 }

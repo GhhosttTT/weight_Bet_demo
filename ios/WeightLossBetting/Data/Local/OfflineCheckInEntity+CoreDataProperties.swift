@@ -7,6 +7,8 @@ extension OfflineCheckInEntity {
         return NSFetchRequest<OfflineCheckInEntity>(entityName: "OfflineCheckInEntity")
     }
 
+    @NSManaged public var checkInDay: String?
+    @NSManaged public var syncState: String?
     @NSManaged public var createdAt: Date
     @NSManaged public var id: String
     @NSManaged public var note: String?

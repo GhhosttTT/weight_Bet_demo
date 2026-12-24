@@ -4,7 +4,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 from google.oauth2 import id_token
@@ -87,7 +87,7 @@ class AuthService:
             id=token_id,
             user_id=user.id,
             token_hash=hashlib.sha256(refresh_token.encode("utf-8")).hexdigest(),
-            expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         )
         db.add(record)
         access_token = create_access_token({"sub": user.id, "jti": token_id})
@@ -100,7 +100,7 @@ class AuthService:
             id=str(uuid.uuid4()),
             user_id=user.id,
             code_hash=hashlib.sha256(code.encode("utf-8")).hexdigest(),
-            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         ))
         db.commit()
         return code
@@ -111,7 +111,7 @@ class AuthService:
         handoff = db.query(AuthHandoff).filter(
             AuthHandoff.code_hash == code_hash,
             AuthHandoff.consumed_at.is_(None),
-            AuthHandoff.expires_at > datetime.utcnow(),
+            AuthHandoff.expires_at > datetime.now(timezone.utc),
         ).with_for_update().first()
         if not handoff:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="登录交接链接已失效，请重新注册")
@@ -512,7 +512,7 @@ class AuthService:
             active_sessions = db.query(RefreshToken).filter(
                 RefreshToken.user_id == user_id,
                 RefreshToken.revoked_at.is_(None),
-                RefreshToken.expires_at > datetime.utcnow(),
+                RefreshToken.expires_at > datetime.now(timezone.utc),
             ).count()
             if active_sessions == 0:
                 db.query(DeviceToken).filter(DeviceToken.user_id == user_id).delete(

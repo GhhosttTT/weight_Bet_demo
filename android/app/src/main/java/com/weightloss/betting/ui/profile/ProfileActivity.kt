@@ -70,7 +70,7 @@ class ProfileActivity : BaseActivity() {
                 is AccountDeletionState.Loading -> binding.btnDeleteAccount.isEnabled = false
                 is AccountDeletionState.Success -> {
                     lifecycleScope.launch {
-                        viewModel.logout()
+                        if (!viewModel.logout(state.identity)) return@launch
                         Toast.makeText(this@ProfileActivity, "账户已删除", Toast.LENGTH_SHORT).show()
                         goToLogin()
                     }
@@ -94,7 +94,7 @@ class ProfileActivity : BaseActivity() {
         // 退出登录功能
         binding.btnLogout.setOnClickListener {
             lifecycleScope.launch {
-                viewModel.logout()
+                if (!viewModel.logout()) return@launch
                 Toast.makeText(this@ProfileActivity, "已退出登录", Toast.LENGTH_SHORT).show()
                 goToLogin()
             }

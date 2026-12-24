@@ -86,7 +86,7 @@ class APIService {
         session = Session(
             configuration: configuration,
             interceptor: compositeInterceptor,
-            eventMonitors: [errorMonitor]
+            eventMonitors: [errorMonitor, authInterceptor]
         )
         
         // Print base URL for debugging
@@ -497,6 +497,44 @@ class APIService {
     
     // MARK: - Check-In Endpoints
     
+    // Offline-only route: capture the original identity, never use shared retry/adapters.
+    func uploadOfflineCheckIn(_ event: OfflineCheckInEvent, identity: OnlineAuthIdentity,
+        completion: @escaping (OfflineCheckInReceipt?) -> Void) {
+        guard let current = AuthRepository.shared.onlineSession(), current.identity == identity,
+              event.owner == identity.ownerId, let day = event.day,
+              let url = URL(string: "\(baseURL)/check-ins") else { completion(nil); return }
+        var payload: [String: Any] = ["plan_id": event.plan, "weight": event.weight, "check_in_date": day]
+        if let note = event.note { payload["note"] = note }
+        if let photo = event.photo { payload["photo_url"] = photo }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { completion(nil); return }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 120
+        config.waitsForConnectivity = false
+        config.httpAdditionalHeaders = ["Accept-Language": AppLanguage.current]
+        // Default platform TLS verification, no credentials/cookies/cache from another session.
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        let delegate = OfflineSingleAttemptDelegate()
+        let client = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + current.accessToken, forHTTPHeaderField: "Authorization")
+        request.setValue(String(data.count), forHTTPHeaderField: "Content-Length")
+        // Body stream cannot be recreated; the delegate denies any request for a replacement body.
+        request.httpBodyStream = InputStream(data: data)
+        guard AuthRepository.shared.isCurrent(identity) else { client.invalidateAndCancel(); completion(nil); return }
+        client.dataTask(with: request) { body, response, error in
+            defer { client.finishTasksAndInvalidate() }
+            guard error == nil, (response as? HTTPURLResponse)?.statusCode == 201,
+                  let body = body, let receipt = try? JSONDecoder().decode(OfflineCheckInReceipt.self, from: body),
+                  receipt.matches(event), AuthRepository.shared.isCurrent(identity) else { completion(nil); return }
+            completion(receipt)
+        }.resume()
+    }
+
     func createCheckIn(parameters: [String: Any], completion: @escaping (Result<CheckIn, Error>) -> Void) {
         session.request("\(baseURL)/check-ins",
                        method: .post,
@@ -504,7 +542,20 @@ class APIService {
                        encoding: JSONEncoding.default)
             .validate()
             .responseDecodable(of: CheckIn.self, decoder: decoder) { response in
-                self.handleDirectResponse(response, completion: completion)
+                let code = response.response?.statusCode
+                if let owner = parameters["user_id"] as? String,
+                   let plan = parameters["plan_id"] as? String,
+                   let day = parameters["check_in_date"] as? String,
+                   case .success(let decoded) = response.result,
+                   let record = confirmedOnlineCheckIn(status: code, raw: response.data, record: decoded,
+                       owner: owner, plan: plan, day: day) {
+                    completion(.success(record)); return
+                }
+                if let code = code, (400..<500).contains(code) {
+                    self.handleDirectResponse(response, completion: completion)
+                } else {
+                    completion(.failure(CheckInResultUnconfirmed()))
+                }
             }
     }
     
@@ -809,11 +860,13 @@ class APIService {
         planId: String,
         selfAchieved: Bool,
         opponentAchieved: Bool,
+        expectedRound: Int,
         completion: @escaping (Result<SettlementChoiceResponse, Error>) -> Void
     ) {
         let parameters: [String: Any] = [
             "self_achieved": selfAchieved,
-            "opponent_achieved": opponentAchieved
+            "opponent_achieved": opponentAchieved,
+            "expected_round": expectedRound
         ]
         session.request("\(baseURL)/settlement-choices/\(planId)",
                        method: .post,
@@ -821,6 +874,10 @@ class APIService {
                        encoding: JSONEncoding.default)
             .validate()
             .responseDecodable(of: SettlementChoiceResponse.self, decoder: decoder) { response in
+                if response.response?.statusCode == 409 {
+                    completion(.failure(NetworkError.serverError(409, "结算轮次已更新，请重新选择")))
+                    return
+                }
                 self.handleDirectResponse(response, completion: completion)
             }
     }
@@ -1035,3 +1092,22 @@ class APIService {
     }
 }
 
+
+
+// Never follow a redirect or supply credentials/body for a transport follow-up.
+private final class OfflineSingleAttemptDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+        needNewBodyStream completionHandler: @escaping (InputStream?) -> Void) {
+        completionHandler(nil)
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            completionHandler(.performDefaultHandling, nil)
+        } else { completionHandler(.cancelAuthenticationChallenge, nil) }
+    }
+}

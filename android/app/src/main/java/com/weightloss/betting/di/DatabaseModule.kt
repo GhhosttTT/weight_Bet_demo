@@ -2,6 +2,8 @@ package com.weightloss.betting.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.weightloss.betting.data.local.AppDatabase
 import com.weightloss.betting.data.local.dao.BettingPlanDao
 import com.weightloss.betting.data.local.dao.CheckInDao
@@ -20,6 +22,12 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
+    private val preserveOfflineDays = object : Migration(2, 3) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL("ALTER TABLE offline_check_ins ADD COLUMN checkInDay TEXT")
+        }
+    }
+
     
     @Provides
     @Singleton
@@ -29,7 +37,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .fallbackToDestructiveMigration()
+            .addMigrations(preserveOfflineDays)
             .build()
     }
     

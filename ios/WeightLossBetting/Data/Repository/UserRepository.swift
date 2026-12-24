@@ -11,20 +11,20 @@ class UserRepository {
     // MARK: - User Profile
     
     func getUserProfile(userId: String, forceRefresh: Bool = false, completion: @escaping (Result<User, Error>) -> Void) {
-        // Fetch from API only (skip cache to avoid CoreData issues)
-        apiService.getUserProfile(userId: userId) { [weak self] result in
-            switch result {
-            case .success(let user):
-                // Cache the result (skip CoreData caching)
-                print("   - User profile loaded and cached locally")
-                completion(.success(user))
-                
-            case .failure(let error):
-                completion(.failure(error))
+        guard let started = AuthRepository.shared.onlineSession(), started.identity.ownerId == userId else {
+            completion(.failure(OnlineAuthSessionChanged())); return
+        }
+        apiService.getUserProfile(userId: userId) { result in
+            guard AuthRepository.shared.isCurrent(started.identity) else {
+                completion(.failure(OnlineAuthSessionChanged())); return
             }
+            if case .success(let user) = result, user.id != userId {
+                completion(.failure(OnlineAuthSessionChanged())); return
+            }
+            completion(result)
         }
     }
-    
+
     func updateUserProfile(userId: String, parameters: [String: Any], completion: @escaping (Result<User, Error>) -> Void) {
         apiService.updateUserProfile(userId: userId, parameters: parameters) { [weak self] result in
             switch result {

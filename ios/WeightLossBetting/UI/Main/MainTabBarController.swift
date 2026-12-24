@@ -8,6 +8,9 @@ class MainTabBarController: UITabBarController {
         super.viewDidLoad()
         setupTabBar()
         setupViewControllers()
+        // Only the authenticated main screen starts the lazy observer/monitor.
+        // The initial path callback or a verified new login drives synchronization.
+        if AuthRepository.shared.onlineSession() != nil { _ = OfflineSyncManager.shared }
         
         // 全局监听导航通知，避免弹窗通知丢失
         NotificationCenter.default.addObserver(

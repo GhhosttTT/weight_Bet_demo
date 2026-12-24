@@ -19,8 +19,14 @@ class RefreshToken(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     def is_active(self, now: datetime = None) -> bool:
-        now = now or datetime.utcnow()
+        now = now or datetime.now(timezone.utc)
         expires_at = self.expires_at
-        if expires_at is not None and expires_at.tzinfo is not None and now.tzinfo is None:
+        if self.revoked_at is not None or expires_at is None:
+            return False
+        # SQLite retains the existing naive UTC representation; PostgreSQL
+        # supplies an offset and its already-stored instant must not change.
+        if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)
-        return self.revoked_at is None and expires_at is not None and expires_at > now
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return expires_at > now

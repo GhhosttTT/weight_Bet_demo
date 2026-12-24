@@ -58,7 +58,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // Listen for session expiration
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(handleSessionExpired),
+            selector: #selector(handleSessionExpired(_:)),
             name: NSNotification.Name("UserSessionExpired"),
             object: nil
         )
@@ -76,8 +76,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         print("✅ Scene setup completed")
     }
     
-    @objc private func handleSessionExpired() {
+    @objc private func handleSessionExpired(_ notification: Notification) {
+        guard let generation = notification.userInfo?["generation"] as? UUID else { return }
         DispatchQueue.main.async { [weak self] in
+            guard AuthRepository.shared.isLoggedOutGeneration(generation) else { return }
             let loginVC = LoginViewController()
             let navController = UINavigationController(rootViewController: loginVC)
             self?.window?.rootViewController = navController

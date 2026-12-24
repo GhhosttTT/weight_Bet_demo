@@ -77,18 +77,26 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        dialect_is_postgres = connection.dialect.name == "postgresql"
+        scripts = ScriptDirectory.from_config(config)
+        needed_width = max(len(rev.revision) for rev in scripts.walk_revisions())
+        postgres_version_width = max(128, needed_width)
+        inspector = inspect(connection)
+        tables = inspector.get_table_names()
+
         # 历史链从 001 开始时默认业务表已经存在，空库直接升级会在
         # invitations 外键和 betting_plans 字段处失败。空库使用当前完整
         # metadata 建立初始结构，再记录当前 head；已有库仍按历史迁移顺序升级。
-        if not inspect(connection).get_table_names():
+        if not tables:
             Base.metadata.create_all(bind=connection)
             # create_all bootstraps the current schema, so record the current
             # Alembic head explicitly. Calling MigrationContext.stamp alone
             # here can be rolled back when the outer connection closes.
-            heads = ScriptDirectory.from_config(config).get_heads()
+            heads = scripts.get_heads()
+            version_width = postgres_version_width if dialect_is_postgres else 32
             connection.execute(text(
                 "CREATE TABLE alembic_version ("
-                "version_num VARCHAR(32) NOT NULL, "
+                f"version_num VARCHAR({version_width}) NOT NULL, "
                 "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num))"
             ))
             for head in heads:
@@ -98,6 +106,18 @@ def run_migrations_online() -> None:
                 )
             connection.commit()
             return
+        if dialect_is_postgres and "alembic_version" in tables:
+            version_column = next(col for col in inspector.get_columns("alembic_version")
+                                  if col["name"] == "version_num")
+            current_width = getattr(version_column["type"], "length", None)
+            if current_width is not None and current_width < needed_width:
+                # Same PostgreSQL transaction as the migration: a failure rolls
+                # back both the version-table widening and the migration DDL.
+                connection.execute(text(
+                    "ALTER TABLE alembic_version ALTER COLUMN version_num "
+                    f"TYPE VARCHAR({postgres_version_width})"
+                ))
+
         context.configure(
             connection=connection, target_metadata=target_metadata
         )

@@ -16,7 +16,7 @@ def upgrade():
         sa.Column("plan_id", sa.String(36), nullable=False),
         sa.Column("user_id", sa.String(36), nullable=False),
         sa.Column("share_token", sa.String(64), nullable=False),
-        sa.Column("enabled", sa.Boolean(), server_default=sa.text("1"), nullable=False),
+        sa.Column("enabled", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["plan_id"], ["betting_plans.id"]),
@@ -31,4 +31,4 @@ def upgrade():
 
 def downgrade():
     op.drop_table("achievement_shares")
-    op.add_column("betting_plans", sa.Column("share_enabled", sa.Boolean(), server_default=sa.text("0"), nullable=False))
+    op.add_column("betting_plans", sa.Column("share_enabled", sa.Boolean(), server_default=sa.false(), nullable=False))

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.SettlementSelectionStatus
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.NetworkException
+import com.weightloss.betting.data.model.canSubmitChoice
 import com.weightloss.betting.data.repository.SettlementRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
@@ -13,7 +15,7 @@ import javax.inject.Inject
 
 sealed class SettlementState {
     object Loading : SettlementState()
-    data class Ready(val status: SettlementSelectionStatus) : SettlementState()
+    data class Ready(val status: SettlementSelectionStatus, val roundChanged: Boolean = false) : SettlementState()
     data class Submitted(val status: SettlementSelectionStatus?, val refreshed: Boolean) : SettlementState()
     data class Error(val message: String) : SettlementState()
 }
@@ -34,34 +36,59 @@ class SettlementViewModel @Inject constructor(
     private val _disputeState = MutableLiveData<DisputeState>(DisputeState.Idle)
     val disputeState: LiveData<DisputeState> = _disputeState
 
+    private var statusGeneration = 0
+    private var submittingChoice = false
+
     fun load(planId: String) {
+        if (submittingChoice) return
+        val generation = ++statusGeneration
+        _state.value = SettlementState.Loading
         viewModelScope.launch {
-            _state.value = SettlementState.Loading
-            when (val result = repository.getStatus(planId)) {
-                is NetworkResult.Success -> _state.value = SettlementState.Ready(result.data)
-                is NetworkResult.Error -> _state.value = SettlementState.Error(
-                    result.exception.message ?: "加载结算状态失败"
-                )
-                is NetworkResult.Loading -> Unit
-            }
+            val result = repository.getStatus(planId)
+            if (generation != statusGeneration) return@launch
+            _state.value = readyStatus(result, planId, false)
         }
     }
 
-    fun submit(planId: String, selfAchieved: Boolean, opponentAchieved: Boolean) {
+    private fun readyStatus(result: NetworkResult<SettlementSelectionStatus>, planId: String, roundChanged: Boolean): SettlementState =
+        when (result) {
+            is NetworkResult.Success -> if (result.data.planId == planId && result.data.currentRound in 1..3) {
+                SettlementState.Ready(result.data, roundChanged)
+            } else SettlementState.Error("无法确认当前结算轮次，请返回重开")
+            is NetworkResult.Error -> SettlementState.Error(result.exception.message ?: "加载结算状态失败")
+            is NetworkResult.Loading -> SettlementState.Error("当前状态未确认，请返回重开")
+        }
+
+    fun submit(planId: String, selfAchieved: Boolean, opponentAchieved: Boolean, expectedRound: Int) {
+        val status = (_state.value as? SettlementState.Ready)?.status ?: return
+        if (submittingChoice || status.planId != planId || !status.canSubmitChoice ||
+            expectedRound != status.currentRound) return
+        submittingChoice = true
+        ++statusGeneration
+        _state.value = SettlementState.Loading
         viewModelScope.launch {
-            _state.value = SettlementState.Loading
-            when (val result = repository.submit(planId, selfAchieved, opponentAchieved)) {
-                is NetworkResult.Success -> {
-                    when (val status = repository.getStatus(planId)) {
-                        is NetworkResult.Success -> _state.value = SettlementState.Submitted(status.data, true)
-                        is NetworkResult.Error -> _state.value = SettlementState.Submitted(null, false)
-                        is NetworkResult.Loading -> Unit
+            try {
+                when (val result = repository.submit(planId, selfAchieved, opponentAchieved, expectedRound)) {
+                    is NetworkResult.Success -> {
+                        if (result.data.planId != planId || result.data.round != expectedRound) {
+                            _state.value = SettlementState.Error("回执轮次未确认，请返回重开")
+                        } else {
+                            val fresh = readyStatus(repository.getStatus(planId), planId, false)
+                            _state.value = if (fresh is SettlementState.Ready) {
+                                SettlementState.Submitted(fresh.status, true)
+                            } else SettlementState.Submitted(null, false)
+                        }
                     }
+                    is NetworkResult.Error -> {
+                        val error = result.exception
+                        _state.value = if (error is NetworkException.ServerError && error.code == 409) {
+                            readyStatus(repository.getStatus(planId), planId, true)
+                        } else SettlementState.Error(error.message ?: "提交结算选择失败，请返回重开确认")
+                    }
+                    is NetworkResult.Loading -> _state.value = SettlementState.Error("提交状态未确认，请返回重开")
                 }
-                is NetworkResult.Error -> _state.value = SettlementState.Error(
-                    result.exception.message ?: "提交结算选择失败"
-                )
-                is NetworkResult.Loading -> Unit
+            } finally {
+                submittingChoice = false
             }
         }
     }

@@ -1,7 +1,7 @@
 """
 结算选择相关的 Pydantic 模式
 """
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 from typing import Optional
 from datetime import datetime
 from enum import Enum
@@ -20,6 +20,14 @@ class SettlementChoiceRequest(BaseModel):
     """提交结算选择请求"""
     self_achieved: bool = Field(..., description="自己是否达成目标")
     opponent_achieved: bool = Field(..., description="对方是否达成目标")
+    expected_round: Optional[StrictInt] = Field(default=None, ge=1, le=3, description="客户端所显示的结算轮次；旧客户端可省略")
+
+    @field_validator('expected_round', mode='before')
+    @classmethod
+    def validate_expected_round(cls, value):
+        if value is None:
+            raise ValueError("expected_round may be omitted, not null")
+        return value
     
     @field_validator('self_achieved')
     @classmethod

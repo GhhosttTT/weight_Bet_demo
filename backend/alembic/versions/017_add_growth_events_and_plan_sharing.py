@@ -9,7 +9,7 @@ depends_on = None
 
 
 def upgrade():
-    op.add_column("betting_plans", sa.Column("share_enabled", sa.Boolean(), server_default=sa.text("0"), nullable=False))
+    op.add_column("betting_plans", sa.Column("share_enabled", sa.Boolean(), server_default=sa.false(), nullable=False))
     op.create_table(
         "growth_events",
         sa.Column("id", sa.String(36), nullable=False),

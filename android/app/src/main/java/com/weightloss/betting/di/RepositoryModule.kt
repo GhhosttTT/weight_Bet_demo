@@ -32,9 +32,10 @@ object RepositoryModule {
     @Singleton
     fun provideUserRepository(
         apiService: ApiService,
-        cacheManager: CacheManager
+        cacheManager: CacheManager,
+        tokenManager: TokenManager
     ): UserRepository {
-        return UserRepository(apiService, cacheManager)
+        return UserRepository(apiService, cacheManager, tokenManager)
     }
     
     @Provides
@@ -51,9 +52,11 @@ object RepositoryModule {
     fun provideCheckInRepository(
         apiService: ApiService,
         cacheManager: CacheManager,
-        offlineSyncService: OfflineSyncService
+        offlineSyncService: OfflineSyncService,
+        tokenManager: com.weightloss.betting.data.remote.TokenManager,
+        gson: com.google.gson.Gson
     ): CheckInRepository {
-        return CheckInRepository(apiService, cacheManager, offlineSyncService)
+        return CheckInRepository(apiService, cacheManager, offlineSyncService, tokenManager, gson)
     }
     
     @Provides

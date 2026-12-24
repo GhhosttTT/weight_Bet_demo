@@ -132,7 +132,7 @@ interface ApiService {
     // ==================== 打卡 API ====================
     
     @POST("api/check-ins")
-    suspend fun createCheckIn(@Body request: CreateCheckInRequest): Response<CheckIn>
+    suspend fun createCheckIn(@Body request: CreateCheckInRequest): Response<com.google.gson.JsonObject>
 
     @Multipart
     @POST("api/check-ins/{checkInId}/photo/upload")

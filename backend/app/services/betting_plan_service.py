@@ -56,110 +56,69 @@ class BettingPlanService:
             created_at=datetime.utcnow(),
         )
 
-        # freeze creator funds
-        freeze_result = PaymentService.freeze_funds(db, creator_id, plan_id, bet_amount)
-        if not freeze_result.success:
-            logger.warning("Failed to freeze funds for user %s: %s", creator_id, freeze_result.error)
-            if "余额不足" in (freeze_result.error or ""):
-                raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=f"余额不足，需要充值 {bet_amount} 元")
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"资金冻结失败: {freeze_result.error}")
-
-        try:
-            db.add(plan)
-            db.commit()
-            db.refresh(plan)
-        except Exception as e:
-            try:
-                PaymentService.unfreeze_funds(db, creator_id, plan_id)
-            except Exception:
-                logger.error("Failed to unfreeze funds after DB error for user %s: %s", creator_id, str(e))
-            logger.error("DB error when saving plan %s: %s", plan_id, str(e))
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="创建计划失败，请稍后重试")
-
         invitee = None
         invitation = None
         invitation_email = str(request.invitee_email) if request.invitee_email else None
-        # 创建计划时统一支持已注册用户 ID 和未注册用户邮箱邀请。
-        if request.invitee_id:
-            try:
+
+        # The plan is the parent of its freeze ledger row. Persist the parent
+        # and the existing balance mutation together, without an early commit.
+        try:
+            db.add(plan)
+            db.flush()
+            freeze_result = PaymentService.freeze_funds(
+                db, creator_id, plan_id, bet_amount, commit=False
+            )
+            if not freeze_result.success:
+                logger.warning("Failed to freeze funds for user %s: %s", creator_id, freeze_result.error)
+                if "余额不足" in (freeze_result.error or ""):
+                    raise HTTPException(status_code=status.HTTP_402_PAYMENT_REQUIRED, detail=f"余额不足，需要充值 {bet_amount} 元")
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"资金冻结失败: {freeze_result.error}")
+
+            # 创建计划时统一支持已注册用户 ID 和未注册用户邮箱邀请。
+            if request.invitee_id:
                 from app.models.user import User
                 invitee = db.query(User).filter(User.id == request.invitee_id).first()
                 if not invitee:
                     logger.warning("Invitee user not found: {}", request.invitee_id)
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="被邀请用户不存在"
-                    )
-                    
-                # 验证不能邀请自己
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="被邀请用户不存在")
                 if invitee.id == creator_id:
                     logger.warning("User {} tried to invite themselves", creator_id)
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="不能邀请自己"
-                    )
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="不能邀请自己")
                 if invitation_email and invitation_email.lower() != invitee.email.lower():
                     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="邀请对象 ID 与邮箱不匹配")
                 invitation_email = invitee.email
-            except Exception as e:
-                try:
-                    db.rollback()
-                    PaymentService.unfreeze_funds(db, creator_id, plan_id)
-                    db.delete(plan)
-                    db.commit()
-                except Exception:
-                    logger.error("Failed to rollback plan creation after invitation validation error: {}", str(e))
-                raise e
 
-        if invitation_email:
-            try:
+            if invitation_email:
                 from app.services.invitation_service import InvitationService
                 invitation = InvitationService.create_invitation(
                     db=db,
                     plan_id=plan_id,
                     inviter_id=creator_id,
                     invitee_email=invitation_email,
+                    defer_delivery=True,
                 )
                 if invitation.invitee_id:
                     invitee = invitation.invitee
-                logger.info(
-                    "Auto-created invitation: id={}, plan_id={}, inviter_id={}, invitee_id={}",
-                    invitation.id, plan_id, creator_id, invitation.invitee_id
-                )
-                # 已注册用户立即发送站内邀请通知；未注册邮箱先保留待投递状态。
-                if invitee:
-                    try:
-                        notification_result = NotificationService.send_plan_invitation_notification(
-                            db=db,
-                            user_id=invitee.id,
-                            plan_id=plan_id,
-                            creator_name=plan.creator.nickname if plan.creator else "用户"
-                        )
-                        if notification_result.success:
-                            logger.info("Invitation notification sent to user {}", invitee.id)
-                        else:
-                            logger.warning(
-                                "Invitation created but notification was not delivered to user {}: {}",
-                                invitee.id,
-                                notification_result.message,
-                            )
-                    except Exception as e:
-                        logger.error("Failed to send invitation notification: {}", str(e))
+
+            db.commit()
+        except HTTPException:
+            db.rollback()
+            raise
+        except Exception as e:
+            db.rollback()
+            logger.error("DB error when creating plan {}: {}", plan_id, type(e).__name__)
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="创建计划失败，请稍后重试")
+
+        db.refresh(plan)
+        if invitation:
+            # Delivery remains best-effort and only starts after the plan,
+            # freeze and invitation have committed. Do not send a second push
+            # or compensate a committed business transaction for a send error.
+            try:
+                InvitationService.deliver_invitation(db, invitation)
             except Exception as e:
-                try:
-                    db.rollback()
-                    PaymentService.unfreeze_funds(db, creator_id, plan_id)
-                    db.delete(plan)
-                    db.commit()
-                except Exception:
-                    logger.error("Failed to rollback plan creation after invitation error: {}", str(e))
-                logger.error("Failed to create invitation for plan {}: {}", plan_id, str(e))
-                if isinstance(e, HTTPException):
-                    raise e
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail="创建邀请失败，请稍后重试"
-                )
+                db.rollback()
+                logger.error("Invitation delivery state not confirmed for plan {}: {}", plan_id, type(e).__name__)
 
         logger.info("Betting plan created: {} by user {}", plan_id, creator_id)
         

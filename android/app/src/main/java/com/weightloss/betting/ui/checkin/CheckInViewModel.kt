@@ -6,7 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.CheckIn
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.NetworkException
 import com.weightloss.betting.data.remote.TokenManager
+import com.weightloss.betting.data.remote.OnlineSessionIdentity
+import com.weightloss.betting.data.repository.CheckInSubmission
 import com.weightloss.betting.data.repository.BettingPlanRepository
 import com.weightloss.betting.data.repository.CheckInData
 import com.weightloss.betting.data.repository.CheckInRepository
@@ -21,7 +24,7 @@ import javax.inject.Inject
 sealed class CheckInState {
     object Idle : CheckInState()
     object Loading : CheckInState()
-    data class Success(val checkIn: CheckIn) : CheckInState()
+    data class Completed(val identity: OnlineSessionIdentity, val summary: CheckInSummary) : CheckInState()
     data class Error(val message: String) : CheckInState()
 }
 
@@ -48,154 +51,88 @@ class CheckInViewModel @Inject constructor(
     private val _photoUploadState = MutableLiveData<PhotoUploadState>(PhotoUploadState.Idle)
     val photoUploadState: LiveData<PhotoUploadState> = _photoUploadState
 
-    fun createCheckIn(
-        planId: String,
-        weight: String,
-        note: String?,
-        photoPath: String? = null
-    ) {
-        val weightDouble = weight.toDoubleOrNull()
-        if (weightDouble == null || !weightDouble.isFinite() || weightDouble < 30 || weightDouble > 300) {
-            _checkInState.value = CheckInState.Error("体重必须在 30-300kg 之间")
-            return
-        }
-    
-        viewModelScope.launch {
-            _checkInState.value = CheckInState.Loading
+    val offlineHistory = checkInRepository.observeMyOfflineHistory()
+    suspend fun isCurrent(identity: OnlineSessionIdentity) = tokenManager.isCurrent(identity)
 
-            val userId = tokenManager.getUserId()
-            if (userId == null) {
-                _checkInState.value = CheckInState.Error("请先登录")
-                return@launch
+    fun createCheckIn(planId: String, weight: String, note: String?, photoPath: String? = null) =
+        submit(listOf(planId), weight, note, photoPath)
+
+    fun createCheckInForAllPlans(weight: String, note: String?, photoPath: String? = null) =
+        submit(null, weight, note, photoPath)
+
+    private fun submit(planIds: List<String>?, weight: String, note: String?, photoPath: String?) {
+        val value = weight.toDoubleOrNull()
+        if (value == null || !value.isFinite() || value < 30 || value > 300) {
+            _checkInState.value = CheckInState.Error("体重必须在 30-300kg 之间"); return
+        }
+        if (_checkInState.value == CheckInState.Loading) return
+        viewModelScope.launch {
+            val identity = tokenManager.onlineSession()?.identity
+            if (identity == null) { _checkInState.value = CheckInState.Error("请先登录"); return@launch }
+            _checkInState.value = CheckInState.Loading
+            val selected = planIds ?: when (val plans = bettingPlanRepository.getUserPlans(identity.owner, "active", forceRefresh = true)) {
+                is NetworkResult.Success -> plans.data.map { it.id }
+                else -> {
+                    if (isCurrent(identity)) _checkInState.value = CheckInState.Error("获取计划列表失败")
+                    return@launch
+                }
             }
-    
-            val checkInData = CheckInData(
-                userId = userId,
-                planId = planId,
-                weight = weightDouble,
-                checkInDate = Date(),
-                note = note
-            )
-    
-            when (val result = checkInRepository.createCheckIn(checkInData)) {
-                is NetworkResult.Success -> {
-                    finishCheckIn(result.data, photoPath)
+            if (!isCurrent(identity)) return@launch
+            if (selected.isEmpty()) { _checkInState.value = CheckInState.Error("没有进行中的计划"); return@launch }
+            val summary = CheckInSummary()
+            var lastError = "打卡结果待确认，请查看历史"
+            for (plan in selected) {
+                if (!isCurrent(identity)) return@launch
+                val result = checkInRepository.createCheckIn(CheckInData(identity.owner, plan, value, Date(), note=note), identity)
+                if (!isCurrent(identity)) return@launch
+                when (result) {
+                    is NetworkResult.Success -> when (val saved = result.data) {
+                        is CheckInSubmission.LocalSaved -> {
+                            summary.local++
+                            if (photoPath != null) summary.localPhoto++
+                        }
+                        is CheckInSubmission.ServerRecorded -> {
+                            summary.server++
+                            if (photoPath != null) {
+                                if (!isCurrent(identity)) return@launch
+                                val uploaded = checkInRepository.uploadPhoto(saved.checkIn.id, photoPath)
+                                if (!isCurrent(identity)) return@launch
+                                if (uploaded !is NetworkResult.Success) summary.photoFailed++
+                            }
+                        }
+                    }
+                    is NetworkResult.Error -> {
+                        if (result.exception is NetworkException.CheckInUnconfirmedError) summary.unconfirmed++ else summary.failed++
+                        lastError = result.exception.message ?: lastError
+                    }
+                    NetworkResult.Loading -> summary.unconfirmed++
                 }
-                is NetworkResult.Error -> {
-                    _checkInState.value = CheckInState.Error(
-                        result.exception.message ?: "打卡失败"
-                    )
-                }
-                is NetworkResult.Loading -> {}
+            }
+            if (!isCurrent(identity)) return@launch
+            if (summary.server + summary.local == 0) {
+                _checkInState.value = CheckInState.Error(if (selected.size == 1) lastError else summary.message())
+            } else {
+                _checkInState.value = CheckInState.Completed(identity, summary)
+                if (summary.server > 0 && isCurrent(identity)) recommendationRepository.refreshAndCacheRecommendationAsync()
             }
         }
     }
+}
 
-    private suspend fun finishCheckIn(checkIn: CheckIn, photoPath: String?) {
-        if (photoPath != null && checkIn.id.startsWith("offline-")) {
-            _photoUploadState.value = PhotoUploadState.Error("当前无网络，照片将在联网后重新选择并上传")
-        } else if (photoPath != null) {
-            _photoUploadState.value = PhotoUploadState.Loading
-            when (val uploadResult = checkInRepository.uploadPhoto(checkIn.id, photoPath)) {
-                is NetworkResult.Success -> {
-                    _photoUploadState.value = PhotoUploadState.Success(
-                        uploadResult.data.photoUrl.orEmpty()
-                    )
-                }
-                is NetworkResult.Error -> {
-                    _photoUploadState.value = PhotoUploadState.Error(
-                        uploadResult.exception.message ?: "照片上传失败"
-                    )
-                }
-                is NetworkResult.Loading -> Unit
-            }
+data class CheckInSummary(var server: Int = 0, var local: Int = 0, var unconfirmed: Int = 0,
+    var photoFailed: Int = 0, var localPhoto: Int = 0, var failed: Int = 0) {
+    fun message(): String {
+        val lines = mutableListOf<String>()
+        if (server > 0) lines += when {
+            server == 1 && photoFailed == 1 -> "打卡已记录，照片未上传"
+            server == 1 -> "打卡已记录"
+            photoFailed > 0 -> "已记录 $server 个计划，$photoFailed 个照片未上传"
+            else -> "已记录 $server 个计划"
         }
-        _checkInState.value = CheckInState.Success(checkIn)
-        recommendationRepository.refreshAndCacheRecommendationAsync()
-    }
-        
-    fun createCheckInForAllPlans(
-        weight: String,
-        note: String?,
-        photoPath: String? = null
-    ) {
-        val weightDouble = weight.toDoubleOrNull()
-        if (weightDouble == null || !weightDouble.isFinite() || weightDouble < 30 || weightDouble > 300) {
-            _checkInState.value = CheckInState.Error("体重必须在 30-300kg 之间")
-            return
-        }
-    
-        viewModelScope.launch {
-            _checkInState.value = CheckInState.Loading
-    
-            val userId = tokenManager.getUserId()
-            if (userId == null) {
-                _checkInState.value = CheckInState.Error("请先登录")
-                return@launch
-            }
-                
-            when (val plansResult = bettingPlanRepository.getUserPlans(userId, "active", forceRefresh = true)) {
-                is NetworkResult.Success -> {
-                    val activePlans = plansResult.data
-                    if (activePlans.isEmpty()) {
-                        _checkInState.value = CheckInState.Error("没有进行中的计划")
-                        return@launch
-                    }
-    
-                    var successCount = 0
-                    var failCount = 0
-                    var photoFailCount = 0
-                    var lastSuccessCheckIn: CheckIn? = null
-    
-                    for (plan in activePlans) {
-                        val checkInData = CheckInData(
-                            userId = userId,
-                            planId = plan.id,
-                            weight = weightDouble,
-                            checkInDate = Date(),
-                            note = note
-                        )
-    
-                        when (val result = checkInRepository.createCheckIn(checkInData)) {
-                            is NetworkResult.Success -> {
-                                successCount++
-                                lastSuccessCheckIn = result.data
-                                if (photoPath != null) {
-                                    when (val uploadResult = checkInRepository.uploadPhoto(result.data.id, photoPath)) {
-                                        is NetworkResult.Success -> Unit
-                                        is NetworkResult.Error -> photoFailCount++
-                                        is NetworkResult.Loading -> Unit
-                                    }
-                                }
-                            }
-                            is NetworkResult.Error -> {
-                                failCount++
-                            }
-                            else -> {}
-                        }
-                    }
-    
-                    if (lastSuccessCheckIn != null) {
-                        if (photoPath != null) {
-                            _photoUploadState.value = if (photoFailCount == 0) {
-                                PhotoUploadState.Success("uploaded")
-                            } else {
-                                PhotoUploadState.Error("有 $photoFailCount 个计划的照片上传失败")
-                            }
-                        }
-                        _checkInState.value = CheckInState.Success(lastSuccessCheckIn)
-                        recommendationRepository.refreshAndCacheRecommendationAsync()
-                    } else {
-                        _checkInState.value = CheckInState.Error("所有计划打卡失败")
-                    }
-                }
-                is NetworkResult.Error -> {
-                    _checkInState.value = CheckInState.Error(
-                        plansResult.exception.message ?: "获取计划列表失败"
-                    )
-                }
-                else -> {}
-            }
-        }
+        if (local > 0) lines += if (local == 1) "体重本机已保存·待同步" else "$local 个计划本机已保存·待同步"
+        if (localPhoto > 0) lines += "本机记录的照片未上传"
+        if (failed > 0) lines += "$failed 个计划未记录"
+        if (unconfirmed > 0) lines += "$unconfirmed 个计划结果待确认，请查看历史"
+        return lines.joinToString("；")
     }
 }

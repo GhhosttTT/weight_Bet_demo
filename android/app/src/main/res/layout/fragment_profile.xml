@@ -251,6 +251,18 @@
             app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLocalHistory"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:text="本机记录"
+            android:visibility="gone"
+            android:textAllCaps="false"
+            android:textColor="@color/brand_primary"
+            android:backgroundTint="@color/brand_surface"
+            app:cornerRadius="12dp" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnLanguage"
             android:layout_width="match_parent"
             android:layout_height="52dp"

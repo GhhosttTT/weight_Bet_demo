@@ -78,6 +78,15 @@ class ProfileViewController: UIViewController {
         return button
     }()
 
+    private let localHistoryButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.setTitle("本机记录", for: .normal)
+        button.isHidden = true
+        return button
+    }()
+    private var localHistoryHeight: NSLayoutConstraint?
+
     private let languageButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle(AppLanguage.current == "en-US" ? "Language" : "语言", for: .normal)
@@ -126,11 +135,17 @@ class ProfileViewController: UIViewController {
         super.viewDidLoad()
         setupUI()
         setupActions()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateLocalHistory),
+            name: OfflineSyncManager.historyChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateLocalHistory),
+            name: AuthRepository.identityChanged, object: nil)
+        updateLocalHistory()
         loadUserProfile()
     }
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        updateLocalHistory()
         loadUserProfile()
     }
     
@@ -149,6 +164,7 @@ class ProfileViewController: UIViewController {
         contentView.addSubview(editButton)
         // contentView.addSubview(paymentButton)  // 隐藏：管理支付方式
         contentView.addSubview(notificationButton)
+        contentView.addSubview(localHistoryButton)
         contentView.addSubview(languageButton)
         contentView.addSubview(deleteAccountButton)
         contentView.addSubview(logoutButton)
@@ -190,7 +206,10 @@ class ProfileViewController: UIViewController {
             notificationButton.trailingAnchor.constraint(equalTo: editButton.trailingAnchor),
             notificationButton.heightAnchor.constraint(equalToConstant: 50),
             
-            languageButton.topAnchor.constraint(equalTo: notificationButton.bottomAnchor, constant: 12),
+            localHistoryButton.topAnchor.constraint(equalTo: notificationButton.bottomAnchor),
+            localHistoryButton.leadingAnchor.constraint(equalTo: editButton.leadingAnchor),
+            localHistoryButton.trailingAnchor.constraint(equalTo: editButton.trailingAnchor),
+            languageButton.topAnchor.constraint(equalTo: localHistoryButton.bottomAnchor, constant: 12),
             languageButton.leadingAnchor.constraint(equalTo: editButton.leadingAnchor),
             languageButton.trailingAnchor.constraint(equalTo: editButton.trailingAnchor),
             languageButton.heightAnchor.constraint(equalToConstant: 50),
@@ -211,11 +230,25 @@ class ProfileViewController: UIViewController {
         editButton.addTarget(self, action: #selector(editButtonTapped), for: .touchUpInside)
         paymentButton.addTarget(self, action: #selector(paymentButtonTapped), for: .touchUpInside)
         notificationButton.addTarget(self, action: #selector(notificationButtonTapped), for: .touchUpInside)
+        localHistoryHeight = localHistoryButton.heightAnchor.constraint(equalToConstant: 0)
+        localHistoryHeight?.isActive = true
+        localHistoryButton.addTarget(self, action: #selector(openLocalHistory), for: .touchUpInside)
         languageButton.addTarget(self, action: #selector(languageButtonTapped), for: .touchUpInside)
         deleteAccountButton.addTarget(self, action: #selector(deleteAccountButtonTapped), for: .touchUpInside)
         logoutButton.addTarget(self, action: #selector(logoutButtonTapped), for: .touchUpInside)
     }
     
+    @objc private func updateLocalHistory() {
+        let snapshot = CheckInRepository.shared.historySnapshot()
+        let shown = snapshot.identity.map { AuthRepository.shared.isCurrent($0) } == true && !snapshot.rows.isEmpty
+        localHistoryButton.isHidden = !shown
+        localHistoryHeight?.constant = shown ? 50 : 0
+    }
+
+    @objc private func openLocalHistory() {
+        navigationController?.pushViewController(CheckInHistoryViewController(localOnly: true), animated: true)
+    }
+
     // MARK: - Data Loading
     
     private func loadUserProfile() {
@@ -435,15 +468,18 @@ class ProfileViewController: UIViewController {
     private func performAccountDeletion() {
         activityIndicator.startAnimating()
         deleteAccountButton.isEnabled = false
+        let started = AuthRepository.shared.onlineSession()?.identity
         viewModel.deleteAccount { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.activityIndicator.stopAnimating()
                 self.deleteAccountButton.isEnabled = true
                 switch result {
-                case .success:
+                case .success(let ticket):
+                    guard AuthRepository.shared.isLoggedOutGeneration(ticket) else { return }
                     self.navigateToLogin()
                 case .failure(let error):
+                    guard let started = started, AuthRepository.shared.isCurrent(started) else { return }
                     self.showAlert(title: "删除失败", message: error.localizedDescription)
                 }
             }

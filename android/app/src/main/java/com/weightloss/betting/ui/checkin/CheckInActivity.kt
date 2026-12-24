@@ -9,6 +9,11 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import com.weightloss.betting.databinding.ActivityCheckInBinding
 import com.weightloss.betting.ui.base.BaseActivity
 import dagger.hilt.android.AndroidEntryPoint
@@ -63,6 +68,18 @@ class CheckInActivity : BaseActivity() {
         setupToolbar()
         setupObservers()
         setupListeners()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.offlineHistory.collect { snapshot ->
+                    val current = snapshot.identity?.let { viewModel.isCurrent(it) } == true
+                    binding.btnLocalHistory.visibility = if (current && snapshot.rows.isNotEmpty()) View.VISIBLE else View.GONE
+                    binding.btnLocalHistory.text = "本机记录 · ${snapshot.rows.count { it.awaiting }} 条未同步"
+                }
+            }
+        }
+        binding.btnLocalHistory.setOnClickListener {
+            startActivity(Intent(this, CheckInHistoryActivity::class.java).putExtra("LOCAL_ONLY", true))
+        }
         if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
             binding.btnSelectPhoto.visibility = android.view.View.GONE
             binding.photoLabel.visibility = android.view.View.GONE
@@ -85,10 +102,13 @@ class CheckInActivity : BaseActivity() {
                     binding.progressBar.visibility = View.VISIBLE
                     binding.btnSubmit.isEnabled = false
                 }
-                is CheckInState.Success -> {
-                    binding.progressBar.visibility = View.GONE
-                    Toast.makeText(this, "打卡成功", Toast.LENGTH_SHORT).show()
-                    finish()
+                is CheckInState.Completed -> {
+                    lifecycleScope.launch {
+                        if (!viewModel.isCurrent(state.identity)) return@launch
+                        binding.progressBar.visibility = View.GONE
+                        Toast.makeText(this@CheckInActivity, state.summary.message(), Toast.LENGTH_LONG).show()
+                        finish()
+                    }
                 }
                 is CheckInState.Error -> {
                     binding.progressBar.visibility = View.GONE

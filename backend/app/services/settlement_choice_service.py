@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 from app.models.settlement_choice import SettlementChoice
 from app.models.betting_plan import BettingPlan, PlanStatus
@@ -22,6 +22,11 @@ from app.services.arbitration_service import ArbitrationService
 from app.logger import get_logger
 
 logger = get_logger()
+
+
+def _as_utc_instant(value: datetime) -> datetime:
+    # PostgreSQL TIMESTAMPTZ returns aware datetimes; legacy naive values represent UTC.
+    return value.astimezone(timezone.utc) if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
 class SettlementChoiceService:
@@ -127,6 +132,12 @@ class SettlementChoiceService:
                 detail="已超过最大选择轮次"
             )
         
+        if request.expected_round is not None and request.expected_round != current_round:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="结算轮次已更新，请重新读取状态并选择",
+            )
+
         # 检查用户是否已在当前轮次提交
         existing_choice = db.query(SettlementChoice).filter(
             SettlementChoice.plan_id == plan_id,
@@ -508,11 +519,8 @@ class SettlementChoiceService:
             return False, "只有进行中的计划可以检查结算超时"
         if not plan.participant_id:
             return False, "计划尚未形成完整参与关系"
-        current_time = (
-            datetime.now(plan.end_date.tzinfo)
-            if plan.end_date.tzinfo else datetime.utcnow()
-        )
-        if current_time < plan.end_date:
+        current_time = datetime.now(timezone.utc)
+        if current_time < _as_utc_instant(plan.end_date):
             return False, "计划尚未到期"
 
         if timeout_hours < 1 or timeout_hours > 168:
@@ -547,7 +555,7 @@ class SettlementChoiceService:
             return False, f"第{current_round}轮尚未开始"
         
         # 检查是否超时
-        time_since_submission = datetime.utcnow() - first_choice.created_at
+        time_since_submission = current_time - _as_utc_instant(first_choice.created_at)
         if time_since_submission < timedelta(hours=timeout_hours):
             remaining_hours = timeout_hours - time_since_submission.total_seconds() / 3600
             return False, f"等待对方提交，剩余{remaining_hours:.1f}小时"

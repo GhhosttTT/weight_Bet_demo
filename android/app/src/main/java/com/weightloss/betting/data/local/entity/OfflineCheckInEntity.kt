@@ -22,5 +22,7 @@ data class OfflineCheckInEntity(
     val syncStatus: String, // pending, syncing, synced, failed
     val syncAttempts: Int = 0,
     val lastSyncAttempt: Date? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    // Old rows have no trustworthy original device calendar day.
+    val checkInDay: String? = null
 )

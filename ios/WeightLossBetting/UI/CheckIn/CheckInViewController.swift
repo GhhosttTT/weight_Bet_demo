@@ -112,6 +112,15 @@ class CheckInViewController: UIViewController {
         return label
     }()
     
+    private let localHistoryButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.isHidden = true
+        button.setTitle("本机记录", for: .normal)
+        return button
+    }()
+    private var localHistoryHeight: NSLayoutConstraint?
+
     private let submitButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle("提交打卡", for: .normal)
@@ -152,6 +161,29 @@ class CheckInViewController: UIViewController {
         setupBindings()
         setupKeyboardHandling()
         loadActivePlan()
+        NotificationCenter.default.addObserver(self, selector: #selector(updateLocalHistory),
+            name: OfflineSyncManager.historyChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateLocalHistory),
+            name: AuthRepository.identityChanged, object: nil)
+        updateLocalHistory()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        updateLocalHistory()
+    }
+
+    @objc private func updateLocalHistory() {
+        let snapshot = CheckInRepository.shared.historySnapshot()
+        let valid = snapshot.identity.map { AuthRepository.shared.isCurrent($0) } == true
+        let shown = valid && !snapshot.rows.isEmpty
+        localHistoryButton.isHidden = !shown
+        localHistoryHeight?.constant = shown ? 44 : 0
+        localHistoryButton.setTitle("本机记录 · \(snapshot.rows.filter { $0.awaiting }.count) 条未同步", for: .normal)
+    }
+
+    @objc private func openLocalHistory() {
+        navigationController?.pushViewController(CheckInHistoryViewController(localOnly: true), animated: true)
     }
     
     private func loadActivePlan() {
@@ -180,6 +212,7 @@ class CheckInViewController: UIViewController {
         contentView.addSubview(photoProgressView)
         contentView.addSubview(noteTextView)
         contentView.addSubview(notePlaceholderLabel)
+        contentView.addSubview(localHistoryButton)
         contentView.addSubview(submitButton)
         contentView.addSubview(loadingIndicator)
         
@@ -228,7 +261,10 @@ class CheckInViewController: UIViewController {
             notePlaceholderLabel.topAnchor.constraint(equalTo: noteTextView.topAnchor, constant: 8),
             notePlaceholderLabel.leadingAnchor.constraint(equalTo: noteTextView.leadingAnchor, constant: 5),
             
-            submitButton.topAnchor.constraint(equalTo: noteTextView.bottomAnchor, constant: 32),
+            localHistoryButton.topAnchor.constraint(equalTo: noteTextView.bottomAnchor, constant: 0),
+            localHistoryButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
+            localHistoryButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
+            submitButton.topAnchor.constraint(equalTo: localHistoryButton.bottomAnchor, constant: 32),
             submitButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             submitButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             submitButton.heightAnchor.constraint(equalToConstant: 60),
@@ -239,6 +275,9 @@ class CheckInViewController: UIViewController {
         ])
         
         selectPhotoButton.addTarget(self, action: #selector(selectPhotoTapped), for: .touchUpInside)
+        localHistoryHeight = localHistoryButton.heightAnchor.constraint(equalToConstant: 0)
+        localHistoryHeight?.isActive = true
+        localHistoryButton.addTarget(self, action: #selector(openLocalHistory), for: .touchUpInside)
         submitButton.addTarget(self, action: #selector(submitTapped), for: .touchUpInside)
         
         noteTextView.delegate = self
@@ -277,10 +316,12 @@ class CheckInViewController: UIViewController {
                 self?.loadingIndicator.startAnimating()
                 self?.submitButton.isEnabled = false
                 
-            case .success:
+            case .completed(let identity, let summary):
+                guard AuthRepository.shared.isCurrent(identity) else { return }
                 self?.loadingIndicator.stopAnimating()
-                self?.submitButton.isEnabled = true
-                self?.showAlert(title: "成功", message: "打卡成功") {
+                self?.submitButton.isEnabled = false
+                self?.showAlert(title: "记录结果", message: summary.message) {
+                    guard AuthRepository.shared.isCurrent(identity) else { return }
                     self?.navigationController?.popViewController(animated: true)
                 }
                 

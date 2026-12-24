@@ -20,36 +20,11 @@ class TokenRefreshManager @Inject constructor(
      * @return true 如果令牌有效或刷新成功, false 如果刷新失败
      */
     suspend fun ensureValidToken(): Boolean {
-        val accessToken = tokenManager.getAccessToken()
-        
-        // 如果没有访问令牌,返回 false
-        if (accessToken == null) {
-            return false
-        }
-        
-        // 如果令牌即将过期,尝试刷新
-        if (isTokenExpiringSoon(accessToken)) {
-            return refreshToken()
-        }
-        
-        return true
+        val started = tokenManager.onlineSession() ?: return false
+        if (isTokenExpiringSoon(started.accessToken)) return authRepository.refreshFor(started)
+        return tokenManager.isCurrent(started.identity)
     }
-    
-    /**
-     * 刷新令牌
-     */
-    private suspend fun refreshToken(): Boolean {
-        return when (val result = authRepository.refreshToken()) {
-            is NetworkResult.Success -> true
-            is NetworkResult.Error -> {
-                // 刷新失败,清除令牌
-                tokenManager.clearTokens()
-                false
-            }
-            is NetworkResult.Loading -> false
-        }
-    }
-    
+
     /**
      * 读取 JWT payload 中的 exp（Unix 秒）。
      * JWT 的签名校验仍由服务端完成；客户端只用 exp 决定是否提前刷新。

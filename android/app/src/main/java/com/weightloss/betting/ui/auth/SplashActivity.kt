@@ -68,7 +68,8 @@ class SplashActivity : BaseActivity() {
             textSize = 17f
             text = "正在连接双人内测服务…\n休眠后首次启动可能需要约一分钟"
         })
-        val signedIn = !tokenManager.getAccessToken().isNullOrBlank()
+        val started = tokenManager.onlineSession()
+        val signedIn = started != null
         val code = try {
             withTimeoutOrNull(125_000L) {
                 if (signedIn) apiService.getPendingActions().code() else apiService.getLocale().code()
@@ -76,11 +77,11 @@ class SplashActivity : BaseActivity() {
         } catch (_: IOException) {
             null
         }
+        if (started?.identity != tokenManager.onlineSession()?.identity) return
         when (code) {
             200 -> if (signedIn) navigateToMain() else navigateToLogin()
             401, 403 -> {
-                tokenManager.clearTokens()
-                navigateToLogin()
+                if (started == null || tokenManager.clearIfCurrent(started)) navigateToLogin()
             }
             else -> AlertDialog.Builder(this)
                 .setMessage("内测服务尚未连接，请稍后重试。")

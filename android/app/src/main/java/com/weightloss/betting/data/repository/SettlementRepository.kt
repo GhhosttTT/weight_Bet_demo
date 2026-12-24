@@ -20,11 +20,12 @@ class SettlementRepository @Inject constructor(
     suspend fun submit(
         planId: String,
         selfAchieved: Boolean,
-        opponentAchieved: Boolean
+        opponentAchieved: Boolean,
+        expectedRound: Int
     ): NetworkResult<SettlementChoiceResponse> = safeApiCall {
         apiService.submitSettlementChoice(
             planId,
-            SettlementChoiceRequest(selfAchieved, opponentAchieved)
+            SettlementChoiceRequest(selfAchieved, opponentAchieved, expectedRound)
         )
     }
 

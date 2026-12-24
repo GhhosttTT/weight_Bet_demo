@@ -11,96 +11,66 @@ class CheckInRepository {
     
     // MARK: - Check-In Operations
     
-    func createCheckIn(planId: String, weight: Double, note: String?, photoUrl: String?, completion: @escaping (Result<CheckIn, Error>) -> Void) {
-        guard let userId = AuthRepository.shared.getCurrentUserId() else {
-            completion(.failure(NSError(domain: "CheckInRepository", code: -1, userInfo: [NSLocalizedDescriptionKey: "User not logged in"])))
-            return
-        }
-        
-        // Format date as yyyy-MM-dd (exact date, no time)
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        dateFormatter.timeZone = TimeZone.current
-        
+    func createCheckIn(planId: String, weight: Double, note: String?, photoUrl: String?,
+        expected: OnlineAuthIdentity, completion: @escaping (Result<CheckInSubmission, Error>) -> Void) {
+        let auth = AuthRepository.shared
+        guard auth.isCurrent(expected) else { completion(.failure(OnlineAuthSessionChanged())); return }
+        let capturedAt = Date()
+        let day = CheckInDay.label(at: capturedAt)
         var parameters: [String: Any] = [
-            "user_id": userId,
-            "plan_id": planId,
-            "weight": weight,
-            "check_in_date": dateFormatter.string(from: Date())
+            "user_id": expected.ownerId, "plan_id": planId, "weight": weight, "check_in_date": day
         ]
-        
-        if let note = note {
-            parameters["note"] = note
-        }
-        
-        if let photoUrl = photoUrl {
-            parameters["photo_url"] = photoUrl
-        }
-        
-        // Check if online
+        if let note = note { parameters["note"] = note }
+        if let photoUrl = photoUrl { parameters["photo_url"] = photoUrl }
         if offlineSyncManager.isNetworkAvailable() {
-            // Create check-in online
             apiService.createCheckIn(parameters: parameters) { [weak self] result in
+                guard auth.isCurrent(expected) else { completion(.failure(OnlineAuthSessionChanged())); return }
                 switch result {
-                case .success(let checkIn):
-                    // Cache the check-in
-                    self?.cacheManager.cacheCheckIn(checkIn)
-                    // Invalidate check-ins cache for this plan
-                    self?.cacheManager.invalidateCache(for: "checkins_\(planId)")
-                    completion(.success(checkIn))
-                    
-                case .failure(let error):
-                    completion(.failure(error))
+                case .success(let record):
+                    guard record.userId == expected.ownerId, record.planId == planId, !record.id.isEmpty,
+                          auth.withCurrent(expected, action: {
+                              self?.cacheManager.cacheCheckIn(record)
+                              self?.cacheManager.invalidateCache(for: "checkins_\(planId)")
+                          }) else { completion(.failure(CheckInResultUnconfirmed())); return }
+                    completion(.success(.serverRecorded(record)))
+                case .failure(let error): completion(.failure(error))
                 }
             }
         } else {
-            // Save to offline queue
-            offlineSyncManager.saveOfflineCheckIn(
-                planId: planId,
-                weight: weight,
-                note: note,
-                photoUrl: photoUrl
-            )
-            
-            // Create a temporary check-in object for UI
-            let tempCheckIn = CheckIn(
-                id: UUID().uuidString,
-                userId: userId,
-                planId: planId,
-                weight: weight,
-                checkInDate: Date(),
-                photoUrl: photoUrl,
-                note: note,
-                reviewStatus: .pending,
-                reviewerId: nil,
-                reviewComment: nil,
-                createdAt: Date()
-            )
-            
-            completion(.success(tempCheckIn))
+            guard let localID = offlineSyncManager.saveOfflineCheckIn(identity: expected, planId: planId,
+                weight: weight, note: note, photoUrl: photoUrl, capturedAt: capturedAt, checkInDay: day),
+                auth.isCurrent(expected) else { completion(.failure(OnlineAuthSessionChanged())); return }
+            completion(.success(.localSaved(id: localID, day: day)))
         }
     }
-    
-    func getCheckInHistory(planId: String, userId: String? = nil, forceRefresh: Bool = false, completion: @escaping (Result<[CheckIn], Error>) -> Void) {
+
+    func historySnapshot() -> OfflineHistorySnapshot { offlineSyncManager.historySnapshot() }
+
+    func getCheckInHistory(planId: String, userId: String? = nil, forceRefresh: Bool = false, requireServerResponse: Bool = false, completion: @escaping (Result<[CheckIn], Error>) -> Void) {
+        guard let identity = AuthRepository.shared.onlineSession()?.identity else { completion(.failure(OnlineAuthSessionChanged())); return }
+        let requestedOwner = userId ?? identity.ownerId
         // Try cache first if not forcing refresh
         if !forceRefresh, let cachedCheckIns = cacheManager.getCachedCheckIns(planId: planId) {
-            let filteredCheckIns = userId != nil ? cachedCheckIns.filter { $0.userId == userId } : cachedCheckIns
+            let filteredCheckIns = cachedCheckIns.filter { $0.userId == requestedOwner && $0.planId == planId }
             completion(.success(filteredCheckIns))
             return
         }
         
         // Fetch from API
-        apiService.getCheckInHistory(planId: planId, userId: userId) { [weak self] result in
+        apiService.getCheckInHistory(planId: planId, userId: requestedOwner) { [weak self] result in
+            guard AuthRepository.shared.isCurrent(identity) else { completion(.failure(OnlineAuthSessionChanged())); return }
             switch result {
             case .success(let checkIns):
-                // Cache the results
-                self?.cacheManager.cacheCheckIns(checkIns, planId: planId)
-                completion(.success(checkIns))
+                let scoped = checkIns.filter { $0.userId == requestedOwner && $0.planId == planId }
+                guard AuthRepository.shared.withCurrent(identity, action: {
+                    self?.cacheManager.cacheCheckIns(scoped, planId: planId)
+                }) else { completion(.failure(OnlineAuthSessionChanged())); return }
+                completion(.success(scoped))
                 
             case .failure(let error):
                 // If API fails, try to return cached data
-                if let cachedCheckIns = self?.cacheManager.getCachedCheckIns(planId: planId) {
-                    let filteredCheckIns = userId != nil ? cachedCheckIns.filter { $0.userId == userId } : cachedCheckIns
+                if !requireServerResponse, let cachedCheckIns = self?.cacheManager.getCachedCheckIns(planId: planId) {
+                    let filteredCheckIns = cachedCheckIns.filter { $0.userId == requestedOwner && $0.planId == planId }
                     completion(.success(filteredCheckIns))
                 } else {
                     completion(.failure(error))
@@ -130,4 +100,25 @@ class CheckInRepository {
     func getPendingSyncCount() -> Int {
         return offlineSyncManager.getPendingSyncCount()
     }
+}
+
+// Device calendar date, captured once for the current action.
+enum CheckInDay {
+    static func label(at date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+}
+
+
+enum CheckInSubmission {
+    case serverRecorded(CheckIn)
+    case localSaved(id: String, day: String)
+}
+struct CheckInResultUnconfirmed: LocalizedError {
+    var errorDescription: String? { "打卡结果待确认，请查看历史" }
 }

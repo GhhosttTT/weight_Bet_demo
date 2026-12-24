@@ -1,5 +1,5 @@
 """平台后台管理 API。所有路由都要求数据库中的 admin 角色。"""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -34,6 +34,7 @@ logger = get_logger()
 @router.get("/dashboard")
 def dashboard(_: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     """返回后台首页需要的关键业务计数。"""
+    now = datetime.now(timezone.utc)
     return {
         "users": db.query(func.count(User.id)).scalar() or 0,
         "active_plans": db.query(func.count(BettingPlan.id)).filter(
@@ -48,7 +49,7 @@ def dashboard(_: User = Depends(get_current_admin), db: Session = Depends(get_db
         "overdue_disputes": db.query(func.count(Dispute.id)).filter(
             Dispute.status.in_([DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW]),
             Dispute.review_due_at.isnot(None),
-            Dispute.review_due_at < datetime.utcnow(),
+            Dispute.review_due_at < now,
         ).scalar() or 0,
         "settlements": db.query(func.count(Settlement.id)).scalar() or 0,
         "pending_payouts": db.query(func.count(Transaction.id)).filter(
@@ -532,6 +533,17 @@ def review_check_in(
     return {"id": record.id, "review_status": record.review_status.value}
 
 
+def _is_dispute_overdue(dispute: Dispute, now: datetime) -> bool:
+    due = dispute.review_due_at
+    if due is None or dispute.status not in (DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW):
+        return False
+    # SQLite strips offsets from DateTime values; the service writes UTC.
+    # PostgreSQL returns a database-provided offset. Keep that instant intact.
+    if due.tzinfo is None:
+        due = due.replace(tzinfo=timezone.utc)
+    return due < now
+
+
 @router.get("/disputes")
 def list_disputes(
     dispute_status: Optional[DisputeStatus] = Query(None, alias="status"),
@@ -544,6 +556,7 @@ def list_disputes(
     if dispute_status:
         query = query.filter(Dispute.status == dispute_status)
     records = query.offset(offset).limit(limit).all()
+    now = datetime.now(timezone.utc)
     return [
         {
             "id": item.id,
@@ -557,11 +570,7 @@ def list_disputes(
             "created_at": item.created_at,
             "resolved_at": item.resolved_at,
             "review_due_at": item.review_due_at,
-            "is_overdue": bool(
-                item.review_due_at
-                and item.review_due_at < datetime.utcnow()
-                and item.status in (DisputeStatus.PENDING, DisputeStatus.UNDER_REVIEW)
-            ),
+            "is_overdue": _is_dispute_overdue(item, now),
             "refund_amount": item.refund_amount,
             "refund_transaction_id": item.refund_transaction_id,
             "refund_method": item.refund_method,
@@ -581,7 +590,9 @@ def update_dispute(
     admin: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    dispute = db.query(Dispute).filter(Dispute.id == dispute_id).first()
+    # Serialize terminal decisions and compensation on the same dispute row
+    # before validating the state transition.
+    dispute = db.query(Dispute).filter(Dispute.id == dispute_id).with_for_update().first()
     if not dispute:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="争议记录不存在")
     allowed_transitions = {

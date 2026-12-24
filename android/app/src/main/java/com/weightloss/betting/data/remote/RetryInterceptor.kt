@@ -6,11 +6,12 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
 
 /**
  * 请求重试拦截器 - 自动重试失败的网络请求
  */
-class RetryInterceptor @Inject constructor() : Interceptor {
+class RetryInterceptor @Inject constructor(private val tokenManager: TokenManager) : Interceptor {
     
     companion object {
         private const val MAX_RETRY_COUNT = 3
@@ -18,7 +19,10 @@ class RetryInterceptor @Inject constructor() : Interceptor {
     }
     
     override fun intercept(chain: Interceptor.Chain): Response {
-        val request = chain.request()
+        val original = chain.request()
+        val request = if (isPublicAuthPath(original.url.encodedPath)) original else
+            original.newBuilder().tag(OnlineRequestBinding::class.java,
+                OnlineRequestBinding(runBlocking { tokenManager.onlineSession()?.identity })).build()
         if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
             // A sleeping Render instance can take longer than a normal read timeout.
             // Never replay a mutation while the preview is waking up.
@@ -27,6 +31,11 @@ class RetryInterceptor @Inject constructor() : Interceptor {
         // Inference can take 90 seconds. Avoid queuing duplicate model requests.
         if (request.url.encodedPath.startsWith("/api/recommendations/")) {
             return chain.withReadTimeout(100, TimeUnit.SECONDS).proceed(request)
+        }
+        // Never replay a settlement choice after an ambiguous failure.
+        if (request.method.equals("POST", ignoreCase = true) &&
+            Regex("^/api/settlement-choices/[^/]+$").matches(request.url.encodedPath)) {
+            return chain.proceed(request)
         }
         var response: Response? = null
         var exception: IOException? = null

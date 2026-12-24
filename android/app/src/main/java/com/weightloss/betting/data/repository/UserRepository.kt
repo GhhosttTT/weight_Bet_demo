@@ -4,6 +4,8 @@ import com.weightloss.betting.data.local.CacheManager
 import com.weightloss.betting.data.model.*
 import com.weightloss.betting.data.remote.ApiService
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.NetworkException
+import com.weightloss.betting.data.remote.TokenManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import javax.inject.Inject
@@ -16,32 +18,36 @@ import javax.inject.Singleton
 @Singleton
 class UserRepository @Inject constructor(
     private val apiService: ApiService,
-    private val cacheManager: CacheManager
+    private val cacheManager: CacheManager,
+    private val tokenManager: TokenManager
 ) : BaseRepository() {
     
     /**
      * 获取用户信息 (优先从缓存读取)
      */
     suspend fun getUserProfile(userId: String, forceRefresh: Boolean = false): NetworkResult<User> {
-        // 如果不强制刷新,先尝试从缓存读取
+        val started = tokenManager.onlineSession()
+        if (started == null || started.identity.owner != userId)
+            return NetworkResult.Error(NetworkException.UnauthorizedError("当前用户身份未确认"))
         if (!forceRefresh) {
-            val cachedUser = cacheManager.getCachedUser(userId).firstOrNull()
-            if (cachedUser != null) {
-                return NetworkResult.Success(cachedUser)
-            }
+            val cached = cacheManager.getCachedUser(userId).firstOrNull()
+            if (!tokenManager.isCurrent(started.identity))
+                return NetworkResult.Error(NetworkException.NetworkError("登录会话已变更"))
+            if (cached != null && cached.id == userId) return NetworkResult.Success(cached)
         }
-        
-        // 从网络获取
-        return when (val result = safeApiCall { apiService.getUserProfile(userId) }) {
-            is NetworkResult.Success -> {
-                // 缓存用户信息
-                cacheManager.cacheUser(result.data)
-                result
-            }
-            else -> result
+        val result = safeApiCall { apiService.getUserProfile(userId) }
+        if (!tokenManager.isCurrent(started.identity))
+            return NetworkResult.Error(NetworkException.NetworkError("登录会话已变更"))
+        if (result is NetworkResult.Success) {
+            if (result.data.id != userId) return NetworkResult.Error(NetworkException.NetworkError("用户回执不匹配"))
+            if (!tokenManager.withCurrentSession(started.identity) { cacheManager.cacheUser(result.data) })
+                return NetworkResult.Error(NetworkException.NetworkError("登录会话已变更"))
+            if (!tokenManager.isCurrent(started.identity))
+                return NetworkResult.Error(NetworkException.NetworkError("登录会话已变更"))
         }
+        return result
     }
-    
+
     /**
      * 观察缓存的用户信息
      */

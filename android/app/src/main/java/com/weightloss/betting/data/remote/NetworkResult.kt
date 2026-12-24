@@ -19,5 +19,6 @@ sealed class NetworkException(message: String) : Exception(message) {
     class ValidationError(message: String = "数据验证失败") : NetworkException(message)
     class TimeoutError(message: String = "请求超时") : NetworkException(message)
     class PaymentRequiredError(val requiredAmount: Double, message: String = "余额不足，需要充值") : NetworkException(message)
+    class CheckInUnconfirmedError(message: String = "打卡结果待确认，请查看历史") : NetworkException(message)
     class UnknownError(message: String = "未知错误") : NetworkException(message)
 }

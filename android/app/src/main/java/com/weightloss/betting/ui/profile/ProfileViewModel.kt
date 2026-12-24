@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weightloss.betting.data.model.User
 import com.weightloss.betting.data.remote.NetworkResult
+import com.weightloss.betting.data.remote.OnlineSessionIdentity
 import com.weightloss.betting.data.repository.UserRepository
 import com.weightloss.betting.data.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,7 +22,7 @@ sealed class ProfileState {
 sealed class AccountDeletionState {
     object Idle : AccountDeletionState()
     object Loading : AccountDeletionState()
-    object Success : AccountDeletionState()
+    data class Success(val identity: OnlineSessionIdentity) : AccountDeletionState()
     data class Error(val message: String) : AccountDeletionState()
 }
 
@@ -38,9 +39,13 @@ class ProfileViewModel @Inject constructor(
     
     fun loadUserProfile(userId: String, forceRefresh: Boolean = false) {
         viewModelScope.launch {
+            val started = authRepository.onlineSession() ?: return@launch
+            if (started.identity.owner != userId) return@launch
             _profileState.value = ProfileState.Loading
             
-            when (val result = userRepository.getUserProfile(userId, forceRefresh)) {
+            val result = userRepository.getUserProfile(userId, forceRefresh)
+            if (!authRepository.isCurrent(started.identity)) return@launch
+            when (result) {
                 is NetworkResult.Success -> {
                     _profileState.value = ProfileState.Success(result.data)
                 }
@@ -58,9 +63,13 @@ class ProfileViewModel @Inject constructor(
 
     fun deleteAccount(userId: String) {
         viewModelScope.launch {
+            val started = authRepository.onlineSession() ?: return@launch
+            if (started.identity.owner != userId) return@launch
             _accountDeletionState.value = AccountDeletionState.Loading
-            when (val result = userRepository.deleteUserAccount(userId)) {
-                is NetworkResult.Success -> _accountDeletionState.value = AccountDeletionState.Success
+            val result = userRepository.deleteUserAccount(userId)
+            if (!authRepository.isCurrent(started.identity)) return@launch
+            when (result) {
+                is NetworkResult.Success -> _accountDeletionState.value = AccountDeletionState.Success(started.identity)
                 is NetworkResult.Error -> _accountDeletionState.value = AccountDeletionState.Error(
                     result.exception.message ?: "账户删除失败"
                 )
@@ -69,7 +78,5 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
-    suspend fun logout() {
-        authRepository.logout()
-    }
+    suspend fun logout(expected: OnlineSessionIdentity? = null): Boolean = authRepository.logout(expected)
 }

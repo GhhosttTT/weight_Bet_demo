@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.activity.viewModels
 import com.weightloss.betting.data.model.SettlementSelectionStatus
+import com.weightloss.betting.data.model.canSubmitChoice
 import com.weightloss.betting.databinding.ActivitySettlementBinding
 import com.weightloss.betting.ui.base.BaseActivity
 import com.weightloss.betting.ui.plan.PlanDetailActivity
@@ -20,6 +21,8 @@ class SettlementActivity : BaseActivity() {
     private val viewModel: SettlementViewModel by viewModels()
     private var planId: String? = null
     private var latestStatus: SettlementSelectionStatus? = null
+    private var draftRound: Int? = null
+    private var clearingDraft = false
     private var hasLeftScreen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +40,11 @@ class SettlementActivity : BaseActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.btnSubmit.setOnClickListener { submit() }
+        // Never restore a previous screen instance's unbound radio draft.
+        binding.rgSelf.isSaveFromParentEnabled = false
+        binding.rgOpponent.isSaveFromParentEnabled = false
+        binding.rgSelf.setOnCheckedChangeListener { _, _ -> recordDraftChoice() }
+        binding.rgOpponent.setOnCheckedChangeListener { _, _ -> recordDraftChoice() }
         binding.btnDispute.setOnClickListener { showDisputeDialog() }
         binding.btnShareAchievement.setOnClickListener {
             planId?.let { id -> startActivity(android.content.Intent(this, PlanDetailActivity::class.java).putExtra("PLAN_ID", id)) }
@@ -59,6 +67,8 @@ class SettlementActivity : BaseActivity() {
     }
 
     private fun submit() {
+        if (!binding.btnSubmit.isEnabled) return
+        val expectedRound = draftRound ?: return
         val selfSelected = when (binding.rgSelf.checkedRadioButtonId) {
             binding.rbSelfAchieved.id -> true
             binding.rbSelfNotAchieved.id -> false
@@ -73,7 +83,31 @@ class SettlementActivity : BaseActivity() {
             Toast.makeText(this, "请先选择双方成果", Toast.LENGTH_SHORT).show()
             return
         }
-        viewModel.submit(planId!!, selfSelected, opponentSelected)
+        viewModel.submit(planId!!, selfSelected, opponentSelected, expectedRound)
+    }
+
+    private fun clearDraft() {
+        clearingDraft = true
+        draftRound = null
+        binding.rgSelf.clearCheck()
+        binding.rgOpponent.clearCheck()
+        binding.btnSubmit.isEnabled = false
+        clearingDraft = false
+    }
+
+    private fun recordDraftChoice() {
+        if (clearingDraft) return
+        val status = (viewModel.state.value as? SettlementState.Ready)?.status ?: return
+        if (status.planId != planId || !status.canSubmitChoice) return
+        if (draftRound == null) draftRound = status.currentRound
+        updateSubmitAvailability(status)
+    }
+
+    private fun updateSubmitAvailability(status: SettlementSelectionStatus) {
+        binding.btnSubmit.isEnabled = status.planId == planId && status.canSubmitChoice &&
+            draftRound == status.currentRound &&
+            binding.rgSelf.checkedRadioButtonId in listOf(binding.rbSelfAchieved.id, binding.rbSelfNotAchieved.id) &&
+            binding.rgOpponent.checkedRadioButtonId in listOf(binding.rbOpponentAchieved.id, binding.rbOpponentNotAchieved.id)
     }
 
     private fun render(state: SettlementState) {
@@ -88,13 +122,17 @@ class SettlementActivity : BaseActivity() {
             }
             is SettlementState.Ready -> {
                 binding.progressBar.visibility = View.GONE
+                if (state.roundChanged || draftRound != null && draftRound != state.status.currentRound ||
+                    !state.status.canSubmitChoice) clearDraft()
+                if (state.roundChanged) Toast.makeText(this, "轮次已更新，请重新选择", Toast.LENGTH_LONG).show()
                 updateStatus(state.status)
                 updateDisputeUI(state.status)
                 updateAchievementShareUI(state.status)
-                binding.btnSubmit.isEnabled = !state.status.settlementCompleted && !state.status.inArbitration
-                setChoiceEnabled(!state.status.currentUserSubmitted && !state.status.settlementCompleted && !state.status.inArbitration)
+                updateSubmitAvailability(state.status)
+                setChoiceEnabled(state.status.planId == planId && state.status.canSubmitChoice)
             }
             is SettlementState.Submitted -> {
+                clearDraft()
                 binding.progressBar.visibility = View.GONE
                 binding.btnSubmit.isEnabled = false
                 setChoiceEnabled(false)
@@ -109,11 +147,13 @@ class SettlementActivity : BaseActivity() {
             }
             is SettlementState.Error -> {
                 binding.progressBar.visibility = View.GONE
-                binding.btnSubmit.isEnabled = true
+                clearDraft()
+                latestStatus = null
+                binding.btnSubmit.isEnabled = false
                 binding.btnDispute.visibility = View.GONE
                 binding.btnShareAchievement.visibility = View.GONE
                 binding.tvDisputeStatus.visibility = View.GONE
-                setChoiceEnabled(true)
+                setChoiceEnabled(false)
                 Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
             }
         }

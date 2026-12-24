@@ -4,7 +4,8 @@ import com.google.gson.annotations.SerializedName
 
 data class SettlementChoiceRequest(
     @SerializedName("self_achieved") val selfAchieved: Boolean,
-    @SerializedName("opponent_achieved") val opponentAchieved: Boolean
+    @SerializedName("opponent_achieved") val opponentAchieved: Boolean,
+    @SerializedName("expected_round") val expectedRound: Int
 )
 
 data class SettlementChoiceResponse(
@@ -37,3 +38,7 @@ data class SettlementSelectionStatus(
     @SerializedName("dispute_refund_status") val disputeRefundStatus: String? = null,
     @SerializedName("dispute_refunded_at") val disputeRefundedAt: String? = null
 )
+
+// Only an open, authoritative selection status may collect choices.
+val SettlementSelectionStatus.canSubmitChoice: Boolean
+    get() = currentRound in 1..3 && !settlementCompleted && !inArbitration && !matched && !currentUserSubmitted

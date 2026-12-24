@@ -28,7 +28,8 @@ class InvitationService:
         db: Session,
         plan_id: str,
         inviter_id: str,
-        invitee_email: str
+        invitee_email: str,
+        *, defer_delivery: bool = False
     ) -> Invitation:
         """
         创建邀请记录
@@ -127,22 +128,38 @@ class InvitationService:
         
         db.add(invitation)
         try:
-            db.commit()
+            if defer_delivery:
+                db.flush()
+            else:
+                db.commit()
         except IntegrityError as exc:
             # 并发请求可能同时通过前置查询，唯一约束仍是最终防线。
-            db.rollback()
+            if not defer_delivery:
+                db.rollback()
             logger.warning("Concurrent duplicate invitation for plan {}: {}", plan_id, str(exc))
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="该计划已有邀请"
             )
-        db.refresh(invitation)
+        if not defer_delivery:
+            db.refresh(invitation)
         
         logger.info(
             "Invitation created: id={}, plan_id={}, inviter_id={}, invitee_id={}",
             invitation.id, plan_id, inviter_id, invitee.id if invitee else None
         )
         
+        if defer_delivery:
+            return invitation
+        return InvitationService.deliver_invitation(db, invitation)
+
+    @staticmethod
+    def deliver_invitation(db: Session, invitation: Invitation) -> Invitation:
+        """Deliver an already committed invitation using the existing delivery contract."""
+        plan = invitation.plan
+        invitee = invitation.invitee
+        plan_id = invitation.plan_id
+
         # 步骤 6: 发送通知或邮件，并持久化真实投递状态。
         try:
             if not invitee:

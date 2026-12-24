@@ -8,6 +8,10 @@ class CoreDataManager {
     
     lazy var persistentContainer: NSPersistentContainer = {
         let container = NSPersistentContainer(name: "WeightLossBetting")
+        for description in container.persistentStoreDescriptions {
+            description.shouldMigrateStoreAutomatically = true
+            description.shouldInferMappingModelAutomatically = true
+        }
         container.loadPersistentStores { description, error in
             if let error = error {
                 fatalError("Unable to load persistent stores: \(error)")
@@ -99,51 +103,73 @@ class CoreDataManager {
 
     // MARK: - Offline Check-In Queue
     
-    func saveOfflineCheckIn(planId: String, weight: Double, note: String?, photoUrl: String?, userId: String) {
-        let entity = OfflineCheckInEntity(context: context)
-        entity.id = UUID().uuidString
-        entity.userId = userId
-        entity.planId = planId
-        entity.weight = weight
-        entity.note = note
-        entity.photoUrl = photoUrl
-        entity.createdAt = Date()
-        entity.synced = false
-        
-        saveContext()
+    // Only immutable values leave the private context. Caller holds the session gate;
+    // this context never calls authentication or waits for a network request.
+    private func withOfflineContext<T>(_ body: (NSManagedObjectContext) throws -> T) -> T? {
+        let worker = persistentContainer.newBackgroundContext()
+        var result: T?
+        worker.performAndWait {
+            do { result = try body(worker) }
+            catch { worker.rollback(); result = nil }
+        }
+        return result
     }
-    
-    func getOfflineCheckIns() -> [OfflineCheckInEntity] {
-        let fetchRequest: NSFetchRequest<OfflineCheckInEntity> = OfflineCheckInEntity.fetchRequest()
-        fetchRequest.predicate = NSPredicate(format: "synced == NO")
-        
-        do {
-            return try context.fetch(fetchRequest)
-        } catch {
-            print("Error fetching offline check-ins: \(error)")
-            return []
+
+    func saveOfflineCheckIn(_ event: OfflineCheckInEvent) -> Bool {
+        return withOfflineContext { worker in
+            let entity = OfflineCheckInEntity(context: worker)
+            entity.id = event.id
+            entity.userId = event.owner
+            entity.planId = event.plan
+            entity.weight = event.weight
+            entity.note = event.note
+            entity.photoUrl = event.photo
+            entity.createdAt = event.capturedAt
+            entity.checkInDay = event.day
+            entity.synced = false
+            entity.syncState = "pending"
+            try worker.save()
+            return true
+        } ?? false
+    }
+
+    func getOfflineCheckIns(owner: String, uploadableOnly: Bool = false) -> [OfflineCheckInEvent]? {
+        guard !owner.isEmpty else { return [] }
+        return withOfflineContext { worker in
+            let request: NSFetchRequest<OfflineCheckInEntity> = OfflineCheckInEntity.fetchRequest()
+            request.predicate = uploadableOnly
+                ? NSPredicate(format: "userId == %@ AND synced == NO AND checkInDay != nil AND syncState == %@", owner, "pending")
+                : NSPredicate(format: "userId == %@ AND (synced == NO OR checkInDay == nil)", owner)
+            request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true), NSSortDescriptor(key: "id", ascending: true)]
+            return try worker.fetch(request).map { self.eventValue($0) }
         }
     }
-    
-    func markCheckInAsSynced(id: String) {
-        let fetchRequest: NSFetchRequest<OfflineCheckInEntity> = OfflineCheckInEntity.fetchRequest()
-        fetchRequest.predicate = NSPredicate(format: "id == %@", id)
-        
-        do {
-            let results = try context.fetch(fetchRequest)
-            if let entity = results.first {
-                entity.synced = true
-                saveContext()
-            }
-        } catch {
-            print("Error marking check-in as synced: \(error)")
-        }
+
+    private func eventValue(_ entity: OfflineCheckInEntity) -> OfflineCheckInEvent {
+        return OfflineCheckInEvent(id: entity.id, owner: entity.userId, plan: entity.planId,
+            day: entity.checkInDay, weight: entity.weight, note: entity.note, photo: entity.photoUrl,
+            capturedAt: entity.createdAt, state: entity.syncState, synced: entity.synced)
     }
-    
+
+    func transitionOfflineCheckIn(_ event: OfflineCheckInEvent, from: String, to: String) -> Bool {
+        guard let day = event.day, !event.owner.isEmpty else { return false }
+        return withOfflineContext { worker in
+            let request: NSFetchRequest<OfflineCheckInEntity> = OfflineCheckInEntity.fetchRequest()
+            request.predicate = NSPredicate(format: "id == %@ AND userId == %@ AND planId == %@ AND checkInDay == %@ AND synced == NO AND syncState == %@", event.id, event.owner, event.plan, day, from)
+            let rows = try worker.fetch(request)
+            guard rows.count == 1, let entity = rows.first,
+                  self.eventValue(entity).samePayload(as: event) else { return false }
+            entity.syncState = to
+            if to == "synced" { entity.synced = true }
+            try worker.save()
+            return true
+        } ?? false
+    }
+
     // MARK: - Clear Cache
     
     func clearAllCache() {
-        let entities = ["UserEntity", "BettingPlanEntity", "CheckInEntity", "OfflineCheckInEntity"]
+        let entities = ["UserEntity", "BettingPlanEntity", "CheckInEntity"]
         
         for entityName in entities {
             let fetchRequest = NSFetchRequest<NSFetchRequestResult>(entityName: entityName)

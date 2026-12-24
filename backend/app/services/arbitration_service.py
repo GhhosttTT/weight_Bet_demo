@@ -10,6 +10,7 @@ from fastapi import HTTPException, status
 from typing import Optional
 from app.models.settlement import Settlement
 from app.models.betting_plan import BettingPlan, PlanStatus
+from app.models.platform_ledger import PlatformLedgerEntry
 from app.schemas.settlement import SettlementResponse
 from app.services.payment_service import PaymentService
 from app.logger import get_logger
@@ -165,6 +166,11 @@ class ArbitrationService:
         )
         
         try:
+            # Transaction rows reference this settlement; write its parent
+            # before touching their foreign keys, without committing early.
+            db.add(settlement)
+            db.flush()
+
             # 在当前事务中释放冻结本金并写入仲裁结算金额。
             if not PaymentService.release_settlement_funds(
                 db, plan.creator_id, plan_id, creator_amount, settlement_id
@@ -178,10 +184,14 @@ class ArbitrationService:
             # 4. 更新计划状态
             plan.status = PlanStatus.COMPLETED
             
-            # 5. 保存结算记录
-            db.add(settlement)
-            
-            # 6. 提交事务
+            # Same fee ledger as ordinary settlement, without recalculating it.
+            if arbitration_fee > 0:
+                db.add(PlatformLedgerEntry(
+                    id=str(uuid.uuid4()),
+                    settlement_id=settlement_id,
+                    amount=arbitration_fee,
+                    entry_type="settlement_fee",
+                ))
             db.commit()
             db.refresh(settlement)
             

@@ -14,6 +14,8 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.weightloss.betting.data.remote.TokenManager
 import com.weightloss.betting.databinding.FragmentProfileBinding
 import com.weightloss.betting.util.GenderMapper
@@ -21,10 +23,12 @@ import com.weightloss.betting.util.NotificationPermissionHelper
 import com.weightloss.betting.util.LanguageManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class ProfileFragment : Fragment() {
+    @Inject lateinit var checkInRepository: com.weightloss.betting.data.repository.CheckInRepository
     
     private var _binding: FragmentProfileBinding? = null
     private val binding get() = _binding!!
@@ -49,6 +53,18 @@ class ProfileFragment : Fragment() {
         
         setupObservers()
         setupListeners()
+        binding.btnLocalHistory.setOnClickListener {
+            startActivity(Intent(requireContext(), com.weightloss.betting.ui.checkin.CheckInHistoryActivity::class.java)
+                .putExtra("LOCAL_ONLY", true))
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                checkInRepository.observeMyOfflineHistory().collect { snapshot ->
+                    val current = snapshot.identity?.let { tokenManager.isCurrent(it) } == true
+                    binding.btnLocalHistory.visibility = if (current && snapshot.rows.isNotEmpty()) View.VISIBLE else View.GONE
+                }
+            }
+        }
         if (com.weightloss.betting.BuildConfig.BUILD_TYPE == "preview") {
             binding.btnEdit.visibility = android.view.View.GONE
             binding.btnDeleteAccount.visibility = android.view.View.GONE
@@ -94,7 +110,7 @@ class ProfileFragment : Fragment() {
                 is AccountDeletionState.Loading -> binding.btnDeleteAccount.isEnabled = false
                 is AccountDeletionState.Success -> {
                     lifecycleScope.launch {
-                        viewModel.logout()
+                        if (!viewModel.logout(state.identity)) return@launch
                         Toast.makeText(requireContext(), "账户已删除", Toast.LENGTH_SHORT).show()
                         goToLogin()
                     }
@@ -122,7 +138,7 @@ class ProfileFragment : Fragment() {
         
         binding.btnLogout.setOnClickListener {
             lifecycleScope.launch {
-                viewModel.logout()
+                if (!viewModel.logout()) return@launch
                 Toast.makeText(requireContext(), "已退出登录", Toast.LENGTH_SHORT).show()
                 val intent = Intent(requireContext(), com.weightloss.betting.ui.auth.LoginActivity::class.java)
                 intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK

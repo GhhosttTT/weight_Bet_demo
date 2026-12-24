@@ -7,217 +7,161 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.weightloss.betting.data.local.dao.OfflineCheckInDao
 import com.weightloss.betting.data.local.entity.OfflineCheckInEntity
-import com.weightloss.betting.data.model.CreateCheckInRequest
-import com.weightloss.betting.data.remote.ApiService
-import com.weightloss.betting.data.remote.NetworkResult
-import com.weightloss.betting.data.repository.BaseRepository
+import com.weightloss.betting.data.remote.*
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Date
-import java.text.SimpleDateFormat
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * 离线同步服务
- * 负责管理离线打卡队列和网络恢复时的自动同步
- */
 @Singleton
 class OfflineSyncService @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val offlineCheckInDao: OfflineCheckInDao,
-    private val apiService: ApiService,
+    private val dao: OfflineCheckInDao,
+    private val transport: OfflineCheckInTransport,
+    private val tokenManager: TokenManager,
     private val cacheManager: CacheManager
-) : BaseRepository() {
-    
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+    private val activeEvent = MutableStateFlow<ActiveOfflineEvent?>(null)
     private val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    
+    // Both identity and network edges feed one bounded automatic worker. The identity
+    // is captured at the edge, never replaced with a later caller's credentials.
+    private val automatic = Channel<OnlineSessionIdentity>(Channel.CONFLATED)
+    private val triggerLock = Any()
+    private var observedIdentity: OnlineSessionIdentity? = null
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            // 网络恢复时自动同步
-            scope.launch {
-                syncPendingCheckIns()
+            synchronized(triggerLock) { observedIdentity?.let { automatic.trySend(it) } }
+        }
+    }
+    init {
+        connectivityManager.registerNetworkCallback(NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkCallback)
+        scope.launch {
+            for (identity in automatic) {
+                // No automatic retry on error. A later genuine edge may select only
+                // untouched pending rows, never a previously claimed attempt.
+                try { syncPendingCheckIns(identity) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { /* retain persisted state; wait for a new edge */ }
+            }
+        }
+        scope.launch {
+            tokenManager.observeSessionIdentity().collect { identity ->
+                synchronized(triggerLock) {
+                    observedIdentity = identity
+                    if (identity != null && isNetworkAvailable()) automatic.trySend(identity)
+                }
             }
         }
     }
-    
-    init {
-        // 注册网络状态监听
-        val networkRequest = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        connectivityManager.registerNetworkCallback(networkRequest, networkCallback)
-    }
-    
-    /**
-     * 检查网络连接状态
-     */
     fun isNetworkAvailable(): Boolean {
         val network = connectivityManager.activeNetwork ?: return false
-        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        return connectivityManager.getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
-    
-    /**
-     * 添加离线打卡到队列
-     */
-    suspend fun addOfflineCheckIn(
-        userId: String,
-        planId: String,
-        weight: Double,
-        checkInDate: Date,
-        photoUrl: String?,
-        note: String?
-    ): Long {
-        val offlineCheckIn = OfflineCheckInEntity(
-            userId = userId,
-            planId = planId,
-            weight = weight,
-            checkInDate = checkInDate,
-            photoUrl = photoUrl,
-            note = note,
-            createdAt = Date(),
-            syncStatus = "pending",
-            syncAttempts = 0
-        )
-        return offlineCheckInDao.insertOfflineCheckIn(offlineCheckIn)
+    suspend fun addOfflineCheckIn(userId: String, planId: String, weight: Double, checkInDate: Date,
+        checkInDay: String, photoUrl: String?, note: String?, expected: OnlineSessionIdentity? = null): Long? {
+        val identity = tokenManager.onlineSession()?.identity?.takeIf { it.owner == userId && (expected == null || it == expected) } ?: return null
+        var id: Long? = null
+        tokenManager.withCurrentSession(identity) {
+            id = dao.insertOfflineCheckIn(OfflineCheckInEntity(userId = identity.owner,
+                planId = planId, weight = weight, checkInDate = checkInDate, photoUrl = photoUrl,
+                note = note, createdAt = Date(), syncStatus = "pending", syncAttempts = 0, checkInDay = checkInDay))
+        }
+        return id
     }
-    
-    /**
-     * 观察待同步的打卡数量
-     */
-    fun observePendingCount(): Flow<Int> {
-        return offlineCheckInDao.observePendingCount()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observePendingCount(): Flow<Int> = flow {
+        emitAll(tokenManager.observeSessionIdentity().flatMapLatest { identity ->
+            if (identity == null) flowOf(0) else dao.observePendingCount(identity.owner)
+                .map { if (tokenManager.isCurrent(identity)) it else 0 }
+        }.buffer(0))
     }
-    
-    /**
-     * 同步所有待同步的打卡记录
-     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun getOfflineCheckIns(): Flow<List<OfflineCheckInEntity>> = flow {
+        emitAll(tokenManager.observeSessionIdentity().flatMapLatest { identity ->
+            if (identity == null) flowOf(emptyList()) else dao.getOfflineCheckInsByUser(identity.owner)
+                .map { if (tokenManager.isCurrent(identity)) it else emptyList() }
+        }.buffer(0))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeHistory(): Flow<OfflineHistorySnapshot> = flow {
+        emitAll(tokenManager.observeSessionIdentity().flatMapLatest { identity ->
+            if (identity == null) flowOf(OfflineHistorySnapshot(null, emptyList()))
+            else combine(dao.getOfflineCheckInsByUser(identity.owner), activeEvent) { rows, active ->
+                if (tokenManager.isCurrent(identity)) OfflineHistorySnapshot(identity, rows.mapNotNull { offlineHistoryRow(it, identity, active) })
+                else OfflineHistorySnapshot(null, emptyList())
+            }
+        }.buffer(0))
+    }
+
+    private suspend fun transition(row: OfflineCheckInEntity, day: String, state: String,
+        attempts: Int, previousAttempt: Date?, next: String, nextAttempts: Int,
+        attempt: Date, error: String?) =
+        dao.transition(row.localId, row.userId, row.planId, day, row.weight, row.checkInDate,
+            row.createdAt, row.note, row.photoUrl, state, attempts, previousAttempt, next, nextAttempts, attempt, error)
+
     suspend fun syncPendingCheckIns(): SyncResult {
-        if (!isNetworkAvailable()) {
-            return SyncResult(
-                success = false,
-                syncedCount = 0,
-                failedCount = 0,
-                message = "网络不可用"
-            )
-        }
-        
-        val pendingCheckIns = offlineCheckInDao.getPendingCheckIns()
-        var syncedCount = 0
-        var failedCount = 0
-        
-        for (offlineCheckIn in pendingCheckIns) {
-            // 更新同步状态为 syncing
-            offlineCheckInDao.updateOfflineCheckIn(
-                offlineCheckIn.copy(
-                    syncStatus = "syncing",
-                    lastSyncAttempt = Date()
-                )
-            )
-            
-            // 尝试同步
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
-            val request = CreateCheckInRequest(
-                planId = offlineCheckIn.planId,
-                weight = offlineCheckIn.weight,
-                checkInDate = dateFormat.format(offlineCheckIn.checkInDate),
-                note = offlineCheckIn.note
-            )
-            
-            when (val result = safeApiCall { apiService.createCheckIn(request) }) {
-                is NetworkResult.Success -> {
-                    // 同步成功
-                    offlineCheckInDao.updateOfflineCheckIn(
-                        offlineCheckIn.copy(
-                            syncStatus = "synced",
-                            lastSyncAttempt = Date()
-                        )
-                    )
-                    
-                    // 缓存同步后的打卡记录
-                    cacheManager.cacheCheckIn(result.data)
-                    
-                    syncedCount++
-                }
-                is NetworkResult.Error -> {
-                    // 同步失败
-                    val newAttempts = offlineCheckIn.syncAttempts + 1
-                    val newStatus = if (newAttempts >= 3) "failed" else "pending"
-                    
-                    offlineCheckInDao.updateOfflineCheckIn(
-                        offlineCheckIn.copy(
-                            syncStatus = newStatus,
-                            syncAttempts = newAttempts,
-                            lastSyncAttempt = Date(),
-                            errorMessage = result.exception.message
-                        )
-                    )
-                    
-                    failedCount++
-                }
-                is NetworkResult.Loading -> {
-                    // 不应该发生
-                }
+        // Capture before waiting on the shared lock: a queued manual trigger cannot become B's trigger.
+        val identity = tokenManager.onlineSession()?.identity ?: return SyncResult(false, 0, 0, "未登录")
+        return syncPendingCheckIns(identity)
+    }
+
+    private suspend fun syncPendingCheckIns(identity: OnlineSessionIdentity): SyncResult {
+        return mutex.withLock {
+            if (!isNetworkAvailable() || !tokenManager.isCurrent(identity))
+                return@withLock SyncResult(false, 0, 0, "同步不可用")
+            var synced = 0
+            var failed = 0
+            for (row in dao.getPendingCheckIns(identity.owner)) {
+                val day = row.checkInDay ?: continue
+                if (row.userId != identity.owner || row.syncStatus != "pending" || row.syncAttempts != 0) continue
+                val attempt = Date()
+                var claimed = false
+                if (!tokenManager.withCurrentSession(identity) {
+                    claimed = transition(row, day, "pending", 0, row.lastSyncAttempt, "syncing", 1, attempt, null) == 1
+                }) break
+                if (!claimed) continue
+                activeEvent.value = ActiveOfflineEvent(identity, row.localId)
+                val receipt = try { transport.upload(identity, row) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    finally { activeEvent.value = null }
+                val confirmed = receipt != null && exactOfflineReceipt(receipt.status, receipt.body, row)
+                if (!tokenManager.withCurrentSession(identity) {
+                    val updated = transition(row, day, "syncing", 1, attempt,
+                        if (confirmed) "synced" else "failed", 1, attempt,
+                        if (confirmed) null else "同步结果待确认")
+                    if (updated == 1 && confirmed) {
+                        // Cache only a real server result, never the temporary offline object.
+                        receipt?.checkIn?.takeIf { it.id.isNotBlank() && it.userId == identity.owner && it.planId == row.planId }
+                            ?.let { cacheManager.cacheCheckIn(it) }
+                        dao.deleteConfirmed(row.localId, row.userId, row.planId, day, row.weight,
+                            row.checkInDate, row.createdAt, row.note, row.photoUrl, attempt)
+                        synced++
+                    } else { failed++ }
+                }) return@withLock SyncResult(false, 0, 0, "登录会话已变更")
             }
+            var remaining = 0
+            if (!tokenManager.withCurrentSession(identity) { remaining = dao.observePendingCount(identity.owner).first() })
+                SyncResult(false, 0, 0, "登录会话已变更")
+            else SyncResult(remaining == 0 && failed == 0, synced, failed,
+                "本轮确认 ${synced} 条，仍有 ${remaining} 条未同步")
         }
-        
-        // 清理已同步的记录
-        offlineCheckInDao.deleteSyncedCheckIns()
-        
-        return SyncResult(
-            success = failedCount == 0,
-            syncedCount = syncedCount,
-            failedCount = failedCount,
-            message = if (failedCount == 0) {
-                "同步成功: $syncedCount 条记录"
-            } else {
-                "同步完成: $syncedCount 条成功, $failedCount 条失败"
-            }
-        )
     }
-    
-    /**
-     * 手动触发同步
-     */
-    suspend fun manualSync(): SyncResult {
-        return syncPendingCheckIns()
-    }
-    
-    /**
-     * 获取用户的离线打卡记录
-     */
-    fun getOfflineCheckIns(userId: String): Flow<List<OfflineCheckInEntity>> {
-        return offlineCheckInDao.getOfflineCheckInsByUser(userId)
-    }
-    
-    /**
-     * 清除所有离线记录
-     */
-    suspend fun clearOfflineQueue() {
-        offlineCheckInDao.deleteAll()
-    }
-    
-    /**
-     * 释放资源
-     */
+    suspend fun manualSync() = syncPendingCheckIns()
     fun release() {
-        connectivityManager.unregisterNetworkCallback(networkCallback)
+        try { connectivityManager.unregisterNetworkCallback(networkCallback) }
+        finally { automatic.close(); scope.cancel() }
     }
 }
 
-/**
- * 同步结果
- */
-data class SyncResult(
-    val success: Boolean,
-    val syncedCount: Int,
-    val failedCount: Int,
-    val message: String
-)
+data class SyncResult(val success: Boolean, val syncedCount: Int, val failedCount: Int, val message: String)

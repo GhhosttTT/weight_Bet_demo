@@ -160,21 +160,93 @@ def before(http, engine, text, origin):
     post(a,BASE+"/"+pid+"/doublecheck",{"action":"cancel"},409)
     print("PASS lost confirmation response recovered active state, stale cancellation blocked",flush=True)
 
+    waiting = "waiting_double_check"
+    active_abandon = {"confirmation": True, "expected_status": "active"}
+    legacy = {"confirmation": True}
+    current = BASE+"/"+pid
+    original = snapshot()
+    for user in (a,b):
+        post(user, current+"/abandon", legacy, 409)
+        post(user, current+"/abandon", dict(legacy, expected_status=waiting), 409)
+    post(c, current+"/abandon", active_abandon, 403)
+    post(a, current+"/cancel?expected_status="+waiting, expected=409)
+    post(b, current+"/reject?expected_status="+waiting, expected=409)
+    post(b, current+"/abandon", dict(active_abandon, confirmation=False), 400)
+    assert snapshot() == original
+    print("PASS active plan rejects missing, stale or unauthorized decisions without money movement",flush=True)
+
+    for verb, actor in (("cancel",a), ("reject",b), ("abandon",a), ("legacy",a)):
+        pid = create()
+        current = BASE+"/"+pid
+        original = snapshot()
+        post(a, current+"/abandon", active_abandon, 409)
+        post(b, current+"/reject?expected_status=pending", expected=409)
+        post(c, current+"/reject?expected_status="+waiting, expected=403)
+        assert snapshot() == original
+        route = current+"/"+verb+"?expected_status="+waiting
+        body = None
+        if verb in ("legacy","abandon"):
+            route = current+"/abandon"
+            body = legacy if verb == "legacy" else dict(legacy, expected_status=waiting)
+        barrier = Barrier(2)
+
+        def race(confirm):
+            barrier.wait(timeout=5)
+            return http.post(current+"/confirm" if confirm else route,
+                             headers=auth(a if confirm else actor),json=None if confirm else body).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = list(pool.map(race,(True,False)))
+        assert codes in ([200,409],[400,200]), (verb,codes)
+        original = snapshot()
+        assert http.post(route,headers=auth(actor),json=body).status_code in (400,403,409)
+        assert original == snapshot()
+        if codes[0] == 200:
+            assert read(http,actor,pid)["funds"] == "frozen"
+            assert sql("SELECT count(*) FROM transactions WHERE related_plan_id=:p",p=pid) == [(2,)]
+        else:
+            released(pid, "rejected" if verb == "reject" else "cancelled")
+    assert sql("SELECT count(*) FROM transactions WHERE type='TRANSFER'") == [(0,)]
+    print("PASS concurrent confirm v cancel/exit/guarded and legacy abandon, delayed repeats never forfeit",flush=True)
+
+    pid = create()
+    current = BASE+"/"+pid
+    post(a,current+"/confirm")
+    original = snapshot()
+    # Force the final state write to fail after both releases and transfer have flushed.
+    sql("ALTER TABLE betting_plans ADD CONSTRAINT fail_final CHECK (status <> 'CANCELLED') NOT VALID")
+    post(a,current+"/abandon",active_abandon,500)
+    assert original == snapshot()
+    sql("ALTER TABLE betting_plans DROP CONSTRAINT fail_final")
+    barrier = Barrier(2)
+
+    def forfeit(_):
+        barrier.wait(timeout=5)
+        return http.post(current+"/abandon",headers=auth(a),json=active_abandon).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(forfeit,range(2))) == [200,409]
+    assert sql("SELECT user_id, amount FROM transactions WHERE related_plan_id=:p AND type='TRANSFER' "
+               "ORDER BY amount",p=pid) == [(a["user_id"],-7.25),(b["user_id"],7.25)]
+    assert read(http,a,pid)["funds"] == "see_settlement"
+    print("PASS explicit active forfeiture rollback and double-submit preserve one transfer pair",flush=True)
+
 
 def after(http, engine, text, origin):
     a,b,c = [http.post("/api/auth/login",json=profile(name)).json() for name in USERS]
     with engine.connect() as db:
-        plans = db.execute(text("SELECT id,status::text FROM betting_plans")).all()
-        active = sum(state == "ACTIVE" for _,state in plans)
-        assert len(plans) == 10 and active >= 1
+        plans = db.execute(text("SELECT id,status::text,activated_at FROM betting_plans")).all()
+        active = sum(state == "ACTIVE" for _,state,_ in plans)
+        assert len(plans) == 15 and active >= 1
         for actor in (a,b,c):
             held = 0 if actor is c else 7.25*active
             assert db.execute(text("SELECT available_balance,frozen_balance FROM balances WHERE user_id=:u"),
-                              {"u":actor["user_id"]}).one() == (100-held,held)
-        for pid,state in plans:
+                              {"u":actor["user_id"]}).one() == (
+                                  (92.75 if actor is a else 107.25 if actor is b else 100)-held,held)
+        for pid,state,activated in plans:
             read(http,c,pid,404)
             owner = read(http,a,pid)
             assert owner["status"] == state.lower()
-            assert owner["funds"] == ("frozen" if state == "ACTIVE" else "released")
+            assert owner["funds"] == ("frozen" if state == "ACTIVE" else "see_settlement" if activated else "released")
         assert http.get(BASE+"/me/progress", headers=auth(c)).json()["plans"] == []
-    print("PASS PostgreSQL + server restart, 3 logins, 10 plan states and wallets reconciled",flush=True)
+    print("PASS PostgreSQL + server restart, 3 logins, 15 plan states and wallets reconciled",flush=True)

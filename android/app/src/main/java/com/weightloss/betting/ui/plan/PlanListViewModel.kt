@@ -24,12 +24,15 @@ class PlanListViewModel @Inject constructor(
     
     private val _planListState = MutableLiveData<PlanListState>()
     val planListState: LiveData<PlanListState> = _planListState
+    private var loadVersion = 0
     
     fun loadPlans(userId: String, status: String? = null, forceRefresh: Boolean = false) {
+        val version = ++loadVersion
         viewModelScope.launch {
             _planListState.value = PlanListState.Loading
-            
-            when (val result = bettingPlanRepository.getUserPlans(userId, status, forceRefresh)) {
+            val result = bettingPlanRepository.getUserPlans(userId, status, forceRefresh)
+            if (version != loadVersion) return@launch
+            when (result) {
                 is NetworkResult.Success -> {
                     _planListState.value = PlanListState.Success(result.data)
                 }

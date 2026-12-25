@@ -126,29 +126,32 @@ class BettingPlanRepository @Inject constructor(
     /**
      * 拒绝对赌计划
      */
-    suspend fun rejectPlan(planId: String): NetworkResult<Unit> {
-        return safeApiCall { apiService.rejectPlan(planId) }
+    suspend fun rejectPlan(planId: String, expected: String, binding: PlanDecisionBinding): NetworkResult<Unit> {
+        return safeApiCall { apiService.rejectPlan(planId, expected, binding) }
     }
     
     /**
      * 取消对赌计划
      */
-    suspend fun cancelPlan(planId: String): NetworkResult<Unit> {
-        return safeApiCall { apiService.cancelPlan(planId) }
+    suspend fun cancelPlan(planId: String, binding: PlanDecisionBinding): NetworkResult<Unit> {
+        return safeApiCall { apiService.cancelPlan(planId, "waiting_double_check", binding) }
     }
+
+    suspend fun planProgress(planId: String, binding: PlanDecisionBinding) =
+        safeApiCall { apiService.planProgress(planId, binding) }
     
     /**
      * 撤销对赌计划
      */
-    suspend fun revokePlan(planId: String): NetworkResult<Unit> {
-        return safeApiCall { apiService.revokePlan(planId) }
+    suspend fun revokePlan(planId: String, binding: PlanDecisionBinding): NetworkResult<Unit> {
+        return safeApiCall { apiService.revokePlan(planId, binding) }
     }
     
     /**
      * 确认对赌计划生效
      */
-    suspend fun confirmPlan(planId: String): NetworkResult<BettingPlan> {
-        return safeApiCall { apiService.confirmPlan(planId) }
+    suspend fun confirmPlan(planId: String, binding: PlanDecisionBinding): NetworkResult<BettingPlan> {
+        return safeApiCall { apiService.confirmPlan(planId, binding) }
     }
 
     suspend fun createResultShare(planId: String, displayMode: String): NetworkResult<ResultShareResponse> {
@@ -202,9 +205,9 @@ class BettingPlanRepository @Inject constructor(
     /**
      * 放弃计划
      */
-    suspend fun abandonPlan(planId: String, confirmation: Boolean = true): NetworkResult<AbandonPlanResult> {
-        val request = AbandonPlanRequest(confirmation)
-        return safeApiCall { apiService.abandonPlan(planId, request) }
+    suspend fun abandonPlan(planId: String, confirmation: Boolean, binding: PlanDecisionBinding): NetworkResult<AbandonPlanResult> {
+        val request = AbandonPlanRequest(confirmation, "active")
+        return safeApiCall { apiService.abandonPlan(planId, request, binding) }
     }
     
     /**

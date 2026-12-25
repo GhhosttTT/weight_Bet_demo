@@ -560,6 +560,25 @@ class TestAbandonPlan:
         db_session.refresh(pending_plan_with_balance)
         assert pending_plan_with_balance.status == PlanStatus.PENDING
     
+    @pytest.mark.parametrize("expected", [None, PlanStatus.WAITING_DOUBLE_CHECK])
+    def test_late_abandon_requires_reviewed_status_under_lock(
+        self, db_session, pending_plan_with_balance, test_user, second_user, expected
+    ):
+        from app.models.transaction import Transaction
+
+        plan = pending_plan_with_balance
+        before = db_session.query(Transaction).count()
+        # Simulate a later activation without updating the earlier ORM snapshot.
+        db_session.query(BettingPlan).filter_by(id=plan.id).update(
+            {"status": PlanStatus.ACTIVE, "participant_id": second_user.id},
+            synchronize_session=False,
+        )
+        assert plan.status == PlanStatus.PENDING
+        with pytest.raises(InvalidStateTransitionError):
+            PlanStatusManager.abandon_plan(db_session, plan.id, test_user.id, expected_status=expected)
+        assert plan.status == PlanStatus.ACTIVE
+        assert db_session.query(Transaction).count() == before
+
     def test_abandon_active_plan_by_creator(
         self,
         db_session: Session,
@@ -585,7 +604,8 @@ class TestAbandonPlan:
         result = PlanStatusManager.abandon_plan(
             db_session,
             active_plan_with_balance.id,
-            test_user.id
+            test_user.id,
+            expected_status=PlanStatus.ACTIVE,
         )
         
         # 验证结果
@@ -639,7 +659,8 @@ class TestAbandonPlan:
         result = PlanStatusManager.abandon_plan(
             db_session,
             active_plan_with_balance.id,
-            second_user.id
+            second_user.id,
+            expected_status=PlanStatus.ACTIVE,
         )
         
         # 验证结果
@@ -1277,7 +1298,7 @@ class TestPermissionValidation:
         db_session.commit()
         
         # 创建者放弃计划 - 应该成功
-        result = PlanStatusManager.abandon_plan(db_session, plan_id, test_user.id)
+        result = PlanStatusManager.abandon_plan(db_session, plan_id, test_user.id, expected_status=PlanStatus.ACTIVE)
         
         assert result.success is True
         assert result.loser_id == test_user.id
@@ -1343,7 +1364,7 @@ class TestPermissionValidation:
         db_session.commit()
         
         # 参与者放弃计划 - 应该成功
-        result = PlanStatusManager.abandon_plan(db_session, plan_id, second_user.id)
+        result = PlanStatusManager.abandon_plan(db_session, plan_id, second_user.id, expected_status=PlanStatus.ACTIVE)
         
         assert result.success is True
         assert result.loser_id == second_user.id

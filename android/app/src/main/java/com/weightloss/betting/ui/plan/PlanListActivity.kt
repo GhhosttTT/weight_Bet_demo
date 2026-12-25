@@ -36,12 +36,18 @@ class PlanListActivity : BaseActivity() {
         setupRecyclerView()
         setupObservers()
         setupListeners()
-        
-        // Load user ID and plans
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The standalone list is also reached from Home. Decisions may have
+        // completed while it was stopped, including after a lost HTTP reply.
+        binding.recyclerViewPlans.visibility = View.GONE
         lifecycleScope.launch {
             userId = tokenManager.getUserId()
-            if (userId != null) {
-                viewModel.loadPlans(userId!!)
+            val owner = userId
+            if (!owner.isNullOrBlank()) {
+                viewModel.loadPlans(owner, currentStatus, forceRefresh = true)
             } else {
                 Toast.makeText(this@PlanListActivity, "用户未登录", Toast.LENGTH_SHORT).show()
                 finish()
@@ -102,7 +108,7 @@ class PlanListActivity : BaseActivity() {
                 else -> null
             }
             userId?.let {
-                viewModel.loadPlans(it, currentStatus)
+                viewModel.loadPlans(it, currentStatus, forceRefresh = true)
             }
         }
         

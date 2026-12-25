@@ -10,6 +10,7 @@ from app.models.betting_plan import PlanStatus
 class AbandonPlanRequest(BaseModel):
     """放弃计划请求"""
     confirmation: bool = Field(..., description="确认放弃标志")
+    expected_status: Optional[PlanStatus] = None
 
 
 class AbandonPlanResponse(BaseModel):

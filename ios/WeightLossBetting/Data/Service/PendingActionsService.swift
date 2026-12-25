@@ -220,42 +220,6 @@ final class PendingActionsService: NSObject, UIAdaptivePresentationControllerDel
         }
     }
 
-    private func postDoubleCheckWithRetry(planId: String, action: String, comment: String?, attempt: Int = 1) async {
-        var parameters: [String: Any] = ["action": action]
-        if let comment = comment { parameters["comment"] = comment }
-
-        let result = await repository.postDoubleCheck(planId: planId, parameters: parameters)
-        switch result {
-        case .success:
-            print("✅ Double-check posted successfully")
-            // trigger background processing
-            Task {
-                await PendingActionsRetryQueue.shared.processQueue()
-            }
-        case .failure(let error):
-            print("❌ Failed double-check (attempt \(attempt)): \(error)")
-            if attempt < maxRetryCount {
-                try? await Task.sleep(nanoseconds: UInt64(1_000_000_000))
-                await postDoubleCheckWithRetry(planId: planId, action: action, comment: comment, attempt: attempt + 1)
-            } else {
-                // final failure - enqueue persistent retry
-                var params: [String: String] = ["action": action]
-                if let c = comment { params["comment"] = c }
-                let netAction = PendingNetworkAction(id: planId,
-                                                     type: .doubleCheck,
-                                                     parameters: params,
-                                                     attempt: attempt,
-                                                     createdAt: Date())
-                await PendingActionsRetryQueue.shared.add(action: netAction)
-                Task {
-                    await PendingActionsRetryQueue.shared.processQueue()
-                }
-            }
-        case .loading:
-            break
-        }
-    }
-
     // MARK: - Local seen tracking (simple)
     private func hasLocallySeen(invitationId: String) async -> Bool {
         return await PendingActionsCoreStore.shared.hasSeenInvitation(id: invitationId)

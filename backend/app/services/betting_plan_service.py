@@ -309,7 +309,7 @@ class BettingPlanService:
         """
         plan = db.query(BettingPlan).filter(
             BettingPlan.id == plan_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         
         if not plan:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
@@ -351,7 +351,7 @@ class BettingPlanService:
         return PlanResponse.model_validate(plan)
 
     @staticmethod
-    def reject_plan(db: Session, plan_id: str, user_id: str) -> dict:
+    def reject_plan(db: Session, plan_id: str, user_id: str, *, expected_status: Optional[PlanStatus] = None) -> dict:
         """
         Participant rejects an invitation OR creator rejects after participant accepted.
         
@@ -365,7 +365,7 @@ class BettingPlanService:
         # Use FOR UPDATE to lock the row
         plan = db.query(BettingPlan).filter(
             BettingPlan.id == plan_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         
         if not plan:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
@@ -377,6 +377,8 @@ class BettingPlanService:
             Invitation.status.in_([InvitationStatus.PENDING, InvitationStatus.VIEWED])
         ).first()
         
+        if (invitation or plan.participant_id == user_id) and expected_status and plan.status != expected_status:
+            raise HTTPException(409, "计划状态已变化，请刷新后重新决定")
         if invitation and plan.participant_id is None and plan.status == PlanStatus.PENDING:
             # 更新邀请状态
             invitation.status = InvitationStatus.REJECTED
@@ -466,7 +468,8 @@ class BettingPlanService:
             invitation.status = InvitationStatus.EXPIRED
 
     @staticmethod
-    def cancel_plan(db: Session, plan_id: str, user_id: str, *, waiting_only: bool = False) -> dict:
+    def cancel_plan(db: Session, plan_id: str, user_id: str, *, waiting_only: bool = False,
+                    expected_status: Optional[PlanStatus] = None) -> dict:
         """
         Only creator can cancel a non-active plan.
         According to design doc: PENDING -> CANCELLED (unfreeze creator funds)
@@ -474,12 +477,14 @@ class BettingPlanService:
         # Use FOR UPDATE to lock the row
         plan = db.query(BettingPlan).filter(
             BettingPlan.id == plan_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         
         if not plan:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")
         if plan.creator_id != user_id:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="只有创建者可以取消计划")
+        if expected_status and plan.status != expected_status:
+            raise HTTPException(409, "计划状态已变化，请刷新后重新决定")
         if waiting_only and plan.status != PlanStatus.WAITING_DOUBLE_CHECK:
             raise HTTPException(409, "计划已不在待确认状态，请刷新进度")
         if plan.status not in (PlanStatus.PENDING, PlanStatus.WAITING_DOUBLE_CHECK):
@@ -521,7 +526,7 @@ class BettingPlanService:
         # Use FOR UPDATE to lock the row
         plan = db.query(BettingPlan).filter(
             BettingPlan.id == plan_id
-        ).with_for_update().first()
+        ).populate_existing().with_for_update().first()
         
         if not plan:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="计划不存在")

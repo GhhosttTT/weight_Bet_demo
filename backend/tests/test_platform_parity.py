@@ -200,7 +200,12 @@ def test_pending_plan_creator_uses_cancel_action_on_ios():
     assert 'cancelButton.setTitle("撤销计划"' in pending_branch
     assert 'giveUpButton.isHidden = true' in pending_branch
     assert pending_branch.count('inviteButton.isHidden') == 1
-    assert 'self?.viewModel.revokePlan()' in ios
+    assert 'plan.status == .pending ? .revoke : .cancel' in ios
+    assert 'self?.viewModel.decide(decision, shown: plan)' in ios
+    assert 'waiting ? .exit : .decline' in ios
+    assert 'let actions = UIStackView(arrangedSubviews:' in ios
+    assert 'max(buttonsHeight, keyboardHeight)' in ios
+    assert 'scrollView.contentInset = .zero' not in ios
 
 
 def test_account_deletion_and_backend_logout_are_exposed_on_both_mobile_platforms():
@@ -210,7 +215,12 @@ def test_account_deletion_and_backend_logout_are_exposed_on_both_mobile_platform
     ios_vm = IOS_PROFILE_VM.read_text(encoding="utf-8")
 
     assert '@DELETE("api/users/{userId}")' in android_api
-    assert 'suspend fun logout()' in android_vm
+    android_auth = (ROOT / "android/app/src/main/java/com/weightloss/betting/data/repository/AuthRepository.kt").read_text(encoding="utf-8")
+    assert 'suspend fun logout(expected: OnlineSessionIdentity?' in android_vm
+    assert 'authRepository.logout(expected)' in android_vm
+    assert 'tokenManager.endSessionForLogout(expected)' in android_auth
+    assert 'apiService.logout(RefreshTokenRequest(it))' in android_auth
+    assert '@POST("api/auth/logout")' in android_api
     assert 'func deleteUserAccount(userId: String' in ios_api
     assert 'func deleteAccount(completion:' in ios_vm
 
@@ -446,7 +456,13 @@ def test_ios_sensitive_offline_identity_and_payment_recovery_use_keychain():
     token_manager = (ROOT / "ios/WeightLossBetting/Data/Network/TokenManager.swift").read_text(encoding="utf-8")
     auth = (ROOT / "ios/WeightLossBetting/Data/Repository/AuthRepository.swift").read_text(encoding="utf-8")
 
-    assert "AuthRepository.shared.getCurrentUserId()" in offline_sync
+    assert "private let auth = AuthRepository.shared" in offline_sync
+    assert "self.auth.onlineSession()?.identity" in offline_sync
+    assert "identity.generation == generation" in offline_sync
+    assert 'event.owner == identity.ownerId, event.day != nil, event.state == "pending"' in offline_sync
+    assert "let owner = getCurrentUserId()" in auth
+    assert "TokenManager.shared.getUserId()" in auth
+    assert "keychainManager.getAccessToken()" in auth
     assert "savePendingCharge" in token_manager
     assert "getPendingCharge" in token_manager
     assert "clearPendingCharge" in token_manager
@@ -540,19 +556,22 @@ def test_numeric_input_validation_rejects_non_finite_values_on_both_platforms():
         assert ".isFinite" in path.read_text(encoding="utf-8"), path
 
 
-def test_check_in_without_plan_id_targets_all_active_plans_on_both_platforms():
+def test_check_in_without_plan_id_uses_ios_active_plans_and_android_plan_selection():
     ios_vm = IOS_CHECK_IN_VM.read_text(encoding="utf-8")
     ios_vc = IOS_CHECK_IN_VC.read_text(encoding="utf-8")
     android_vm = ANDROID_CHECK_IN_VM.read_text(encoding="utf-8")
     android_activity = ANDROID_CHECK_IN_ACTIVITY.read_text(encoding="utf-8")
 
     assert "createCheckInForAllActivePlans" in ios_vm
-    assert 'status: "active"' in ios_vm
-    assert "let activePlans = plans.filter { $0.status == .active }" in ios_vm
+    assert "getUserBettingPlans(userId: identity.ownerId, forceRefresh: true)" in ios_vm
+    assert "submitPlans(records.filter { $0.status == .active }.map { $0.id })" in ios_vm
     assert "if planId.isEmpty" in ios_vc
+    assert "viewModel.createCheckInForAllActivePlans(" in ios_vc
     assert "createCheckInForAllPlans" in android_vm
-    assert 'getUserPlans(userId, "active", forceRefresh = true)' in android_vm
+    assert 'getUserPlans(identity.owner, "active", forceRefresh = true)' in android_vm
     assert "if (planId == null)" in android_activity
+    assert "请先选择要打卡的计划" in android_activity
+    assert "viewModel.createCheckInForAllPlans" not in android_activity
 
 
 def test_home_dashboard_visual_hierarchy_matches_between_mobile_platforms():
@@ -939,7 +958,10 @@ def test_android_accept_plan_retries_after_successful_charge():
     assert "pendingTargetWeight" in activity
     assert "viewModel.acceptPlan(id, initialWeight, targetWeight)" in activity
     assert "setResult(RESULT_OK)" in charge
-    assert activity.count("setupAbandonObservers()") == 2
+    assert activity.count("viewModel.decisionState.observe(this)") == 1
+    assert "if (isCreator) PlanDecision.CANCEL else PlanDecision.EXIT" in activity
+    assert "askDecision(PlanDecision.ABANDON)" in activity
+    assert "viewModel.decide(id, action)" in activity
 
 
 def test_android_home_checkin_filters_date_and_duplicate_plans_before_opening_form():

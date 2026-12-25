@@ -11,8 +11,11 @@ class PlanDetailViewController: UIViewController {
     // Public property to set plan ID from notification navigation
     var planId: String? {
         didSet {
-            if let planId = planId, isViewLoaded {
+            if let planId = planId {
+                pendingDecisionMessage = nil
                 viewModel.setPlanId(planId)
+                guard isViewLoaded else { return }
+                hideAllButtons()
                 viewModel.loadPlanDetail()
             }
         }
@@ -41,7 +44,6 @@ class PlanDetailViewController: UIViewController {
     private var shareBarButtonItem: UIBarButtonItem!
     private var revokeShareBarButtonItem: UIBarButtonItem!
     private var giveUpButton: UIButton!      // 放弃计划（进行中阶段）
-    private var usesRevokeAction = false
     
     // Accept plan form (for pending plans)
     private var acceptPlanFormView: UIView!
@@ -52,6 +54,7 @@ class PlanDetailViewController: UIViewController {
     private var preFillParticipant: (nickname: String, email: String)? // 创建计划时预填充的参与者信息
     
     private var loadingIndicator: UIActivityIndicatorView!
+    private var pendingDecisionMessage: String?
     
     // MARK: - Initialization
     
@@ -75,9 +78,42 @@ class PlanDetailViewController: UIViewController {
         setupUI()
         setupBindings()
         setupKeyboardHandling()
+        hideAllButtons()
         viewModel.loadPlanDetail(forceRefresh: true) // 每次进入详情页都拉取最新数据，避免缓存过期
     }
     
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        presentDecisionIfReady()
+    }
+
+    private func presentDecisionIfReady() {
+        guard let message = pendingDecisionMessage, viewIfLoaded?.window != nil else { return }
+        if let current = presentedViewController {
+            if current.isBeingDismissed {
+                current.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] _ in
+                    self?.presentDecisionIfReady()
+                }
+            }
+            return
+        }
+        pendingDecisionMessage = nil
+        let alert = UIAlertController(title: "计划进度", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "返回", style: .default) { [weak self] _ in
+            self?.closePlanDetail()
+        })
+        present(alert, animated: true)
+    }
+
+    private func closePlanDetail() {
+        if let nav = navigationController, nav.viewControllers.first !== self {
+            nav.popViewController(animated: true)
+        } else {
+            // Notification navigation can present this screen as a modal root.
+            dismiss(animated: true)
+        }
+    }
+
     // MARK: - Setup
     
     private func setupUI() {
@@ -139,7 +175,6 @@ class PlanDetailViewController: UIViewController {
         inviteButton.layer.cornerRadius = 10
         inviteButton.addTarget(self, action: #selector(inviteTapped), for: .touchUpInside)
         inviteButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(inviteButton)
 
         shareBarButtonItem = UIBarButtonItem(title: "分享", style: .plain, target: self, action: #selector(shareTapped))
         revokeShareBarButtonItem = UIBarButtonItem(title: "关闭分享", style: .plain, target: self, action: #selector(revokeShareTapped))
@@ -153,7 +188,6 @@ class PlanDetailViewController: UIViewController {
         cancelButton.layer.cornerRadius = 10
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(cancelButton)
         
         // Reject button (for pending only)
         rejectButton = UIButton(type: .system)
@@ -164,7 +198,6 @@ class PlanDetailViewController: UIViewController {
         rejectButton.layer.cornerRadius = 10
         rejectButton.addTarget(self, action: #selector(rejectTapped), for: .touchUpInside)
         rejectButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(rejectButton)
         
         // Accept/Confirm button (for pending/pendingConfirmation)
         acceptButton = UIButton(type: .system)
@@ -175,7 +208,6 @@ class PlanDetailViewController: UIViewController {
         acceptButton.layer.cornerRadius = 10
         acceptButton.addTarget(self, action: #selector(acceptTapped), for: .touchUpInside)
         acceptButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(acceptButton)
         
         // Confirm button (for pendingConfirmation only)
         confirmButton = UIButton(type: .system)
@@ -186,7 +218,6 @@ class PlanDetailViewController: UIViewController {
         confirmButton.layer.cornerRadius = 12
         confirmButton.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
         confirmButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(confirmButton)
         
         // Check-in button (for active)
         checkInButton = UIButton(type: .system)
@@ -197,16 +228,12 @@ class PlanDetailViewController: UIViewController {
         checkInButton.layer.cornerRadius = 12
         checkInButton.addTarget(self, action: #selector(checkInTapped), for: .touchUpInside)
         checkInButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(checkInButton)
 
         progressButton = makeSecondaryActionButton(title: "查看进度", action: #selector(progressTapped))
-        actionButtonsView.addSubview(progressButton)
 
         checkInHistoryButton = makeSecondaryActionButton(title: "查看打卡历史", action: #selector(checkInHistoryTapped))
-        actionButtonsView.addSubview(checkInHistoryButton)
 
         commentsButton = makeSecondaryActionButton(title: "查看评论", action: #selector(commentsTapped))
-        actionButtonsView.addSubview(commentsButton)
         
         // Give-up button (for active)
         giveUpButton = UIButton(type: .system)
@@ -217,7 +244,6 @@ class PlanDetailViewController: UIViewController {
         giveUpButton.layer.cornerRadius = 10
         giveUpButton.addTarget(self, action: #selector(giveUpTapped), for: .touchUpInside)
         giveUpButton.translatesAutoresizingMaskIntoConstraints = false
-        actionButtonsView.addSubview(giveUpButton)
         
         // Accept plan form view (for entering weight when accepting)
         acceptPlanFormView = UIView()
@@ -285,7 +311,20 @@ class PlanDetailViewController: UIViewController {
         actionButtonsView.layer.shadowRadius = 4
         view.addSubview(actionButtonsView)
         
-        // Layout
+        // Hidden actions must not reserve space above the remaining button.
+        let actions = UIStackView(arrangedSubviews: [
+            inviteButton, confirmButton, cancelButton, acceptButton, rejectButton,
+            checkInButton, progressButton, checkInHistoryButton, commentsButton, giveUpButton
+        ])
+        actions.axis = .vertical
+        actions.spacing = 10
+        actions.translatesAutoresizingMaskIntoConstraints = false
+        actionButtonsView.addSubview(actions)
+        for button in actions.arrangedSubviews {
+            let height = button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            height.priority = UILayoutPriority(999)
+            height.isActive = true
+        }
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -366,60 +405,12 @@ class PlanDetailViewController: UIViewController {
             acceptPlanFormView.topAnchor.constraint(equalTo: descriptionLabel.bottomAnchor, constant: 16),
             acceptPlanFormView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             acceptPlanFormView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            acceptPlanFormView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -100), // 底部预留100px避免被悬浮按钮遮挡
-            
-            inviteButton.topAnchor.constraint(equalTo: actionButtonsView.topAnchor),
-            inviteButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            inviteButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            inviteButton.heightAnchor.constraint(equalToConstant: 44),
-
-            cancelButton.topAnchor.constraint(equalTo: inviteButton.bottomAnchor, constant: 10),
-            cancelButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            cancelButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            cancelButton.heightAnchor.constraint(equalToConstant: 44),
-            
-            acceptButton.topAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: 12),
-            acceptButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            acceptButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            acceptButton.heightAnchor.constraint(equalToConstant: 44),
-            
-            rejectButton.topAnchor.constraint(equalTo: acceptButton.bottomAnchor, constant: 12),
-            rejectButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            rejectButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            rejectButton.heightAnchor.constraint(equalToConstant: 44),
-            
-            confirmButton.topAnchor.constraint(equalTo: actionButtonsView.topAnchor),
-            confirmButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            confirmButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            confirmButton.heightAnchor.constraint(equalToConstant: 50),
-            
-            checkInButton.topAnchor.constraint(equalTo: actionButtonsView.topAnchor),
-            checkInButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            checkInButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            checkInButton.heightAnchor.constraint(equalToConstant: 50),
-
-            progressButton.topAnchor.constraint(equalTo: checkInButton.bottomAnchor, constant: 10),
-            progressButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            progressButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            progressButton.heightAnchor.constraint(equalToConstant: 44),
-
-            checkInHistoryButton.topAnchor.constraint(equalTo: progressButton.bottomAnchor, constant: 10),
-            checkInHistoryButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            checkInHistoryButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            checkInHistoryButton.heightAnchor.constraint(equalToConstant: 44),
-
-            commentsButton.topAnchor.constraint(equalTo: checkInHistoryButton.bottomAnchor, constant: 10),
-            commentsButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            commentsButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            commentsButton.heightAnchor.constraint(equalToConstant: 44),
-            
-            giveUpButton.topAnchor.constraint(equalTo: commentsButton.bottomAnchor, constant: 10),
-            giveUpButton.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
-            giveUpButton.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
-            giveUpButton.heightAnchor.constraint(equalToConstant: 50),
-            giveUpButton.bottomAnchor.constraint(equalTo: actionButtonsView.bottomAnchor)
+            acceptPlanFormView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
+            actions.topAnchor.constraint(equalTo: actionButtonsView.topAnchor, constant: 10),
+            actions.leadingAnchor.constraint(equalTo: actionButtonsView.leadingAnchor, constant: 16),
+            actions.trailingAnchor.constraint(equalTo: actionButtonsView.trailingAnchor, constant: -16),
+            actions.bottomAnchor.constraint(equalTo: actionButtonsView.bottomAnchor, constant: -8)
         ])
-        
         // Loading indicator
         NSLayoutConstraint.activate([
             loadingIndicator.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -431,10 +422,21 @@ class PlanDetailViewController: UIViewController {
             actionButtonsView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
         
-        // 给scrollView添加底部内边距，避免内容被悬浮按钮遮挡
-        scrollView.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 120, right: 0)
     }
-    
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateContentInsets()
+    }
+
+    private var keyboardHeight: CGFloat = 0
+    private func updateContentInsets() {
+        let buttonsHeight = actionButtonsView.isHidden ? 0 : actionButtonsView.bounds.height
+        let bottom = max(buttonsHeight, keyboardHeight)
+        guard scrollView.contentInset.bottom != bottom else { return }
+        scrollView.contentInset.bottom = bottom
+        scrollView.verticalScrollIndicatorInsets.bottom = bottom
+    }
     private func setupBindings() {
         viewModel.onPlanUpdated = { [weak self] plan in
             self?.displayPlanDetail(plan)
@@ -466,6 +468,13 @@ class PlanDetailViewController: UIViewController {
         
         viewModel.onActionSuccess = { [weak self] message in
             self?.showSuccessAndDismiss(message)
+        }
+        viewModel.onDecisionFinished = { [weak self] message in
+            guard let self = self else { return }
+            self.hideAllButtons()
+            self.viewModel.onLoadingChanged?(false)
+            self.pendingDecisionMessage = message
+            self.presentDecisionIfReady()
         }
         
         viewModel.onPaymentRequired = { [weak self] requiredAmount in
@@ -595,9 +604,11 @@ class PlanDetailViewController: UIViewController {
             if isCreator {
                 // 创建者：可以取消或确认开始
                 showCancelConfirmButtons()
-            } else {
-                // 被邀请者：已接受，等待对方确认
+            } else if isParticipant {
+                statusLabel.text = "等待发起人确认，生效前可退出"
                 showWaitingForConfirmation()
+            } else {
+                hideAllButtons()
             }
             
         case .active:
@@ -767,7 +778,6 @@ class PlanDetailViewController: UIViewController {
     // MARK: - Button Display Methods
     
     private func showCancelOnly(showInvite: Bool) {
-        usesRevokeAction = true
         actionButtonsView.isHidden = false
         acceptPlanFormView.isHidden = true
         
@@ -785,6 +795,7 @@ class PlanDetailViewController: UIViewController {
     }
     
     private func showAcceptRejectForm() {
+        rejectButton.setTitle("拒绝邀请", for: .normal)
         actionButtonsView.isHidden = false
         acceptPlanFormView.isHidden = false
         
@@ -801,7 +812,7 @@ class PlanDetailViewController: UIViewController {
     }
     
     private func showCancelConfirmButtons() {
-        usesRevokeAction = false
+        cancelButton.setTitle("取消未生效计划", for: .normal)
         actionButtonsView.isHidden = false
         acceptPlanFormView.isHidden = true
         
@@ -818,8 +829,11 @@ class PlanDetailViewController: UIViewController {
     }
     
     private func showWaitingForConfirmation() {
-        actionButtonsView.isHidden = true
-        acceptPlanFormView.isHidden = true
+        showCancelConfirmButtons()
+        cancelButton.isHidden = true
+        confirmButton.isHidden = true
+        rejectButton.isHidden = false
+        rejectButton.setTitle("退出等待", for: .normal)
     }
     
     private func showCheckInGiveUpButtons() {
@@ -846,14 +860,15 @@ class PlanDetailViewController: UIViewController {
     // MARK: - Actions
     
     @objc private func cancelTapped() {
-        let alert = UIAlertController(title: "确认", message: "确定要取消这个计划吗？取消后赌金将全额返还。", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        alert.addAction(UIAlertAction(title: "确定", style: .destructive) { [weak self] _ in
-            if self?.usesRevokeAction == true {
-                self?.viewModel.revokePlan()
-            } else {
-                self?.viewModel.cancelPlan()
-            }
+        guard let plan = viewModel.plan else { return }
+        let decision: PlanDecision = plan.status == .pending ? .revoke : .cancel
+        let label = decision == .revoke ? "撤销邀请" : "取消未生效计划"
+        let message = decision == .revoke ? "撤销后将解冻你的赌金。若好友已接受，请重新核对计划。" :
+            "取消后双方将分别解冻。若计划已生效，此操作不会执行。"
+        let alert = UIAlertController(title: label, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "再想想", style: .cancel))
+        alert.addAction(UIAlertAction(title: label, style: .destructive) { [weak self] _ in
+            self?.viewModel.decide(decision, shown: plan)
         })
         present(alert, animated: true)
     }
@@ -867,10 +882,14 @@ class PlanDetailViewController: UIViewController {
     }
     
     @objc private func rejectTapped() {
-        let alert = UIAlertController(title: "确认", message: "确定要拒绝这个计划吗？", preferredStyle: .alert)
+        guard let plan = viewModel.plan else { return }
+        let waiting = plan.status == .pendingConfirmation
+        let alert = UIAlertController(title: waiting ? "退出等待" : "拒绝邀请",
+            message: waiting ? "退出后双方分别解冻。若好友已确认，不会自动放弃进行中的计划。" : "确定拒绝这份邀请？",
+            preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         alert.addAction(UIAlertAction(title: "确定", style: .destructive) { [weak self] _ in
-            self?.viewModel.rejectPlan()
+            self?.viewModel.decide(waiting ? .exit : .decline, shown: plan)
         })
         present(alert, animated: true)
     }
@@ -952,10 +971,11 @@ class PlanDetailViewController: UIViewController {
     }
     
     @objc private func confirmTapped() {
+        guard let plan = viewModel.plan else { return }
         let alert = UIAlertController(title: "确认", message: "对方已接受并缴纳赌金，确认开始这个计划吗？", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "再想想", style: .cancel))
         alert.addAction(UIAlertAction(title: "确认开始", style: .default) { [weak self] _ in
-            self?.viewModel.confirmPlan()
+            self?.viewModel.decide(.confirm, shown: plan)
         })
         present(alert, animated: true)
     }
@@ -992,16 +1012,14 @@ class PlanDetailViewController: UIViewController {
     }
     
     @objc private func giveUpTapped() {
-        guard let plan = viewModel.plan else { return }
+        guard let plan = viewModel.plan, plan.status == .active else { return }
         
         let alert = UIAlertController(title: "确认放弃计划？", message: "", preferredStyle: .alert)
         
         // 根据状态生成提示文案
         let betAmount = plan.betAmount
         var message = ""
-        if plan.status == .pending {
-            message = "放弃后将退还您的赌金 ¥\(String(format: "%.2f", betAmount))"
-        } else if plan.status == .active {
+        if plan.status == .active {
             message = "放弃后您将失去赌金 ¥\(String(format: "%.2f", betAmount))，对方将获得全部赌金 ¥\(String(format: "%.2f", betAmount * 2))"
         }
         
@@ -1053,7 +1071,7 @@ class PlanDetailViewController: UIViewController {
         
         // 确认按钮
         let confirmAction = UIAlertAction(title: "确认放弃", style: .destructive) { [weak self] _ in
-            self?.viewModel.abandonPlan(confirmation: true)
+            self?.viewModel.decide(.abandon, shown: plan)
         }
         confirmAction.isEnabled = false
         alert.addAction(confirmAction)
@@ -1078,16 +1096,15 @@ class PlanDetailViewController: UIViewController {
     
     @objc private func keyboardWillShow(notification: NSNotification) {
         guard let keyboardFrame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-        let contentInset = UIEdgeInsets(top: 0, left: 0, bottom: keyboardFrame.height, right: 0)
-        scrollView.contentInset = contentInset
-        scrollView.scrollIndicatorInsets = contentInset
+        let overlap = view.bounds.intersection(view.convert(keyboardFrame, from: nil)).height
+        keyboardHeight = max(0, overlap - view.safeAreaInsets.bottom)
+        updateContentInsets()
     }
-    
+
     @objc private func keyboardWillHide(notification: NSNotification) {
-        scrollView.contentInset = .zero
-        scrollView.scrollIndicatorInsets = .zero
+        keyboardHeight = 0
+        updateContentInsets()
     }
-    
     // MARK: - UI Feedback
     
     private func showError(_ message: String) {
@@ -1099,7 +1116,7 @@ class PlanDetailViewController: UIViewController {
     private func showSuccessAndDismiss(_ message: String) {
         let alert = UIAlertController(title: "成功", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "确定", style: .default) { [weak self] _ in
-            self?.navigationController?.popViewController(animated: true)
+            self?.closePlanDetail()
         })
         present(alert, animated: true)
     }

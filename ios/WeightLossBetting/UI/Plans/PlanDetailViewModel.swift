@@ -23,35 +23,47 @@ class PlanDetailViewModel {
     
     // MARK: - Public Methods
     
+    private var identity: OnlineAuthIdentity?
+    private var submitting = false
+    private var revision = 0
+    var onDecisionFinished: ((String) -> Void)?
+
     func setPlanId(_ planId: String) {
+        revision += 1
         self.planId = planId
+        identity = nil
+        plan = nil
+        submitting = false
     }
-    
-    func loadPlanDetail(forceRefresh: Bool = false) {
+
+    func loadPlanDetail(forceRefresh: Bool = true) {
+        guard !submitting else { return }
+        revision += 1
+        let ticket = revision
+        identity = nil
+        plan = nil
+        guard let session = AuthRepository.shared.onlineSession() else {
+            onDecisionFinished?("请重新登录后打开计划。")
+            return
+        }
         onLoadingChanged?(true)
-        
         repository.getBettingPlan(planId: planId, forceRefresh: forceRefresh) { [weak self] result in
             DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
-                switch result {
-                case .success(let plan):
-                    self?.plan = plan
-                    self?.onPlanUpdated?(plan)
-                    
-                    // 不再单独调用用户接口，直接使用 plan 中的 participantNickname 和 participantEmail
-                    // 后端已在计划详情接口中返回了参与者的昵称和邮箱
-                    
-                case .failure(let error):
-                    self?.onError?(error.localizedDescription)
+                guard let self = self, ticket == self.revision else { return }
+                self.onLoadingChanged?(false)
+                guard AuthRepository.shared.isCurrent(session.identity), case .success(let plan) = result,
+                      plan.id == self.planId else {
+                    self.onDecisionFinished?("无法核对最新状态，请重新打开计划。")
+                    return
                 }
+                self.identity = session.identity
+                self.plan = plan
+                self.onPlanUpdated?(plan)
             }
         }
     }
-    
-
-    
     func acceptPlan(initialWeight: String, targetWeight: String) {
+        guard !submitting else { return }
         // Validate inputs
         guard let initialWeightValue = Double(initialWeight), initialWeightValue.isFinite, initialWeightValue >= 30, initialWeightValue <= 300 else {
             onError?("初始体重必须在 30-300 kg 之间")
@@ -94,12 +106,10 @@ class PlanDetailViewModel {
                     // 先获取原始错误消息（不要调用parseError修改）
                     let rawErrorStr = error.localizedDescription
                     
-                    // 409错误表示计划已被接受，视为成功
-                    if rawErrorStr.contains("409") || rawErrorStr.contains("已被其他用户接受") {
-                        self?.onActionSuccess?("计划接受成功")
+                    if let failure = error as? NetworkError, case .serverError(409, _) = failure {
+                        self?.onDecisionFinished?("邀请状态已变化，请重新打开计划核对加入结果。")
                         return
                     }
-                    
                     // 402错误表示余额不足，兜底逻辑（预校验已经处理了大部分情况，这里是兜底）
                     if rawErrorStr.range(of: "402", options: .caseInsensitive) != nil {
                         let requiredAmount = self?.plan?.betAmount ?? 1.0
@@ -115,121 +125,28 @@ class PlanDetailViewModel {
         }
     }
     
-    func confirmPlan() {
+    func decide(_ action: PlanDecision, shown: BettingPlan) {
+        guard !submitting else { return }
+        guard let identity = identity, AuthRepository.shared.isCurrent(identity),
+              let plan = plan, shown.id == planId, plan.id == shown.id,
+              shown.status == plan.status, action.allows(plan, owner: identity.ownerId) else {
+            onDecisionFinished?("账号或计划状态已变化，请重新打开计划。")
+            return
+        }
+        submitting = true
         onLoadingChanged?(true)
-        
-        repository.confirmBettingPlan(planId: planId) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
-                switch result {
-                case .success(let plan):
-                    self?.plan = plan
-                    self?.onActionSuccess?("计划已确认，开始生效")
-                    self?.onPlanUpdated?(plan)
-                    
-                case .failure(let error):
-                    let errorMessage = self?.parseError(error) ?? error.localizedDescription
-                    self?.onError?(errorMessage)
-                }
+        let ticket = revision
+        repository.decide(planId: planId, action: action, identity: identity) { [weak self] code, progress in
+            guard let self = self, ticket == self.revision else { return }
+            guard AuthRepository.shared.isCurrent(identity) else {
+                self.onDecisionFinished?("账号已变化，请重新打开计划。")
+                return
             }
+            let message = code == 200 ? action.success :
+                PlanProgressResponse.feedback(code: code, planId: plan.id, progress: progress)
+            self.onDecisionFinished?(message)
         }
     }
-    
-    func rejectPlan() {
-        onLoadingChanged?(true)
-        
-        repository.rejectBettingPlan(planId: planId) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
-                switch result {
-                case .success:
-                    self?.onActionSuccess?("计划已拒绝")
-                    self?.loadPlanDetail(forceRefresh: true)
-                    
-                case .failure(let error):
-                    self?.onError?(error.localizedDescription)
-                }
-            }
-        }
-    }
-    
-    func cancelPlan() {
-        onLoadingChanged?(true)
-        
-        repository.cancelBettingPlan(planId: planId) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
-                switch result {
-                case .success:
-                    self?.onActionSuccess?("计划已取消，赌金已返还")
-                    self?.loadPlanDetail(forceRefresh: true)
-                    
-                case .failure(let error):
-                    self?.onError?(error.localizedDescription)
-                }
-            }
-        }
-    }
-
-    func revokePlan() {
-        onLoadingChanged?(true)
-
-        repository.revokeBettingPlan(planId: planId) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                switch result {
-                case .success:
-                    self?.onActionSuccess?("计划已撤销，赌金已返还")
-                    self?.loadPlanDetail(forceRefresh: true)
-                case .failure(let error):
-                    self?.onError?(error.localizedDescription)
-                }
-            }
-        }
-    }
-    
-    func giveUpPlan() {
-        onLoadingChanged?(true)
-        
-        repository.giveUpBettingPlan(planId: planId) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
-                switch result {
-                case .success:
-                    self?.onActionSuccess?("你已放弃本计划，视为认输")
-                    self?.loadPlanDetail(forceRefresh: true)
-                    
-                case .failure(let error):
-                    self?.onError?(error.localizedDescription)
-                }
-            }
-        }
-    }
-    
-    func abandonPlan(confirmation: Bool) {
-        onLoadingChanged?(true)
-        
-        repository.abandonPlan(planId: planId, confirmation: confirmation) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.onLoadingChanged?(false)
-                
-                switch result {
-                case .success(let abandonResult):
-                    self?.onActionSuccess?(abandonResult.message)
-                    self?.loadPlanDetail(forceRefresh: true)
-                    
-                case .failure(let error):
-                    let errorMessage = self?.parseError(error) ?? error.localizedDescription
-                    self?.onError?(errorMessage)
-                }
-            }
-        }
-    }
-    
     // MARK: - User Info Accessors
     
     func getCreatorNicknameAndEmail() -> (String?, String?) {

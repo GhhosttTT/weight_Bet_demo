@@ -36,6 +36,7 @@ final class PendingActionsRetryQueue {
     }
 
     func add(action: PendingNetworkAction) async {
+        guard action.type == .markSeen else { return }
         await coreStore.addPendingNetworkAction(action)
     }
 
@@ -44,10 +45,10 @@ final class PendingActionsRetryQueue {
     }
 
     func processQueue() async {
-        var arr = await coreStore.fetchPendingNetworkActions()
+        let arr = await coreStore.fetchPendingNetworkActions()
         guard arr.count > 0 else { return }
 
-        for (index, var action) in arr.enumerated().reversed() {
+        for var action in arr.reversed() {
             if action.attempt >= maxAttempts {
                 // drop it
                 await coreStore.removePendingNetworkAction(id: action.id, type: action.type)
@@ -56,7 +57,7 @@ final class PendingActionsRetryQueue {
 
             // exponential backoff delay based on attempt
             let delaySeconds = pow(2.0, Double(action.attempt))
-            if action.attempt > 0 {
+            if action.type == .markSeen && action.attempt > 0 {
                 try? await Task.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
             }
 
@@ -77,25 +78,9 @@ final class PendingActionsRetryQueue {
                 }
 
             case .doubleCheck:
-                var params: [String: Any] = [:]
-                if let p = action.parameters {
-                    if let actionStr = p["action"] { params["action"] = actionStr }
-                    if let comment = p["comment"] { params["comment"] = comment }
-                    if let userId = p["userId"] { params["userId"] = userId }
-                }
-                let result = await repository.postDoubleCheck(planId: action.id, parameters: params)
-                switch result {
-                case .success:
-                    print("✅ Retry queue: posted doublecheck for plan \(action.id)")
-                    await coreStore.removePendingNetworkAction(id: action.id, type: action.type)
-                case .failure(let error):
-                    print("⚠️ Retry queue: failed doublecheck \(action.id): \(error). attempt \(action.attempt + 1)")
-                    action.attempt += 1
-                    await coreStore.updateAttempt(for: action.id, type: action.type, attempt: action.attempt)
-                case .loading:
-                    // Do nothing, continue to next iteration
-                    break
-                }
+                // Legacy entries lack the original login generation and reviewed state.
+                // Only a new explicit decision on fresh plan details may change funds.
+                await coreStore.removePendingNetworkAction(id: action.id, type: action.type)
             }
         }
     }

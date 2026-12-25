@@ -52,7 +52,7 @@ class AuthInterceptor @Inject constructor(
         var response = chain.proceed(authenticated(session))
         try {
             val after = current()
-            if (response.code == 401) {
+            if (response.code == 401 && original.body?.isOneShot() != true) {
                 val refreshed = after.accessToken != session.accessToken ||
                     runBlocking { authRepositoryProvider.get().refreshFor(session) }
                 if (refreshed) {

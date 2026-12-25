@@ -103,16 +103,21 @@ interface ApiService {
     ): Response<BettingPlan>
     
     @POST("api/betting-plans/{planId}/reject")
-    suspend fun rejectPlan(@Path("planId") planId: String): Response<Unit>
+    suspend fun rejectPlan(@Path("planId") planId: String, @Query("expected_status") expected: String,
+                           @Tag binding: PlanDecisionBinding): Response<Unit>
     
     @POST("api/betting-plans/{planId}/cancel")
-    suspend fun cancelPlan(@Path("planId") planId: String): Response<Unit>
+    suspend fun cancelPlan(@Path("planId") planId: String, @Query("expected_status") expected: String,
+                           @Tag binding: PlanDecisionBinding): Response<Unit>
+
+    @GET("api/betting-plans/me/progress")
+    suspend fun planProgress(@Query("plan") planId: String, @Tag binding: PlanDecisionBinding): Response<PlanProgressResponse>
     
     @POST("api/betting-plans/{planId}/revoke")
-    suspend fun revokePlan(@Path("planId") planId: String): Response<Unit>
+    suspend fun revokePlan(@Path("planId") planId: String, @Tag binding: PlanDecisionBinding): Response<Unit>
     
     @POST("api/betting-plans/{planId}/confirm")
-    suspend fun confirmPlan(@Path("planId") planId: String): Response<BettingPlan>
+    suspend fun confirmPlan(@Path("planId") planId: String, @Tag binding: PlanDecisionBinding): Response<BettingPlan>
 
     @POST("api/growth/plans/{planId}/result-share")
     suspend fun createResultShare(
@@ -233,7 +238,8 @@ interface ApiService {
     @POST("api/betting-plans/{planId}/abandon")
     suspend fun abandonPlan(
         @Path("planId") planId: String,
-        @Body request: AbandonPlanRequest
+        @Body request: AbandonPlanRequest,
+        @Tag binding: PlanDecisionBinding
     ): Response<AbandonPlanResult>
     
     // ==================== 推荐 API ====================

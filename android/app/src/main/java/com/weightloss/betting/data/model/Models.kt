@@ -373,8 +373,14 @@ data class InviteFriendRequest(
 )
 
 data class AbandonPlanRequest(
-    val confirmation: Boolean
+    val confirmation: Boolean,
+    @SerializedName("expected_status") val expectedStatus: String
 )
+
+data class PlanProgressResponse(val plans: List<PlanReceipt>?)
+// Retrofit @Tag only. Never serialized as part of the request.
+data class PlanDecisionBinding(val owner: String, val generation: java.util.UUID)
+data class PlanReceipt(val id: String, val status: String, val funds: String)
 
 data class ResultShareRequest(
     @SerializedName("display_mode")

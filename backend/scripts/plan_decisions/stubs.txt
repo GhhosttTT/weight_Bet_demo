@@ -1,0 +1,43 @@
+package androidx.lifecycle
+import kotlinx.coroutines.*
+open class ViewModel
+val ViewModel.viewModelScope get() = CoroutineScope(Dispatchers.Unconfined)
+open class LiveData<T>(initial:T?=null) { @Volatile var value:T? = initial }
+class MutableLiveData<T>(initial:T?=null) : LiveData<T>(initial)
+---
+package dagger.hilt.android.lifecycle
+annotation class HiltViewModel
+---
+package android.util
+object Log
+---
+package com.weightloss.betting
+object BuildConfig { const val BUILD_TYPE="test" }
+---
+package com.weightloss.betting.data.local
+import com.weightloss.betting.data.model.BettingPlan
+import kotlinx.coroutines.flow.flowOf
+class CacheManager {
+    fun cachePlan(p:BettingPlan) {}
+    fun cachePlans(p:List<BettingPlan>) {}
+    fun clearPlanCache() {}
+    fun getCachedPlan(id:String) = flowOf<BettingPlan?>(null)
+    fun getCachedUserPlans(id:String) = flowOf(emptyList<BettingPlan>())
+    fun getCachedUserPlansByStatus(id:String,s:String) = getCachedUserPlans(id)
+}
+---
+package com.weightloss.betting.data.repository
+import com.weightloss.betting.data.remote.OnlineSessionSnapshot
+class AuthRepository { suspend fun refreshFor(s: OnlineSessionSnapshot):Boolean = error("unexpected refresh") }
+---
+package com.weightloss.betting.data.remote
+import java.util.UUID
+// identity
+object JwtTokenUtils { fun isExpiringSoon(s:String) = false }
+class TokenManager(var owner:String) {
+    var generation = UUID.randomUUID()
+    suspend fun getUserId() = owner
+    suspend fun onlineSession():OnlineSessionSnapshot? =
+        OnlineSessionSnapshot(OnlineSessionIdentity(owner,generation),owner,"fixture")
+    suspend fun isCurrent(identity:OnlineSessionIdentity) = onlineSession()?.identity == identity
+}

@@ -40,8 +40,8 @@ class BettingPlanRepository {
                 completion(.success(plan))
                 
             case .failure(let error):
-                // If API fails, try to return cached data
-                if let cachedPlan = self?.cacheManager.getCachedBettingPlan(id: planId) {
+                // A forced refresh must not re-enable actions from a stale snapshot.
+                if !forceRefresh, let cachedPlan = self?.cacheManager.getCachedBettingPlan(id: planId) {
                     completion(.success(cachedPlan))
                 } else {
                     completion(.failure(error))
@@ -92,59 +92,15 @@ class BettingPlanRepository {
         }
     }
     
-    func confirmBettingPlan(planId: String, completion: @escaping (Result<BettingPlan, Error>) -> Void) {
-        apiService.confirmBettingPlan(planId: planId) { [weak self] result in
-            switch result {
-            case .success(let plan):
-                // Update cache
-                self?.cacheManager.cacheBettingPlan(plan)
-                completion(.success(plan))
-                
-            case .failure(let error):
-                completion(.failure(error))
-            }
-        }
-    }
-    
-    func rejectBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        apiService.rejectBettingPlan(planId: planId) { [weak self] result in
-            if case .success = result {
-                // Invalidate cache
+    func decide(planId: String, action: PlanDecision, identity: OnlineAuthIdentity,
+                completion: @escaping (Int?, PlanProgressResponse?) -> Void) {
+        apiService.decide(planId: planId, action: action, identity: identity) { [weak self] code, progress in
+            DispatchQueue.main.async {
                 self?.cacheManager.invalidateCache(for: "plan_\(planId)")
+                completion(code, progress)
             }
-            completion(result)
         }
     }
-    
-    func cancelBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        apiService.cancelBettingPlan(planId: planId) { [weak self] result in
-            if case .success = result {
-                // Invalidate cache
-                self?.cacheManager.invalidateCache(for: "plan_\(planId)")
-            }
-            completion(result)
-        }
-    }
-
-    func revokeBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        apiService.revokeBettingPlan(planId: planId) { [weak self] result in
-            if case .success = result {
-                self?.cacheManager.invalidateCache(for: "plan_\(planId)")
-            }
-            completion(result)
-        }
-    }
-    
-    func giveUpBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        apiService.giveUpBettingPlan(planId: planId) { [weak self] result in
-            if case .success = result {
-                // Invalidate cache
-                self?.cacheManager.invalidateCache(for: "plan_\(planId)")
-            }
-            completion(result)
-        }
-    }
-    
     func inviteParticipant(planId: String, inviteeEmail: String, completion: @escaping (Result<Invitation, Error>) -> Void) {
         apiService.inviteParticipant(planId: planId, inviteeEmail: inviteeEmail) { result in
             switch result {
@@ -169,17 +125,4 @@ class BettingPlanRepository {
         apiService.markInvitationViewed(invitationId: invitationId, completion: completion)
     }
     
-    func abandonPlan(planId: String, confirmation: Bool, completion: @escaping (Result<AbandonPlanResult, Error>) -> Void) {
-        apiService.abandonPlan(planId: planId, confirmation: confirmation) { [weak self] result in
-            switch result {
-            case .success:
-                // Invalidate cache
-                self?.cacheManager.invalidateCache(for: "plan_\(planId)")
-                completion(result)
-                
-            case .failure:
-                completion(result)
-            }
-        }
-    }
 }

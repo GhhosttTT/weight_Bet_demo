@@ -26,20 +26,6 @@ sealed class AcceptPlanState {
     data class PaymentRequired(val requiredAmount: Double, val message: String) : AcceptPlanState()
 }
 
-sealed class RevokePlanState {
-    object Idle : RevokePlanState()
-    object Loading : RevokePlanState()
-    object Success : RevokePlanState()
-    data class Error(val message: String) : RevokePlanState()
-}
-
-sealed class ConfirmPlanState {
-    object Idle : ConfirmPlanState()
-    object Loading : ConfirmPlanState()
-    object Success : ConfirmPlanState()
-    data class Error(val message: String) : ConfirmPlanState()
-}
-
 sealed class SharePlanState {
     object Idle : SharePlanState()
     object Loading : SharePlanState()
@@ -66,11 +52,10 @@ class PlanDetailViewModel @Inject constructor(
     private val _acceptPlanState = MutableLiveData<AcceptPlanState>(AcceptPlanState.Idle)
     val acceptPlanState: LiveData<AcceptPlanState> = _acceptPlanState
     
-    private val _revokePlanState = MutableLiveData<RevokePlanState>(RevokePlanState.Idle)
-    val revokePlanState: LiveData<RevokePlanState> = _revokePlanState
-    
-    private val _confirmPlanState = MutableLiveData<ConfirmPlanState>(ConfirmPlanState.Idle)
-    val confirmPlanState: LiveData<ConfirmPlanState> = _confirmPlanState
+    private val decision = MutableLiveData<DecisionState>()
+    val decisionState: LiveData<DecisionState> = decision
+    private var loadedIdentity: com.weightloss.betting.data.remote.OnlineSessionIdentity? = null
+    private var loadVersion = 0
     private val _sharePlanState = MutableLiveData<SharePlanState>(SharePlanState.Idle)
     val sharePlanState: LiveData<SharePlanState> = _sharePlanState
     private val _revokeAchievementShareState = MutableLiveData<RevokeAchievementShareState>(RevokeAchievementShareState.Idle)
@@ -83,30 +68,31 @@ class PlanDetailViewModel @Inject constructor(
     }
     
     fun loadPlanDetail(planId: String, forceRefresh: Boolean = false) {
+        if (decision.value != null) return
+        val version = ++loadVersion
+        _planDetailState.value = PlanDetailState.Loading
         viewModelScope.launch {
-            _planDetailState.value = PlanDetailState.Loading
-            
-            when (val result = bettingPlanRepository.getPlanDetails(planId, forceRefresh)) {
-                is NetworkResult.Success -> {
-                    _planDetailState.value = PlanDetailState.Success(result.data)
-                }
-                is NetworkResult.Error -> {
-                    _planDetailState.value = PlanDetailState.Error(
-                        result.exception.message ?: "加载计划详情失败"
-                    )
-                }
-                is NetworkResult.Loading -> {
-                    // Already handled
-                }
+            val identity = tokenManager.onlineSession()?.identity
+            val result = bettingPlanRepository.getPlanDetails(planId, forceRefresh)
+            if (version != loadVersion) return@launch
+            if (identity == null || !tokenManager.isCurrent(identity)) {
+                _planDetailState.value = PlanDetailState.Error("账号已变化，请重新打开计划")
+                return@launch
+            }
+            if (result is NetworkResult.Success && result.data.id == planId) {
+                loadedIdentity = identity
+                _planDetailState.value = PlanDetailState.Success(result.data)
+            } else {
+                _planDetailState.value = PlanDetailState.Error("无法核对最新状态，请重新打开计划")
             }
         }
     }
-    
     fun acceptPlan(
         planId: String,
         initialWeight: String,
         targetWeight: String
     ) {
+        if (decision.value != null || _acceptPlanState.value is AcceptPlanState.Loading) return
         // Validate inputs
         val initialWeightDouble = initialWeight.toDoubleOrNull()
         if (initialWeightDouble == null || !initialWeightDouble.isFinite() || initialWeightDouble < 30 || initialWeightDouble > 300) {
@@ -162,66 +148,47 @@ class PlanDetailViewModel @Inject constructor(
         }
     }
     
-    fun rejectPlan(planId: String) {
+    fun decide(planId: String, action: PlanDecision) {
+        if (decision.value != null || _acceptPlanState.value is AcceptPlanState.Loading) return
+        val plan = (_planDetailState.value as? PlanDetailState.Success)?.plan
+        val identity = loadedIdentity
+        decision.value = DecisionState.Loading
         viewModelScope.launch {
-            _acceptPlanState.value = AcceptPlanState.Loading
-            
-            when (val result = bettingPlanRepository.rejectPlan(planId)) {
-                is NetworkResult.Success -> {
-                    _acceptPlanState.value = AcceptPlanState.Success
-                }
-                is NetworkResult.Error -> {
-                    _acceptPlanState.value = AcceptPlanState.Error(
-                        result.exception.message ?: "拒绝计划失败"
-                    )
-                }
-                is NetworkResult.Loading -> {
-                    // Already handled
-                }
+            val changed = DecisionState.Finished("账号或计划状态已变化，请重新打开计划。")
+            if (identity == null || plan == null || plan.id != planId ||
+                !action.allowed(plan, identity.owner) || !tokenManager.isCurrent(identity)) {
+                decision.value = changed
+                return@launch
             }
+            val binding = com.weightloss.betting.data.model.PlanDecisionBinding(identity.owner, identity.generation)
+            val result = when (action) {
+                PlanDecision.EXIT, PlanDecision.DECLINE -> bettingPlanRepository.rejectPlan(planId, action.expected, binding)
+                PlanDecision.CANCEL -> bettingPlanRepository.cancelPlan(planId, binding)
+                PlanDecision.REVOKE -> bettingPlanRepository.revokePlan(planId, binding)
+                PlanDecision.CONFIRM -> bettingPlanRepository.confirmPlan(planId, binding)
+                PlanDecision.ABANDON -> bettingPlanRepository.abandonPlan(planId, true, binding)
+            }
+            if (!tokenManager.isCurrent(identity)) {
+                decision.value = changed
+                return@launch
+            }
+            val message = when (result) {
+                is NetworkResult.Success -> action.success
+                is NetworkResult.Error -> {
+                    if (result.exception is com.weightloss.betting.data.remote.NetworkException.UnauthorizedError) {
+                        decision.value = DecisionState.Finished("登录已失效，请重新登录后核对计划。")
+                        return@launch
+                    }
+                    val progress = bettingPlanRepository.planProgress(planId, binding)
+                    val receipt = if (progress is NetworkResult.Success)
+                        progress.data.plans?.singleOrNull()?.takeIf { it.id == planId } else null
+                    decisionFeedback(result.exception, receipt)
+                }
+                NetworkResult.Loading -> "结果待核对，请刷新计划列表。"
+            }
+            decision.value = if (tokenManager.isCurrent(identity)) DecisionState.Finished(message) else changed
         }
     }
-    
-    fun revokePlan(planId: String) {
-        viewModelScope.launch {
-            _revokePlanState.value = RevokePlanState.Loading
-            
-            when (val result = bettingPlanRepository.revokePlan(planId)) {
-                is NetworkResult.Success -> {
-                    _revokePlanState.value = RevokePlanState.Success
-                }
-                is NetworkResult.Error -> {
-                    _revokePlanState.value = RevokePlanState.Error(
-                        result.exception.message ?: "撤销计划失败"
-                    )
-                }
-                is NetworkResult.Loading -> {
-                    // Already handled
-                }
-            }
-        }
-    }
-    
-    fun confirmPlan(planId: String) {
-        viewModelScope.launch {
-            _confirmPlanState.value = ConfirmPlanState.Loading
-            
-            when (val result = bettingPlanRepository.confirmPlan(planId)) {
-                is NetworkResult.Success -> {
-                    _confirmPlanState.value = ConfirmPlanState.Success
-                }
-                is NetworkResult.Error -> {
-                    _confirmPlanState.value = ConfirmPlanState.Error(
-                        result.exception.message ?: "确认计划失败"
-                    )
-                }
-                is NetworkResult.Loading -> {
-                    // Already handled
-                }
-            }
-        }
-    }
-
     fun createResultShare(planId: String, displayMode: String = "metric") {
         viewModelScope.launch {
             _sharePlanState.value = SharePlanState.Loading

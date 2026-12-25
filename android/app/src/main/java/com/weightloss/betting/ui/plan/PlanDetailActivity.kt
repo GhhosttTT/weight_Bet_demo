@@ -22,11 +22,8 @@ class PlanDetailActivity : BaseActivity() {
     
     private lateinit var binding: ActivityPlanDetailBinding
     private val viewModel: PlanDetailViewModel by viewModels()
-    private val abandonViewModel: AbandonPlanViewModel by viewModels()
-    
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
     private var planId: String? = null
-    private var planStatus: String? = null
     private var pendingInitialWeight: String? = null
     private var pendingTargetWeight: String? = null
 
@@ -98,11 +95,11 @@ class PlanDetailActivity : BaseActivity() {
                     binding.progressBar.visibility = View.GONE
                     binding.layoutContent.visibility = View.VISIBLE
                     displayPlanDetail(state.plan)
-                    planStatus = state.plan.status
                 }
                 is PlanDetailState.Error -> {
                     binding.progressBar.visibility = View.GONE
                     Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
+                    finish()
                 }
             }
         }
@@ -150,43 +147,16 @@ class PlanDetailActivity : BaseActivity() {
             }
         }
         
-        viewModel.revokePlanState.observe(this) { state ->
-            when (state) {
-                is RevokePlanState.Idle -> {
-                    // Do nothing
-                }
-                is RevokePlanState.Loading -> {
-                    binding.btnRevokePlan.isEnabled = false
-                }
-                is RevokePlanState.Success -> {
-                    Toast.makeText(this, "计划已撤销，赌金已退还", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-                is RevokePlanState.Error -> {
-                    binding.btnRevokePlan.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-        
-        viewModel.confirmPlanState.observe(this) { state ->
-            when (state) {
-                is ConfirmPlanState.Idle -> {
-                    // Do nothing
-                }
-                is ConfirmPlanState.Loading -> {
-                    binding.btnConfirmPlan.isEnabled = false
-                    binding.btnRejectParticipant.isEnabled = false
-                }
-                is ConfirmPlanState.Success -> {
-                    Toast.makeText(this, "计划已生效", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-                is ConfirmPlanState.Error -> {
-                    binding.btnConfirmPlan.isEnabled = true
-                    binding.btnRejectParticipant.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                }
+        viewModel.decisionState.observe(this) { state ->
+            binding.layoutContent.visibility = View.GONE
+            binding.progressBar.visibility = if (state is DecisionState.Loading) View.VISIBLE else View.GONE
+            if (state is DecisionState.Finished) {
+                AlertDialog.Builder(this)
+                    .setTitle("计划进度")
+                    .setMessage(state.message)
+                    .setCancelable(false)
+                    .setPositiveButton("返回计划列表") { _, _ -> finish() }
+                    .show()
             }
         }
         viewModel.sharePlanState.observe(this) { state ->
@@ -212,27 +182,7 @@ class PlanDetailActivity : BaseActivity() {
             }
         }
         
-        setupAbandonObservers()
     }
-    
-    private fun setupAbandonObservers() {
-        abandonViewModel.abandonState.observe(this) { state ->
-            when (state) {
-                is AbandonState.Loading -> {
-                    binding.btnAbandonPlan.isEnabled = false
-                }
-                is AbandonState.Success -> {
-                    Toast.makeText(this, state.result.message, Toast.LENGTH_SHORT).show()
-                    finish()
-                }
-                is AbandonState.Error -> {
-                    binding.btnAbandonPlan.isEnabled = true
-                    Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-    
     private fun displayPlanDetail(plan: com.weightloss.betting.data.model.BettingPlan) {
         binding.tvStatus.text = when (plan.status) {
             "pending" -> "待接受"
@@ -281,7 +231,7 @@ class PlanDetailActivity : BaseActivity() {
         binding.tvDescription.text = plan.description ?: "无描述"
         
         // Show check-in button ONLY for active plans
-        if (plan.status == "active") {
+        if (plan.status == "active" && (isCreator || isParticipant)) {
             binding.btnCheckIn.visibility = View.VISIBLE
             binding.btnProgress.visibility = View.VISIBLE
             binding.btnCheckInHistory.visibility = View.VISIBLE
@@ -322,15 +272,16 @@ class PlanDetailActivity : BaseActivity() {
             binding.btnRevokePlan.visibility = View.GONE
         }
         
-        // Show confirm/reject buttons for creator when participant has accepted
-        if (plan.status == "waiting_double_check" && 
-            plan.creatorId == viewModel.getCurrentUserId() && 
-            plan.participantId != null) {
-            binding.layoutConfirmPlan.visibility = View.VISIBLE
-        } else {
-            binding.layoutConfirmPlan.visibility = View.GONE
+        val waiting = plan.status == "waiting_double_check" && plan.participantId != null
+        binding.layoutConfirmPlan.visibility =
+            if (waiting && (isCreator || isParticipant)) View.VISIBLE else View.GONE
+        binding.btnConfirmPlan.visibility = if (waiting && isCreator) View.VISIBLE else View.GONE
+        binding.btnRejectParticipant.text = if (isCreator) PlanDecision.CANCEL.label else PlanDecision.EXIT.label
+        if (waiting) {
+            binding.tvStatus.text = if (isCreator) "好友已加入，等你确认" else "等待发起人确认，生效前可退出"
+            val action = if (isCreator) PlanDecision.CANCEL else PlanDecision.EXIT
+            binding.btnRejectParticipant.setOnClickListener { askDecision(action) }
         }
-        
         // Show accept/reject buttons for pending plans when current user is the participant (not creator)
         // participantId is null means the invitee hasn't accepted yet
         // Only show if current user is NOT the creator
@@ -383,32 +334,9 @@ class PlanDetailActivity : BaseActivity() {
             }
         }
             
-        binding.btnAbandonPlan.setOnClickListener {
-            planId?.let { id ->
-                planStatus?.let { status ->
-                    showAbandonConfirmation(status)
-                }
-            }
-        }
-        
-        binding.btnRevokePlan.setOnClickListener {
-            planId?.let { id ->
-                showRevokeConfirmation()
-            }
-        }
-        
-        binding.btnConfirmPlan.setOnClickListener {
-            planId?.let { id ->
-                viewModel.confirmPlan(id)
-            }
-        }
-        
-        binding.btnRejectParticipant.setOnClickListener {
-            planId?.let { id ->
-                viewModel.rejectPlan(id)
-            }
-        }
-        
+        binding.btnAbandonPlan.setOnClickListener { askDecision(PlanDecision.ABANDON) }
+        binding.btnRevokePlan.setOnClickListener { askDecision(PlanDecision.REVOKE) }
+        binding.btnConfirmPlan.setOnClickListener { askDecision(PlanDecision.CONFIRM) }
         binding.btnAccept.setOnClickListener {
             val initialWeight = binding.etParticipantInitialWeight.text.toString()
             val targetWeight = binding.etParticipantTargetWeight.text.toString()
@@ -428,9 +356,7 @@ class PlanDetailActivity : BaseActivity() {
             viewModel.acceptPlan(planId!!, initialWeight, targetWeight)
         }
         
-        binding.btnReject.setOnClickListener {
-            viewModel.rejectPlan(planId!!)
-        }
+        binding.btnReject.setOnClickListener { askDecision(PlanDecision.DECLINE) }
         binding.btnSharePlan.setOnClickListener {
             val id = planId ?: return@setOnClickListener
             AlertDialog.Builder(this)
@@ -471,45 +397,15 @@ class PlanDetailActivity : BaseActivity() {
         return true
     }
     
-    /**
-     * 显示放弃计划确认对话框
-     */
-    private fun showAbandonConfirmation(planStatus: String) {
-        val message = if (planStatus == "pending") {
-            "确定要放弃这个计划吗？\n\n放弃后您的赌金将全额退还。"
-        } else {
-            "确定要放弃这个进行中的计划吗？\n\n警告：放弃后您将失去赌金，对方将获得全部赌金！"
-        }
-        
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("确认放弃计划")
-            .setMessage(message)
-            .setIcon(android.R.drawable.ic_dialog_alert)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确定放弃") { _, _ ->
-                planId?.let { id ->
-                    abandonViewModel.abandonPlan(id, confirmation = true)
-                }
-            }
-            .show()
-    }
-    
-    /**
-     * 显示撤销计划确认对话框
-     */
-    private fun showRevokeConfirmation() {
-        val message = "确定要撤销这个计划吗？\n\n撤销后您和参与者的赌金都将全额退还。"
-        
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("确认撤销计划")
-            .setMessage(message)
-            .setIcon(android.R.drawable.ic_dialog_alert)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确定撤销") { _, _ ->
-                planId?.let { id ->
-                    viewModel.revokePlan(id)
-                }
-            }
+    private fun askDecision(action: PlanDecision) {
+        val id = planId ?: return
+        val plan = (viewModel.planDetailState.value as? PlanDetailState.Success)?.plan ?: return
+        if (plan.id != id || plan.status != action.expected) return
+        AlertDialog.Builder(this)
+            .setTitle(action.label)
+            .setMessage(action.warningFor(plan.betAmount))
+            .setNegativeButton("再想想", null)
+            .setPositiveButton(action.label) { _, _ -> viewModel.decide(id, action) }
             .show()
     }
 }

@@ -119,6 +119,72 @@ enum PlanStatus: String, Codable {
     case expired              // 已过期
 }
 
+enum PlanDecision {
+    case confirm, cancel, exit, decline, revoke, abandon
+
+    var path: String {
+        switch self {
+        case .confirm: return "confirm"
+        case .cancel: return "cancel?expected_status=waiting_double_check"
+        case .exit: return "reject?expected_status=waiting_double_check"
+        case .decline: return "reject?expected_status=pending"
+        case .revoke: return "revoke"
+        case .abandon: return "abandon"
+        }
+    }
+
+    var body: Data {
+        self == .abandon ? Data(#"{"confirmation":true,"expected_status":"active"}"#.utf8) : Data("{}".utf8)
+    }
+
+    func allows(_ plan: BettingPlan, owner: String) -> Bool {
+        guard !owner.isEmpty else { return false }
+        let creator = owner == plan.creatorId
+        switch self {
+        case .revoke: return creator && plan.status == .pending && plan.participantId == nil
+        case .decline: return !creator && plan.status == .pending && plan.participantId == nil
+        case .confirm, .cancel: return creator && plan.status == .pendingConfirmation && plan.participantId != nil
+        case .exit: return owner == plan.participantId && plan.status == .pendingConfirmation
+        case .abandon: return plan.status == .active && (creator || owner == plan.participantId)
+        }
+    }
+
+    var success: String {
+        switch self {
+        case .confirm: return "计划已生效"
+        case .revoke: return "计划已撤销"
+        case .cancel: return "计划已取消，双方金额已解冻"
+        case .decline: return "已拒绝邀请"
+        case .exit: return "已退出等待，双方金额已解冻"
+        case .abandon: return "已放弃进行中的计划"
+        }
+    }
+}
+
+struct PlanProgressResponse: Decodable {
+    struct Receipt: Decodable {
+        let id: String
+        let status: PlanStatus
+        let funds: String
+    }
+    let plans: [Receipt]
+
+    static func feedback(code: Int?, planId: String, progress: Self?) -> String {
+        if code == 401 { return "登录已失效，请重新登录后核对计划。" }
+        let rejected = (400..<500).contains(code ?? 0) && code != 408
+        let prefix = rejected ? "服务器未接受本次操作。" : "未收到确定结果，请勿重复提交。"
+        let fallback = prefix + "请返回计划列表刷新并核对资金明细。"
+        guard let plans = progress?.plans, plans.count == 1, plans[0].id == planId else { return fallback }
+        switch plans[0].status {
+        case .active: return prefix + "计划当前已生效。退出等待不会自动转为放弃。"
+        case .pendingConfirmation: return prefix + "仍在等待确认，请重新打开计划核对后再决定。"
+        case .cancelled, .rejected:
+            return prefix + (plans[0].funds == "released" ? "计划已结束，你的金额已解冻。" : "计划已结束，请核对资金明细。")
+        default: return fallback
+        }
+    }
+}
+
 // MARK: - Badge Model
 
 struct Badge: Codable {

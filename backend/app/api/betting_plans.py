@@ -224,21 +224,23 @@ def confirm_plan(
 def reject_plan(
     plan_id: str,
     current_user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    expected_status: Optional[PlanStatus] = None,
 ):
     """
     拒绝对赌计划
     
     - **plan_id**: 计划 ID
     """
-    return BettingPlanService.reject_plan(db, plan_id, current_user_id)
+    return BettingPlanService.reject_plan(db, plan_id, current_user_id, expected_status=expected_status)
 
 
 @router.post("/{plan_id}/cancel")
 def cancel_plan(
     plan_id: str,
     current_user_id: str = Depends(get_current_user_id),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    expected_status: Optional[PlanStatus] = None,
 ):
     """
     取消对赌计划
@@ -247,7 +249,7 @@ def cancel_plan(
     
     注意：只有创建者可以取消未生效的计划
     """
-    return BettingPlanService.cancel_plan(db, plan_id, current_user_id)
+    return BettingPlanService.cancel_plan(db, plan_id, current_user_id, expected_status=expected_status)
 
 
 @router.post("/{plan_id}/revoke")
@@ -277,11 +279,12 @@ def abandon_plan(
     放弃对赌计划
     
     - **plan_id**: 计划 ID
-    - **confirmation**: 确认标志
+    - **confirmation**: 必须明确确认
+    - **expected_status**: 用户确认时的状态，放弃已生效计划必须传 active
     
     根据计划状态处理不同的放弃逻辑：
-    - pending 状态：退还创建者赌金
-    - active 状态：将双方赌金转给对方（获胜方）
+    - pending 或 waiting_double_check 状态：解冻各自的赌金
+    - active 状态：明确确认放弃后对方获得双方赌金
     """
     if not request.confirmation:
         raise HTTPException(
@@ -293,8 +296,12 @@ def abandon_plan(
     from app.schemas.payment import AbandonResult
     
     try:
-        result: AbandonResult = PlanStatusManager.abandon_plan(db, plan_id, current_user_id)
+        result: AbandonResult = PlanStatusManager.abandon_plan(
+            db, plan_id, current_user_id, expected_status=request.expected_status
+        )
     except InvalidStateTransitionError as exc:
+        if request.expected_status is None:
+            raise HTTPException(409, "请刷新进度。如要放弃进行中的计划，请升级客户端后重新确认。") from exc
         raise HTTPException(409, "计划状态已变化，请刷新进度") from exc
     except ValueError as exc:
         raise HTTPException(403, "无权放弃该计划或计划不存在") from exc

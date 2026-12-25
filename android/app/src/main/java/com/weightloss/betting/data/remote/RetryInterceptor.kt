@@ -20,6 +20,21 @@ class RetryInterceptor @Inject constructor(private val tokenManager: TokenManage
     
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        // Plan decisions are bound at the confirmation screen. Never rebind them
+        // to a later login or let an ambiguous write run a second time.
+        val decision = original.tag(com.weightloss.betting.data.model.PlanDecisionBinding::class.java)
+        if (decision != null) {
+            val bound = original.newBuilder().tag(OnlineRequestBinding::class.java,
+                OnlineRequestBinding(OnlineSessionIdentity(decision.owner, decision.generation)))
+            val body = original.body ?: return chain.proceed(bound.build())
+            val once = object : okhttp3.RequestBody() {
+                override fun contentType() = body.contentType()
+                override fun contentLength() = body.contentLength()
+                override fun writeTo(sink: okio.BufferedSink) = body.writeTo(sink)
+                override fun isOneShot() = true
+            }
+            return chain.proceed(bound.method(original.method, once).build())
+        }
         val request = if (isPublicAuthPath(original.url.encodedPath)) original else
             original.newBuilder().tag(OnlineRequestBinding::class.java,
                 OnlineRequestBinding(runBlocking { tokenManager.onlineSession()?.identity })).build()

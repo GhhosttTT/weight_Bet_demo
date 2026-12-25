@@ -223,7 +223,9 @@ class PlanStatusManager:
     def abandon_plan(
         db: Session,
         plan_id: str,
-        user_id: str
+        user_id: str,
+        *,
+        expected_status: Optional[PlanStatus] = None,
     ):
         """
         放弃计划的入口方法
@@ -246,9 +248,11 @@ class PlanStatusManager:
         """
         from app.schemas.payment import AbandonResult
         
-        # 获取计划
-        plan = db.query(BettingPlan).filter(BettingPlan.id == plan_id).with_for_update().first()
-        
+        # Refresh any cached ORM instance with the row actually locked.
+        plan = db.query(BettingPlan).filter(
+            BettingPlan.id == plan_id
+        ).populate_existing().with_for_update().first()
+
         if not plan:
             logger.warning(f"Plan not found: {plan_id}")
             raise ValueError(f"计划不存在: {plan_id}")
@@ -277,6 +281,13 @@ class PlanStatusManager:
                 f"计划状态 {plan.status.value} 不允许放弃"
             )
         
+        # Legacy requests can only release funds before activation. Never infer
+        # consent to a loss from the status found at execution time.
+        if expected_status is None and plan.status == PlanStatus.ACTIVE:
+            raise InvalidStateTransitionError("未确认进行中的计划")
+        if expected_status is not None and plan.status != expected_status:
+            raise InvalidStateTransitionError("计划状态与确认时不符")
+
         # 根据计划状态调用相应的放弃逻辑
         if plan.status in (PlanStatus.PENDING, PlanStatus.WAITING_DOUBLE_CHECK):
             return PlanStatusManager._abandon_pending_plan(db, plan, user_id)
@@ -395,8 +406,8 @@ class PlanStatusManager:
                 loser_id = plan.participant_id
             
             # 解冻双方资金
-            unfreeze_loser = PaymentService.unfreeze_funds(db, loser_id, plan.id)
-            unfreeze_winner = PaymentService.unfreeze_funds(db, winner_id, plan.id)
+            unfreeze_loser = PaymentService.unfreeze_funds(db, loser_id, plan.id, commit=False)
+            unfreeze_winner = PaymentService.unfreeze_funds(db, winner_id, plan.id, commit=False)
             
             if not unfreeze_loser or not unfreeze_winner:
                 logger.error(
@@ -408,7 +419,7 @@ class PlanStatusManager:
             # 转账给获胜方（双倍赌金）
             total_amount = plan.bet_amount * 2
             transfer_result = PaymentService.transfer_funds(
-                db, loser_id, winner_id, plan.bet_amount, plan.id
+                db, loser_id, winner_id, plan.bet_amount, plan.id, commit=False
             )
             
             if not transfer_result.success:

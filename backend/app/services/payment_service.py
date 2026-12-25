@@ -439,7 +439,8 @@ class PaymentService:
         from_user_id: str,
         to_user_id: str,
         amount: float,
-        plan_id: str = None
+        plan_id: str = None,
+        *, commit: bool = True
     ) -> TransferResult:
         """
         转账 (带重试机制)
@@ -521,20 +522,22 @@ class PaymentService:
                 )
                 db.add(transaction_to)
                 
-                db.commit()
-                
-                logger.info("Transfer successful: from={}, to={}, amount={}", from_user_id, to_user_id, amount)
+                if commit:
+                    db.commit()
+                else:
+                    db.flush()
                 
                 return TransferResult(success=True, transaction_id=transaction_id, error=None)
                 
             except Exception as e:
-                db.rollback()
-                logger.error("Transfer failed: {}", str(e))
+                if commit:
+                    db.rollback()
+                logger.error("Transfer failed: {}", type(e).__name__)
                 raise
         
         # 使用重试机制执行转账操作
         try:
-            return PaymentService._retry_with_exponential_backoff(_transfer)
+            return PaymentService._retry_with_exponential_backoff(_transfer) if commit else _transfer()
         except Exception as e:
             return TransferResult(success=False, transaction_id=None, error="转账失败，请稍后重试")
     

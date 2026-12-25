@@ -354,54 +354,47 @@ class APIService {
             }
     }
     
-    func confirmBettingPlan(planId: String, completion: @escaping (Result<BettingPlan, Error>) -> Void) {
-        session.request("\(baseURL)/betting-plans/\(planId)/confirm",
-                       method: .post)
-            .validate()
-            .responseDecodable(of: BettingPlan.self, decoder: decoder) { response in
-                self.handleDirectResponse(response, completion: completion)
+    // Bind a single write to the identity which displayed the confirmation prompt.
+    func decide(planId: String, action: PlanDecision, identity: OnlineAuthIdentity,
+                completion: @escaping (Int?, PlanProgressResponse?) -> Void) {
+        guard let auth = AuthRepository.shared.onlineSession(), auth.identity == identity,
+              let url = URL(string: "\(baseURL)/betting-plans/\(planId)/\(action.path)"),
+              let progressURL = URL(string: "\(baseURL)/betting-plans/me/progress?plan=\(planId)") else {
+            completion(nil, nil)
+            return
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 20
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        let client = URLSession(configuration: config, delegate: OfflineSingleAttemptDelegate(), delegateQueue: nil)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + auth.accessToken, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(String(action.body.count), forHTTPHeaderField: "Content-Length")
+        request.httpBodyStream = InputStream(data: action.body)
+        client.dataTask(with: request) { _, response, error in
+            let code = error == nil ? (response as? HTTPURLResponse)?.statusCode : nil
+            guard code != 200, code != 401, AuthRepository.shared.isCurrent(identity) else {
+                client.finishTasksAndInvalidate()
+                completion(code, nil)
+                return
             }
-    }
-    
-    func rejectBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        session.request("\(baseURL)/betting-plans/\(planId)/reject",
-                       method: .post)
-            .validate()
-            .response { response in
-                if let error = response.error {
-                    completion(.failure(error))
-                } else {
-                    completion(.success(()))
+            // Lost response, timeout or conflict: read only, never replay a decision.
+            var read = URLRequest(url: progressURL)
+            read.setValue("Bearer " + auth.accessToken, forHTTPHeaderField: "Authorization")
+            client.dataTask(with: read) { data, response, _ in
+                defer { client.finishTasksAndInvalidate() }
+                guard (response as? HTTPURLResponse)?.statusCode == 200, let data = data else {
+                    completion(code, nil)
+                    return
                 }
-            }
+                completion(code, try? JSONDecoder().decode(PlanProgressResponse.self, from: data))
+            }.resume()
+        }.resume()
     }
-    
-    func cancelBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        session.request("\(baseURL)/betting-plans/\(planId)/cancel",
-                       method: .post)
-            .validate()
-            .response { response in
-                if let error = response.error {
-                    completion(.failure(error))
-                } else {
-                    completion(.success(()))
-                }
-            }
-    }
-
-    func revokeBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        session.request("\(baseURL)/betting-plans/\(planId)/revoke",
-                       method: .post)
-            .validate()
-            .response { response in
-                if let error = response.error {
-                    completion(.failure(error))
-                } else {
-                    completion(.success(()))
-                }
-            }
-    }
-
     func createResultShare(planId: String, displayMode: String = "metric", completion: @escaping (Result<String, Error>) -> Void) {
         let parameters = ["display_mode": displayMode]
         session.request("\(baseURL)/growth/plans/\(planId)/result-share",
@@ -412,22 +405,6 @@ class APIService {
                     completion(.failure(error))
                 } else {
                     completion(.success(response.value?["share_url"] ?? ""))
-                }
-            }
-    }
-    
-    func giveUpBettingPlan(planId: String, completion: @escaping (Result<Void, Error>) -> Void) {
-        let parameters = ["confirmation": true]
-        session.request("\(baseURL)/betting-plans/\(planId)/abandon",
-                       method: .post,
-                       parameters: parameters,
-                       encoding: JSONEncoding.default)
-            .validate()
-            .response { response in
-                if let error = response.error {
-                    completion(.failure(error))
-                } else {
-                    completion(.success(()))
                 }
             }
     }
@@ -476,21 +453,6 @@ class APIService {
                        method: .post)
             .validate()
             .responseDecodable(of: Invitation.self, decoder: decoder) { response in
-                self.handleDirectResponse(response, completion: completion)
-            }
-    }
-    
-    // MARK: - Abandon Plan Endpoint
-    
-    func abandonPlan(planId: String, confirmation: Bool, completion: @escaping (Result<AbandonPlanResult, Error>) -> Void) {
-        let parameters = ["confirmation": confirmation]
-        
-        session.request("\(baseURL)/betting-plans/\(planId)/abandon",
-                       method: .post,
-                       parameters: parameters,
-                       encoding: JSONEncoding.default)
-            .validate()
-            .responseDecodable(of: AbandonPlanResult.self, decoder: decoder) { response in
                 self.handleDirectResponse(response, completion: completion)
             }
     }
@@ -1006,6 +968,8 @@ class APIService {
         switch statusCode {
         case 401:
             return .unauthorizedError(message)
+        case 409:
+            return .serverError(statusCode, message)
         case 402:
             // Payment Required - Insufficient balance
             return .serverError(statusCode, message)
